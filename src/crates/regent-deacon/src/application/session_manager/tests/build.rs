@@ -67,16 +67,23 @@ fn light_pinned_is_the_minimal_escalation_safe_set() {
 fn voice_sessions_keep_direct_media_and_app_control_tools_resident() {
     assert_eq!(VOICE_SESSION_ENV, "REGENT_VOICE");
     let voice_session = voice_flag_enabled(Some("1"));
-    for tool in ["play", "control_app"] {
-        assert!(must_stay_resident(tool, voice_session), "{tool}");
-        assert!(!must_stay_resident(tool, false), "{tool}");
+    for tool in [
+        "play",
+        "show_media",
+        "control_app",
+        "point_at",
+        "camera_capture",
+        "vision_analyze",
+    ] {
+        assert!(must_stay_resident(tool, voice_session, false), "{tool}");
+        assert!(!must_stay_resident(tool, false, false), "{tool}");
     }
-    assert!(must_stay_resident("kanban", false));
+    assert!(must_stay_resident("kanban", false, false));
     assert!(
-        must_stay_resident("computer_use", false),
+        must_stay_resident("computer_use", false, false),
         "an enabled automation tool must not disappear behind load_tools in any profile"
     );
-    assert!(!must_stay_resident("create_document", true));
+    assert!(!must_stay_resident("create_document", true, false));
 }
 
 /// The measured pathology, as a test: a tool used a handful of times across

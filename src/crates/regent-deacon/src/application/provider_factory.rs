@@ -1,18 +1,19 @@
 //! Builds the per-session provider factory from config. A factory (not a fixed
-//! provider) lets `model.set` rebuild per session. `Anthropic` is the native
-//! adapter; every other kind is the OpenAI-compatible adapter pointed at the
-//! right base URL + api path (both from `ProviderKind::openai_base_path`). An
-//! explicit `base_url` override always wins over the kind's default host.
+//! provider) lets `model.set` rebuild per session. The wire adapters and the
+//! base-URL rules live in `regent-providers` (the gateway shares them).
 
+use crate::application::provider_registry::RegistryError;
 use crate::domain::config::ProviderKind;
 use crate::domain::contracts::ProviderFactory;
-use regent_providers::{
-    AnthropicChat, AnthropicChatConfig, ChatProvider, OpenAiCompatChat, OpenAiCompatChatConfig,
-};
+use regent_providers::factory::chat_provider;
+pub use regent_providers::factory::openai_style_base;
+use regent_providers::{ChatGptChat, ChatProvider, Unavailable};
 use std::sync::Arc;
 
 /// Builds a factory that constructs a provider for a given model name. The
-/// deacon still boots without a key (errors surface on the first call).
+/// deacon still boots without a key; the first question then hears that there is
+/// none, and nothing is sent. (A new user was told the provider had "rejected"
+/// a key they never gave.) A server at an address of its own may need no key.
 #[must_use]
 pub fn make_provider_factory(
     kind: ProviderKind,
@@ -20,70 +21,23 @@ pub fn make_provider_factory(
     base_url_override: Option<String>,
 ) -> ProviderFactory {
     Arc::new(move |model: &str| -> Arc<dyn ChatProvider> {
-        match kind {
-            ProviderKind::Anthropic => {
-                // Empty base → AnthropicChatConfig fills in api.anthropic.com.
-                let base = base_url_override.clone().unwrap_or_default();
-                Arc::new(AnthropicChat::new(AnthropicChatConfig::new(
-                    base,
-                    api_key.clone(),
-                    model.to_owned(),
-                )))
-            }
-            other => {
-                // Per-provider base + path; the config `base_url` overrides the
-                // host but the kind still owns the api path (e.g. Gemini's
-                // /chat/completions vs the standard /v1/chat/completions).
-                let (default_base, api_path) = other.openai_base_path();
-                let base = base_url_override
-                    .clone()
-                    .unwrap_or_else(|| default_base.to_owned());
-                let (base, api_path) = join_base_and_path(&base, api_path);
-                let mut cfg = OpenAiCompatChatConfig::new(base, api_key.clone(), model.to_owned());
-                cfg.api_path = api_path;
-                Arc::new(OpenAiCompatChat::new(cfg))
-            }
+        if kind == ProviderKind::ChatGpt {
+            // Signed in to, so there is no key; and always at OpenAI, whatever
+            // address the config names: the token opens the owner's account.
+            let account = crate::infra::chatgpt::account();
+            let api = account.api().to_owned();
+            return Arc::new(ChatGptChat::new(&api, model, account));
         }
+        if api_key.is_empty() && !kind.is_local() && base_url_override.is_none() {
+            let (provider, env) = (kind.name().to_owned(), kind.key_env_var().to_owned());
+            let why = match regent_kernel::key_lock::why_not_opened(&env) {
+                Some(why) => RegistryError::LockedKey { provider, why },
+                None => RegistryError::MissingKey { provider, env },
+            };
+            return Arc::new(Unavailable::new(model, why.to_string()));
+        }
+        chat_provider(kind, &api_key, base_url_override.as_deref(), model)
     })
-}
-
-/// The OpenAI-style base URL (endpoint minus `/chat/completions`) the active
-/// provider serves — what `vision_analyze`/`read_document` need to follow the
-/// user's provider instead of a hardcoded default. `None` for Anthropic (its
-/// wire shape is not OpenAI-compatible).
-#[must_use]
-pub fn openai_style_base(kind: ProviderKind, base_url_override: Option<&str>) -> Option<String> {
-    if kind == ProviderKind::Anthropic {
-        return None;
-    }
-    let (default_base, api_path) = kind.openai_base_path();
-    let base = base_url_override.unwrap_or(default_base);
-    let (base, path) = join_base_and_path(base, api_path);
-    let endpoint = format!("{base}{path}");
-    Some(
-        endpoint
-            .trim_end_matches('/')
-            .trim_end_matches("/chat/completions")
-            .to_owned(),
-    )
-}
-
-/// Compose a (possibly user-pasted) base URL with the kind's api path without
-/// doubling segments. Users configure bases like "https://openrouter.ai/api/v1"
-/// or even the full endpoint; blindly appending "/v1/chat/completions" produced
-/// ".../api/v1/v1/chat/completions" — an HTML 404 page from the host.
-fn join_base_and_path(base: &str, api_path: &str) -> (String, String) {
-    let base = base.trim_end_matches('/');
-    if base.ends_with(api_path) {
-        return (base.to_owned(), String::new());
-    }
-    if let Some(head) = api_path.strip_suffix("/chat/completions")
-        && !head.is_empty()
-        && base.ends_with(head)
-    {
-        return (base.to_owned(), "/chat/completions".to_owned());
-    }
-    (base.to_owned(), api_path.to_owned())
 }
 
 #[cfg(test)]
@@ -101,10 +55,10 @@ mod tests {
             ProviderKind::Ollama.openai_base_path().0,
             "http://localhost:11434"
         );
-        // Openai + OpenRouter share the historical default.
+        // Each key goes only to its own host: openai is not an OpenRouter alias.
         assert_eq!(
             ProviderKind::Openai.openai_base_path().0,
-            "https://openrouter.ai/api"
+            "https://api.openai.com"
         );
         assert_eq!(
             ProviderKind::OpenRouter.openai_base_path().0,
@@ -117,34 +71,18 @@ mod tests {
         );
     }
 
-    #[test]
-    fn base_and_path_compose_without_doubling_segments() {
-        let path = "/v1/chat/completions";
-        // Plain host → kind path appended untouched.
-        assert_eq!(
-            join_base_and_path("https://openrouter.ai/api", path),
-            ("https://openrouter.ai/api".into(), path.to_owned())
+    #[tokio::test]
+    async fn without_a_key_the_answer_says_so() {
+        let ask = regent_providers::ChatRequest::new(
+            "s",
+            vec![regent_kernel::ChatMessage::user("hello")],
         );
-        // Base already carries "/v1" (the user's real config) → no double /v1.
-        assert_eq!(
-            join_base_and_path("https://openrouter.ai/api/v1", path),
-            (
-                "https://openrouter.ai/api/v1".into(),
-                "/chat/completions".into()
-            )
-        );
-        // Base IS the full endpoint → nothing appended.
-        assert_eq!(
-            join_base_and_path("https://x.dev/api/v1/chat/completions", path),
-            (
-                "https://x.dev/api/v1/chat/completions".into(),
-                String::new()
-            )
-        );
-        // Trailing slash tolerated.
-        assert_eq!(
-            join_base_and_path("https://ollama.com/", path),
-            ("https://ollama.com".into(), path.to_owned())
+        let hosted =
+            make_provider_factory(ProviderKind::Groq, String::new(), None)("llama-3.3-70b");
+        let said = hosted.complete(&ask).await.unwrap_err().to_string();
+        assert!(
+            said.contains("provider 'groq' has no API key (set $GROQ_API_KEY)"),
+            "{said}"
         );
     }
 

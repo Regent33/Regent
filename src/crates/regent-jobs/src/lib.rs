@@ -12,6 +12,7 @@ pub mod application;
 pub mod domain;
 
 pub use application::{
-    CRON_BUDGET_SECS, CRON_WATCHDOG_SECS, JobLedger, JobLimits, LedgerCronRunner, render_updates,
+    CRON_BUDGET_SECS, CRON_WATCHDOG_SECS, JobLedger, JobLimits, JobOrigin, LedgerCronRunner,
+    OpenAttempt, is_paused, render_updates,
 };
 pub use domain::job::{Completion, Fact, JobState, StopReason};

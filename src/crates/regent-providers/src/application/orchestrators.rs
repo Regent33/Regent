@@ -1,8 +1,6 @@
-//! Provider failover chain (the `fallback_providers` semantics):
-//! when the active provider fails with rate-limit / 5xx / network / auth /
-//! retry-exhaustion, move forward through the chain and **stay** on the
-//! survivor (sticky) so the rest of the conversation uses one provider —
-//! flapping back and forth would thrash the provider-side prompt cache.
+//! Provider failover chain (`fallback_providers`): when the active provider
+//! fails, move on and stay on the survivor while the first one rests (flapping
+//! would thrash the prompt cache), then go back to the one that was picked.
 
 use crate::domain::contracts::{ChatProvider, DeltaSink};
 use crate::domain::entities::{ChatRequest, ChatResponse};
@@ -10,20 +8,23 @@ use crate::domain::errors::ProviderError;
 use async_trait::async_trait;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Duration;
+#[path = "fallback_policy.rs"]
+mod policy;
+#[path = "walk.rs"]
+mod walk;
+pub use policy::{credit_notice, with_credit_notice};
 
-/// Fired when the answering provider changes: `(on_fallback, model_id)`.
-/// `on_fallback` is true whenever a non-primary (index > 0) provider answered,
-/// so a UI can show the real model in play during a failover, and clear it on
-/// recovery. Kept generic (no deacon types) so this crate stays standalone.
+/// Fired when the answering provider changes: `(on_fallback, model_id)`, so a UI
+/// can show the real model during a failover and clear it on recovery.
 pub type ActiveChangeFn = Arc<dyn Fn(bool, &str) + Send + Sync>;
 
 pub use super::health::FallbackHealth;
-use super::health::MAX_FAILOVER_HOPS;
+use walk::Walk;
 
 pub struct FallbackChat {
     providers: Vec<Arc<dyn ChatProvider>>,
     health_keys: Vec<String>,
+    slots: Vec<(String, u8)>,
     health: Arc<FallbackHealth>,
     active: AtomicUsize,
     notified: AtomicUsize,
@@ -55,6 +56,7 @@ impl FallbackChat {
         }
         Ok(Self {
             providers,
+            slots: health_keys.iter().map(|key| (key.clone(), 1)).collect(),
             health_keys,
             health,
             active: AtomicUsize::new(0),
@@ -86,123 +88,26 @@ impl FallbackChat {
             cb(index != 0, self.providers[index].model());
         }
     }
-
-    /// Cools a failed provider for as long as IT asked for, falling back to
-    /// the flat cooldown when the response carried no `retry-after`.
-    fn cool(&self, index: usize, error: &ProviderError) {
-        self.health.failed_for(
-            &self.health_keys[index],
-            error.retry_after_ms().map(Duration::from_millis),
-        );
-    }
-
-    fn candidates(&self, start: usize) -> Vec<usize> {
-        let all: Vec<usize> = (start..self.providers.len()).collect();
-        let mut ready: Vec<usize> = all
-            .iter()
-            .copied()
-            .filter(|index| !self.health.cooling(&self.health_keys[*index]))
-            .collect();
-        if ready.is_empty() {
-            // Every link is cooling: make ONE best-effort attempt rather than
-            // serially paying every known-bad provider's timeout again. Pick
-            // the one closest to recovering — `all.last()` was arbitrary, and
-            // during a storm it meant hammering whichever provider happened to
-            // sit at the end of the chain.
-            return all
-                .iter()
-                .copied()
-                .min_by_key(|index| self.health.cooling_until(&self.health_keys[*index]))
-                .into_iter()
-                .collect();
-        }
-        // Bound the walk. See MAX_FAILOVER_HOPS: without this, one turn could
-        // pay every provider's internal retry budget in series.
-        ready.truncate(1 + MAX_FAILOVER_HOPS);
-        ready
-    }
-}
-
-/// Failover-worthy: everything transient plus auth (a dead key on provider A
-/// says nothing about provider B). Non-retryable 4xx (bad request, parse)
-/// would fail identically everywhere — surface immediately instead.
-fn should_failover(error: &ProviderError) -> bool {
-    error.is_retryable()
-        || matches!(
-            error,
-            ProviderError::Auth { .. } | ProviderError::Exhausted { .. }
-        )
 }
 
 #[async_trait]
 impl ChatProvider for FallbackChat {
     async fn complete(&self, request: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-        // Sticky: start from the provider that last answered on THIS chain, so
-        // once a turn reroutes to a healthy provider the rest of the SESSION
-        // stays on it — no re-hammering a rate-limited primary every turn, and
-        // no flapping that thrashes the provider-side prompt cache. Recovery is
-        // still automatic and free: a NEW session builds a fresh chain (active=0)
-        // that re-probes the primary. (Reverts dd79c4b, whose primary-first
-        // "recovering" re-tried the dead primary — and its 429 backoff — on every
-        // turn, so a rate-limited primary slowed every turn in the session.)
-        let start = self.active.load(Ordering::Relaxed);
-        let mut last_error: Option<ProviderError> = None;
-        let candidates = self.candidates(start);
-        for (position, index) in candidates.iter().copied().enumerate() {
-            let has_next = position + 1 < candidates.len();
-            match self.providers[index].complete(request).await {
-                // A 200 with NOTHING in it — no text, no tool calls, no
-                // reasoning — is a provider failing while claiming success, so
-                // the chain acts on it. `produced_nothing`, not `is_empty`: a
-                // reasoning model that thought and stopped short is alive and
-                // the agent repairs it in place; rerouting on that switched a
-                // healthy model out from under the user (see entities.rs).
-                Ok(response) if response.produced_nothing() && has_next => {
-                    let provider = self.providers[index].model().to_owned();
-                    self.health.failed(&self.health_keys[index]);
-                    tracing::warn!(%provider, "provider returned an empty response; trying next in chain");
-                    last_error = Some(ProviderError::Empty { provider });
-                }
+        let mut walk = Walk::new(self);
+        while let Some(index) = walk.next() {
+            let provider = &self.providers[index];
+            match provider.complete(&request.named(provider.model())).await {
+                // Reasoning alone can be repaired by the agent. Only retry truly empty replies.
+                Ok(response) if response.produced_nothing() && walk.passes_over(index) => {}
                 Ok(response) => {
-                    if response.produced_nothing() {
-                        self.health.failed(&self.health_keys[index]);
-                    } else {
-                        self.health.healthy(&self.health_keys[index]);
-                    }
-                    if index != start {
-                        tracing::warn!(
-                            from = self.providers[start].model(),
-                            to = self.providers[index].model(),
-                            "provider failover engaged (sticky)"
-                        );
-                    }
-                    self.record(index);
+                    walk.answered(index, !response.produced_nothing());
                     return Ok(response);
                 }
-                Err(error) if should_failover(&error) => {
-                    self.cool(index, &error);
-                    if has_next {
-                        tracing::warn!(provider = self.providers[index].model(), %error,
-                                       hops_left = candidates.len() - position - 1,
-                                       "provider failed; trying next in chain");
-                        last_error = Some(error);
-                    } else {
-                        // The walk is over. Log the denominators the aggregate
-                        // 429 count hid: how many providers this ONE request
-                        // actually cost, and what it ended on.
-                        tracing::warn!(
-                            attempted = candidates.len(),
-                            chain_len = self.providers.len(),
-                            %error,
-                            "failover exhausted; surfacing the last error"
-                        );
-                        return Err(error);
-                    }
-                }
+                Err(error) if error.should_failover() => walk.failed(index, error)?,
                 Err(error) => return Err(error),
             }
         }
-        Err(last_error.unwrap_or_else(|| ProviderError::Parse("empty fallback chain".into())))
+        Err(walk.nobody())
     }
 
     /// Streaming failover. A provider is only abandoned if it fails **before
@@ -213,71 +118,35 @@ impl ChatProvider for FallbackChat {
         request: &ChatRequest,
         on_delta: DeltaSink<'_>,
     ) -> Result<ChatResponse, ProviderError> {
-        let start = self.active.load(Ordering::Relaxed); // sticky — see `complete`.
-        let mut last_error: Option<ProviderError> = None;
-        let candidates = self.candidates(start);
-        for (position, index) in candidates.iter().copied().enumerate() {
-            let has_next = position + 1 < candidates.len();
+        let mut walk = Walk::new(self);
+        while let Some(index) = walk.next() {
             let emitted = AtomicBool::new(false);
+            let credit = walk.credit;
             let wrapped = |fragment: &str| {
-                emitted.store(true, Ordering::Relaxed);
+                if !fragment.is_empty() && !emitted.swap(true, Ordering::Relaxed) {
+                    self.announce(credit, index);
+                }
                 on_delta(fragment);
             };
-            match self.providers[index]
-                .complete_streaming(request, &wrapped)
-                .await
-            {
+            let provider = &self.providers[index];
+            let answer = provider
+                .complete_streaming(&request.named(provider.model()), &wrapped)
+                .await;
+            let silent = !emitted.load(Ordering::Relaxed);
+            match answer {
                 // Empty 200 with nothing streamed: fail over (same as `complete`).
-                // The `!emitted` guard is what makes it safe — a provider that
-                // already streamed text can't be re-run without duplicating it,
-                // so only a truly silent empty answer reroutes.
+                // Once text streamed a second run would duplicate it.
                 Ok(response)
-                    if response.produced_nothing()
-                        && !emitted.load(Ordering::Relaxed)
-                        && has_next =>
-                {
-                    let provider = self.providers[index].model().to_owned();
-                    self.health.failed(&self.health_keys[index]);
-                    tracing::warn!(%provider, "provider streamed an empty response; trying next in chain");
-                    last_error = Some(ProviderError::Empty { provider });
-                }
+                    if response.produced_nothing() && silent && walk.passes_over(index) => {}
                 Ok(response) => {
-                    if response.produced_nothing() && !emitted.load(Ordering::Relaxed) {
-                        self.health.failed(&self.health_keys[index]);
-                    } else {
-                        self.health.healthy(&self.health_keys[index]);
-                    }
-                    if index != start {
-                        tracing::warn!(
-                            from = self.providers[start].model(),
-                            to = self.providers[index].model(),
-                            "provider failover engaged (sticky)"
-                        );
-                    }
-                    self.record(index);
+                    walk.answered(index, !response.produced_nothing() || !silent);
                     return Ok(response);
                 }
-                Err(error) if should_failover(&error) && !emitted.load(Ordering::Relaxed) => {
-                    self.cool(index, &error);
-                    if has_next {
-                        tracing::warn!(provider = self.providers[index].model(), %error,
-                                       hops_left = candidates.len() - position - 1,
-                                       "provider failed pre-stream; trying next in chain");
-                        last_error = Some(error);
-                    } else {
-                        tracing::warn!(
-                            attempted = candidates.len(),
-                            chain_len = self.providers.len(),
-                            %error,
-                            "failover exhausted; surfacing the last error"
-                        );
-                        return Err(error);
-                    }
-                }
+                Err(error) if error.should_failover() && silent => walk.failed(index, error)?,
                 Err(error) => return Err(error),
             }
         }
-        Err(last_error.unwrap_or_else(|| ProviderError::Parse("empty fallback chain".into())))
+        Err(walk.nobody())
     }
 
     fn model(&self) -> &str {
@@ -288,5 +157,22 @@ impl ChatProvider for FallbackChat {
     /// only the static table and miss a member's discovered/override window.
     fn context_window(&self) -> Option<u32> {
         self.providers[self.active_index()].context_window()
+    }
+
+    /// Each member drops a picture it can't see as it sends (`for_model`).
+    fn sees_pictures(&self) -> bool {
+        self.providers[self.active_index()].sees_pictures()
+    }
+
+    fn can_answer(&self) -> bool {
+        self.providers.iter().any(|provider| provider.can_answer())
+    }
+
+    fn without_thinking(&self) -> crate::WithoutThinking {
+        self.providers[self.active_index()].without_thinking()
+    }
+
+    fn fast_mode(&self) -> crate::FastMode {
+        self.providers[self.active_index()].fast_mode()
     }
 }

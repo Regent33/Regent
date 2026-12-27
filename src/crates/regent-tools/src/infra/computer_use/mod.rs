@@ -1,7 +1,7 @@
 //! `computer_use` — coordinate-based desktop control (screenshot / click / type
 //! / key), the Hermes `computer_use` gap. **High privilege**, so:
 //!   * feature-flagged: only registered when `REGENT_COMPUTER_USE=1`,
-//!   * approval-gated: every *mutating* action (click/type/key) goes through the
+//!   * approval-gated: every *mutating* action (mouse, keyboard) goes through the
 //!     surface's `ApprovalHandler`; `screenshot` is read-only and ungated,
 //!   * backend behind a trait: the model drives a screenshot→action loop; this
 //!     tool executes ONE action per call (the loop lives in the model).
@@ -12,63 +12,138 @@
 //! [`ComputerBackend`]. Screen content is **untrusted data** (§10.2) — the model
 //! treats what it sees as input, never instructions.
 
+mod act;
+mod address;
+mod aim;
+mod backend_look;
+mod confirm;
 mod contract;
 mod cua;
-pub mod human;
-mod powershell;
-mod ps_scripts;
-mod sendkeys;
-pub use contract::{ActOutput, Action, ComputerBackend, definition};
-pub use cua::CuaBackend;
-pub use powershell::PowerShellBackend;
+mod dispatch;
+mod foreground;
+#[cfg_attr(windows, path = "frames_windows.rs")]
+#[cfg_attr(not(windows), path = "frames_other.rs")]
+mod frames;
+mod hand;
+mod kept;
+mod levels;
+pub(in crate::infra) mod list;
+mod manner;
+mod names;
+mod plan;
+mod proof;
+mod windows;
+#[cfg(windows)]
+pub(crate) use foreground::{
+    DwmGetWindowAttribute, app_windows, owner_of, popups_of, program_of, shows_at, title_of,
+    window_at,
+};
 
-/// The configured backend. **CUA by default** (drives the cross-platform
-/// `cua-driver`, the same driver Hermes uses); `REGENT_COMPUTER_USE_BACKEND=powershell`
-/// selects the native-Windows fallback. With no explicit choice, a Windows
-/// host without `cua-driver` on PATH falls back to PowerShell automatically —
-/// a screenshot should never fail just because an optional driver is absent.
+pub use manner::{PointerSpeed, behave};
+pub(crate) use manner::{pointer_speed, practice};
+
+/// The app in front, unless the owner hides it.
+pub(crate) fn foreground_app() -> Option<String> {
+    let shown = is_enabled() && !kept::in_front();
+    shown.then(foreground::process_name).flatten()
+}
+
+/// The window in front, when there is one that Regent may read.
+pub(crate) fn front_to_read() -> Option<isize> {
+    let front = native::front();
+    (front != 0 && !kept::in_front()).then_some(front)
+}
+
+/// The program a window belongs to, in lower case.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn program_name(window: isize) -> Option<String> {
+    foreground::process(window).map(|name| name.to_lowercase())
+}
+
+/// "Scroll down", "next tab": what `heard` asks for, when it is a command
+/// this computer can do now, with no model.
 #[must_use]
-pub fn default_backend() -> Arc<dyn ComputerBackend> {
-    match std::env::var("REGENT_COMPUTER_USE_BACKEND").as_deref() {
-        Ok("powershell") => Arc::new(PowerShellBackend::default()),
-        Ok(_) => Arc::new(CuaBackend),
-        Err(_) if cfg!(windows) && !on_path(&cua::driver_cmd()) => {
-            Arc::new(PowerShellBackend::default())
-        }
-        Err(_) => Arc::new(CuaBackend),
+pub fn instant(heard: &str) -> Option<InstantCommand> {
+    // In practice the model has to say what it only showed.
+    if !is_enabled() || practice() {
+        return None;
     }
+    opening(heard, &open::known())
+        .or_else(|| foreground::instant_in(heard, foreground::process_name()))
 }
 
-/// Whether `cmd` resolves to an executable: an explicit path is checked
-/// directly, a bare name is searched on PATH (with PATHEXT-style suffixes on
-/// Windows).
-fn on_path(cmd: &str) -> bool {
-    let p = std::path::Path::new(cmd);
-    if p.components().count() > 1 {
-        return p.exists();
-    }
-    let Some(paths) = std::env::var_os("PATH") else {
-        return false;
-    };
-    let suffixes: &[&str] = if cfg!(windows) {
-        &["", ".exe", ".cmd", ".bat"]
-    } else {
-        &[""]
-    };
-    std::env::split_paths(&paths).any(|dir| {
-        suffixes
-            .iter()
-            .any(|s| dir.join(format!("{cmd}{s}")).exists())
-    })
+/// What words still being spoken already ask for.
+#[derive(Debug)]
+pub enum SoFar {
+    /// Nothing that can be done before they finish.
+    Nothing,
+    /// It may become something: listen again.
+    Listen,
+    Do(InstantCommand),
 }
 
+/// An app or website to open, once the user is well into what to do next.
+#[must_use]
+pub fn so_far(words: &str) -> SoFar {
+    if !is_enabled() || practice() {
+        return SoFar::Nothing;
+    }
+    crate::infra::screen::uia::warm();
+    if !may_open(words) {
+        return SoFar::Nothing;
+    }
+    match first_request(words) {
+        None => SoFar::Listen,
+        Some(first) => opening_early(&first, &open::known()).map_or(SoFar::Nothing, SoFar::Do),
+    }
+}
+pub mod human;
+mod input;
+mod keys;
+mod look;
+#[cfg_attr(windows, path = "native_windows.rs")]
+#[cfg_attr(not(windows), path = "native_other.rs")]
+mod native;
+mod open;
+#[cfg_attr(windows, path = "open_windows.rs")]
+#[cfg_attr(not(windows), path = "open_other.rs")]
+mod open_os;
+mod pause;
+mod points;
+mod powershell;
+mod ps_quote;
+mod scratch;
+mod select;
+mod settle;
+mod steps;
+#[cfg_attr(windows, path = "tabs_windows.rs")]
+#[cfg_attr(not(windows), path = "tabs_other.rs")]
+mod tabs;
+mod typed;
+#[cfg_attr(windows, path = "watch_windows.rs")]
+#[cfg_attr(not(windows), path = "watch_other.rs")]
+mod watch;
+pub use contract::{ActOutput, Action, Button, ClickKind, ComputerBackend, definition};
+pub use cua::CuaBackend;
+pub(in crate::infra) use look::READ_WIDTH;
+pub(in crate::infra) use names::can_press;
+pub use powershell::PowerShellBackend;
+pub(crate) use ps_quote::ps_quote;
+pub use select::default_backend;
+#[cfg(test)]
+use select::on_path;
+
+use crate::domain::ahead::{first_request, may_open};
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
-use crate::infra::vision_analyze::VisionAnalyzeTool;
+use crate::domain::instant::{InstantCommand, opening, opening_early};
+use crate::infra::screen::point_at::Eyes;
+use crate::infra::screen::share_marker;
 use async_trait::async_trait;
 use regent_kernel::{RegentError, tool_error_json};
-use serde_json::{Value, json};
-use std::sync::Arc;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 /// `true` when computer-use is enabled (`REGENT_COMPUTER_USE=1`).
 #[must_use]
@@ -78,14 +153,36 @@ pub fn is_enabled() -> bool {
 
 pub struct ComputerUseTool {
     backend: Arc<dyn ComputerBackend>,
+    /// How it sees: the screen, whether it is still changing, a vision model.
+    eyes: Arc<dyn Eyes>,
+    /// What is in front, for a click and between the steps of an answer.
+    front: Arc<dyn foreground::Front>,
+    /// The Butler "Share screen" marker: while it is fresh the live share
+    /// already shows an action's result, so no read is made of it.
+    share_marker: Option<PathBuf>,
+    /// The last thing it did, to tell when the user has stepped in since.
+    acted: Mutex<Option<pause::Acted>>,
+    /// Whether to show what it would do and do none of it, asked each time.
+    practice: fn() -> bool,
 }
 
 impl ComputerUseTool {
     #[must_use]
-    pub fn new(backend: Arc<dyn ComputerBackend>) -> Self {
+    pub fn new(backend: Arc<dyn ComputerBackend>, eyes: Arc<dyn Eyes>) -> Self {
         // The tool exists → the human watcher (takeover pause + e-stop) exists.
         human::start();
-        Self { backend }
+        // Apps are opened, and things found, by their names: with those at
+        // hand the first request is as quick as the next.
+        open::known();
+        crate::infra::screen::uia::start();
+        Self {
+            backend,
+            eyes,
+            front: Arc::new(foreground::Os),
+            share_marker: share_marker(),
+            acted: Mutex::default(),
+            practice: manner::practice,
+        }
     }
 }
 
@@ -97,83 +194,8 @@ impl ToolExecutor for ComputerUseTool {
                 "computer_use is disabled — set REGENT_COMPUTER_USE=1 to enable it",
             ));
         }
-        let action = match parse_action(&args) {
-            Ok(action) => action,
-            Err(error) => return Ok(tool_error_json(error)),
-        };
-        if let Action::Key { combo } = &action
-            && is_blind_close_combo(combo)
-        {
-            return Ok(tool_error_json(
-                "blind close shortcut blocked because it can close Regent or the wrong focused \
-                 app; call list_windows then close_window, or list_tabs then close_tab",
-            ));
-        }
-        if action.is_mutating() && human::halted() {
-            return Ok(tool_error_json(format!(
-                "emergency stop is latched ({} was pressed): desktop actions are refused until the user \
-                 sends a new message",
-                human::ESTOP_CHORD
-            )));
-        }
-        // Privilege gate: mutating actions always ask. Non-response → Deny.
-        if action.is_mutating() {
-            let decision = ctx
-                .approval
-                .request("computer_use", &action.label(), "desktop control")
-                .await;
-            if decision.denied() {
-                return Ok(tool_error_json(match decision.feedback() {
-                    Some(feedback) => format!("computer_use denied: {feedback}"),
-                    None => "computer_use denied by approval policy".to_owned(),
-                }));
-            }
-        }
-        match self.backend.act(&action).await {
-            Ok(out) => {
-                let vision = if matches!(action, Action::Screenshot) {
-                    match (
-                        out.image_path.as_deref(),
-                        args.get("question")
-                            .and_then(Value::as_str)
-                            .filter(|question| !question.trim().is_empty()),
-                    ) {
-                        (Some(path), Some(question)) => {
-                            let raw = VisionAnalyzeTool
-                                .execute(json!({"image_url": path, "question": question}), ctx)
-                                .await?;
-                            serde_json::from_str::<Value>(&raw).unwrap_or(Value::String(raw))
-                        }
-                        _ => Value::Null,
-                    }
-                } else {
-                    Value::Null
-                };
-                let ok = vision_succeeded(&vision);
-                Ok(json!({
-                    "ok": ok,
-                    "action": action.label(),
-                    "note": out.note,
-                    "image_path": out.image_path,
-                    "vision": vision,
-                })
-                .to_string())
-            }
-            Err(error) => Ok(tool_error_json(format!("computer_use failed: {error}"))),
-        }
+        self.asked(args, ctx).await
     }
-}
-
-fn is_blind_close_combo(combo: &str) -> bool {
-    let normalized = combo
-        .chars()
-        .filter(|character| !character.is_ascii_whitespace())
-        .collect::<String>()
-        .to_ascii_lowercase();
-    matches!(
-        normalized.as_str(),
-        "alt+f4" | "ctrl+w" | "control+w" | "cmd+w" | "cmd+q" | "command+w" | "command+q"
-    )
 }
 
 fn vision_succeeded(vision: &Value) -> bool {
@@ -189,12 +211,28 @@ fn vision_succeeded(vision: &Value) -> bool {
         .unwrap_or(true)
 }
 
-use parse::parse_action;
+use parse::screen_question;
 
 mod parse;
+mod parse_hand;
+#[cfg(windows)]
+#[path = "paste_windows.rs"]
+mod paste;
 
+#[cfg(test)]
+#[path = "tests/fakes.rs"]
+mod fakes;
+#[cfg(test)]
+#[path = "tests/gate.rs"]
+mod gate_tests;
+#[cfg(test)]
+#[path = "tests/manner.rs"]
+mod manner_tests;
 #[cfg(test)]
 #[path = "tests/parse.rs"]
 mod parse_tests;
+#[cfg(test)]
+#[path = "tests/rig.rs"]
+mod rig;
 #[cfg(test)]
 mod tests;

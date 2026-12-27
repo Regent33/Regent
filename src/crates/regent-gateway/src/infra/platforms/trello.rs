@@ -117,6 +117,18 @@ impl WebhookAdapter for TrelloAdapter {
     fn signature_header(&self) -> Option<&str> {
         Some("x-trello-webhook")
     }
+
+    fn max_text(&self) -> usize {
+        16_000
+    }
+
+    fn markdown(&self) -> bool {
+        true
+    }
+
+    fn hears_itself(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]

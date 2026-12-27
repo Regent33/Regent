@@ -71,3 +71,28 @@ fn the_decline_verdict_stays_backward_compatible() {
     assert!(REVIEW_SYSTEM_PROMPT.contains("Nothing to save."));
     assert!(REVIEW_SYSTEM_PROMPT.contains("Review complete: candidates_considered=<N> saved=<N>"));
 }
+
+#[test]
+fn persona_and_memory_recipes_carry_their_payload() {
+    // A3/A4 (2026-10-24): the recipes named target and section but never the
+    // text, and models copied them: a quarter of live calls arrived empty.
+    assert!(
+        REVIEW_SYSTEM_PROMPT
+            .contains("update_persona(target='user.identity', action='append', text=")
+    );
+    assert!(REVIEW_SYSTEM_PROMPT.contains("memory(action='add', target='memory', content="));
+    for line in REVIEW_SYSTEM_PROMPT.lines() {
+        if line.contains("section=") || line.contains("update_persona(") {
+            assert!(
+                line.contains("text="),
+                "a recipe without its payload: {line}"
+            );
+        }
+        if line.contains("memory(") {
+            assert!(
+                line.contains("content="),
+                "a recipe without its payload: {line}"
+            );
+        }
+    }
+}

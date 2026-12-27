@@ -16,6 +16,27 @@ pub struct AgentConfig {
     /// failover-aware. Empty (default) = no overrides.
     pub context_windows: std::collections::HashMap<String, u32>,
     pub compression: CompressionConfig,
+    /// Shared by sessions using this profile so a setting change reaches open chats.
+    pub effort: std::sync::Arc<std::sync::RwLock<regent_providers::Effort>>,
+    /// Somebody is waiting on a call: where `effort` is left to the model, it
+    /// is asked for a quick answer (GPT-6 Luna: 1.8 s to the first word, not
+    /// 3.0, with the same tools picked; measured 2026-12-26).
+    pub quick: bool,
+    /// Shared like `effort`: Fast mode, the provider's quicker queue.
+    pub fast: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Shared like `effort`: how many agents work at once, and whether to look
+    /// for work for them.
+    pub swarm: std::sync::Arc<std::sync::RwLock<super::swarm::Swarm>>,
+    /// This is a chat with the owner, so an Ultra or a swarm turn may plan,
+    /// start agents and check its work. False (default) for a voice call, a
+    /// guest, an agent or any side call: there Ultra is only the model's
+    /// highest level, and a swarm is nothing.
+    pub ultra: bool,
+    /// Who sees the model think, while `show_thinking` is on. `None` (default):
+    /// nobody.
+    pub thinking_sink: Option<regent_providers::ThinkingSink>,
+    /// Shared like `effort`, so the switch reaches open chats.
+    pub show_thinking: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Extended-thinking budget in tokens. `Some(n)` makes the model reason
     /// before answering (passed through to providers that support it, with the
     /// thinking block replayed across tool-use turns); `None` (default) is off.
@@ -75,10 +96,28 @@ impl Default for AgentConfig {
             context_windows: std::collections::HashMap::new(),
             compression: CompressionConfig::default(),
             thinking_budget: None,
+            effort: Default::default(),
+            quick: false,
+            fast: Default::default(),
+            swarm: Default::default(),
+            ultra: false,
+            thinking_sink: None,
+            show_thinking: Default::default(),
             max_turn_tokens: None,
             cache_policy: None,
             max_output_tokens: None,
         }
+    }
+}
+
+impl AgentConfig {
+    /// Takes over how much a chat may hold and spend from `other`; everything
+    /// else stays as it is.
+    pub fn take_limits(&mut self, other: &Self) {
+        self.max_context_tokens = other.max_context_tokens;
+        self.context_windows.clone_from(&other.context_windows);
+        self.max_turn_tokens = other.max_turn_tokens;
+        self.compression = other.compression.clone();
     }
 }
 

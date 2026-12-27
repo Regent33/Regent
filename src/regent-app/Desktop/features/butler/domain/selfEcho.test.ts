@@ -73,4 +73,20 @@ describe('self-echo detection', () => {
     expect(isSelfEcho('stop', REPLY)).toBe(false);
     expect(isSelfEcho('mitochondria', REPLY)).toBe(false);
   });
+
+  // Asked again over its own answer, a question shares a long run with it.
+  test('a question in the words of the answer is the caller', () => {
+    const answer = "Paris is the capital of France, and it's been that way for centuries.";
+    for (const question of [
+      'What is the capital of France?',
+      'Who said Paris is the capital of France?',
+      'No, is the capital of France older?',
+    ]) {
+      expect(isSelfEcho(question, answer)).toBe(false);
+    }
+    // Regent's own question comes back with its own first word.
+    expect(isSelfEcho('what is the capital of France', 'You asked what is the capital of France.')).toBe(true);
+    // A clipped or misheard start is still his voice.
+    expect(isSelfEcho('harris is the capital of France', answer)).toBe(true);
+  });
 });

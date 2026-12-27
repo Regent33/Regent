@@ -12,7 +12,22 @@ export const windowControls = {
   toggleMaximize: (): void => {
     if (isTauri()) void getCurrentWindow().toggleMaximize();
   },
+  fullScreen: (on: boolean): void => {
+    if (isTauri()) void getCurrentWindow().setFullscreen(on);
+  },
   close: (): void => {
     if (isTauri()) void getCurrentWindow().close();
+  },
+  /** Closes without asking again: the guard below already asked. */
+  destroy: (): void => {
+    if (isTauri()) void getCurrentWindow().destroy();
+  },
+  /** Runs `shouldHold` on every close (titlebar button, Alt+F4, taskbar);
+   * `true` keeps the window open. Resolves to the unsubscribe function. */
+  guardClose: async (shouldHold: () => boolean): Promise<() => void> => {
+    if (!isTauri()) return () => {};
+    return getCurrentWindow().onCloseRequested((event) => {
+      if (shouldHold()) event.preventDefault();
+    });
   },
 };

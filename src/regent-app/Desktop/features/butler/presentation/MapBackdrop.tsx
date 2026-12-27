@@ -179,7 +179,7 @@ export function MapBackdrop({
     <div className="absolute inset-0 overflow-hidden" style={{ backgroundColor: '#05060a' }}>
       <div ref={mountRef} className="absolute inset-0" />
       {detail && <StreetMap hit={detail} />}
-      <div className="absolute left-1/2 top-14 z-10 -translate-x-1/2">
+      <div className="glass-bar absolute! top-13 left-1/2 z-10 -translate-x-1/2 rounded-md">
         {detail ? (
           <Button variant="secondary" size="sm" onClick={() => setDetail(null)}>
             <CloseIcon className="size-3.5" />

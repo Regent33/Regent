@@ -1,0 +1,37 @@
+import { gatekeeperKeys } from './gatekeeper';
+import { keyMigration } from './keyMigration';
+
+export const apiKeys = {
+  odd: '這看起來不像這家服務商的金鑰。再按一次儲存就照樣保留。',
+  title: 'API 金鑰',
+  llmHeading: 'LLM 供應商',
+  localHeading: '本機和自架 AI',
+  searchHeading: '搜尋',
+  speechHeading: '語音',
+  visionHeading: '圖片和影片分析',
+  imageHeading: '圖片生成供應商',
+  videoHeading: '影片生成供應商',
+  integrationsHeading: '整合和自動化',
+  gatekeeperHeading: 'Gatekeeper 層',
+  gatekeeper: gatekeeperKeys,
+  keyMigration,
+  mediaCredentialNote: 'Regent 用 OpenRouter、OpenAI 和 Higgsfield 製作圖片，用 OpenRouter 和 Higgsfield 製作短片。請在「圖片、影片、聲音」中選擇。其他金鑰目前只是先存著。',
+  moreKeys: '個其他金鑰',
+  empty: '找不到供應商金鑰',
+  set: '已設定',
+  unset: '未設定',
+  replace: '更換',
+  remove: '移除',
+  addKey: '加入金鑰',
+  save: '儲存',
+  cancel: '取消',
+  placeholder: '貼上金鑰…',
+  removeAsk: '移除此金鑰？',
+  check: {
+    button: '檢查',
+    left: '可用。自身限額 {limit}，還剩 {left}。',
+    noLimit: '可用。它沒有自己的限額。',
+    usedUp: '它自己的 {limit} 限額已用完。請在 openrouter.ai/settings/keys 提高限額。',
+    refused: '被拒絕：OpenRouter 不認識此金鑰。',
+  },
+};

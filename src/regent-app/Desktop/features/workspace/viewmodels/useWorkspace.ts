@@ -2,24 +2,18 @@
 // The coding panel's data layer: workspace root, a lazily-expanded file tree,
 // the open file's buffer, and git status/actions. Thin glue over deaconRequest
 // — all shaping lives in domain/workspaceModel.ts, which is where the tests are.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { deaconRequest } from '@/shared/infrastructure/rpc/client';
-import {
-  type GitStatus,
-  type TreeEntry,
-  remainingHold,
-  toGitStatus,
-  toTreeEntries,
-} from '@/features/workspace/domain/workspaceModel';
+import { setOpenFile } from '@/shared/state/openFile';
+import { type GitStatus, readOutcome, toGitStatus } from '@/features/workspace/domain/workspaceModel';
+import { type Buffer, deskOf, leave, type OpenFile, UnsavedEdits } from '@/features/workspace/domain/unsavedEdits';
+import { holdIndicator, same } from '@/features/workspace/viewmodels/useFileTree';
 
-export interface OpenFile {
-  readonly path: string;
-  readonly text: string;
-  /** Revision token from the read; `workspace.write` must echo it back. */
-  readonly rev: string;
-}
+export { useFileTree } from '@/features/workspace/viewmodels/useFileTree';
 
-export function useWorkspaceRoot(sessionId: string | undefined) {
+/** `epoch` refetches after a rebind: the session id stays the same, so
+ * nothing else would tell this the root moved. */
+export function useWorkspaceRoot(sessionId: string | undefined, epoch = 0) {
   const [root, setRoot] = useState<string>();
   const [isDefault, setIsDefault] = useState(true);
 
@@ -38,116 +32,12 @@ export function useWorkspaceRoot(sessionId: string | undefined) {
     return () => {
       alive = false;
     };
-  }, [sessionId]);
+  }, [sessionId, epoch]);
 
   return { root, isDefault };
 }
 
-/** Per-directory tree cache. Levels are fetched on first expand and kept, so
- * collapsing and re-expanding doesn't refetch. */
-/** `only` scopes the ROOT level to these folder names (a session's own work in
- * the shared sandbox). Empty = show everything; deeper levels are never
- * filtered, since once you're inside a folder it's all yours. */
-export function useFileTree(sessionId: string | undefined, only?: ReadonlySet<string>) {
-  const [levels, setLevels] = useState<Record<string, readonly TreeEntry[]>>({});
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [error, setError] = useState<string>();
-  // True while the ROOT listing is in flight. A real repo takes a moment to
-  // list, and with no flag the panel rendered an empty tree and then popped the
-  // whole thing in at once — indistinguishable from an empty folder while it
-  // waited. Deeper levels don't need this: their row is already on screen.
-  const [loadingRoot, setLoadingRoot] = useState(true);
-
-  const load = useCallback(
-    async (path: string) => {
-      if (sessionId === undefined) return;
-      const result = await deaconRequest('workspace.tree', { session_id: sessionId, path });
-      if (!result.ok) {
-        setError(result.error.message);
-        return;
-      }
-      setError(undefined);
-      const entries = toTreeEntries(result.value);
-      const scoped =
-        path === '' && only !== undefined && only.size > 0
-          ? entries.filter((e) => only.has(e.name))
-          : entries;
-      setLevels((prev) => ({ ...prev, [path]: scoped }));
-    },
-    [sessionId, only],
-  );
-
-  // Root level whenever the session changes; deeper levels load on expand.
-  useEffect(() => {
-    setLevels({});
-    setExpanded(new Set());
-    setLoadingRoot(true);
-    // Same hold as the file open: a small repo lists instantly and the skeleton
-    // was gone before anyone saw it.
-    const startedAt = Date.now();
-    void load('')
-      .then(() => holdIndicator(startedAt))
-      .finally(() => setLoadingRoot(false));
-  }, [load]);
-
-  const toggle = useCallback(
-    (path: string) => {
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        if (next.has(path)) {
-          next.delete(path);
-        } else {
-          next.add(path);
-          void load(path);
-        }
-        return next;
-      });
-    },
-    [load],
-  );
-
-  /** New file/folder, then re-list the directory it landed in so it shows up
-   * without a manual refresh. `path` is workspace-relative. */
-  const create = useCallback(
-    async (path: string, kind: 'file' | 'dir'): Promise<boolean> => {
-      if (sessionId === undefined) return false;
-      const result = await deaconRequest('workspace.create', {
-        session_id: sessionId,
-        path,
-        kind,
-      });
-      if (!result.ok) {
-        setError(result.error.message);
-        return false;
-      }
-      setError(undefined);
-      const slash = path.lastIndexOf('/');
-      await load(slash === -1 ? '' : path.slice(0, slash));
-      return true;
-    },
-    [sessionId, load],
-  );
-
-  /** Re-fetch every level currently on screen — the explorer's Refresh. */
-  const refresh = useCallback(async () => {
-    await Promise.all(Object.keys(levels).map((dir) => load(dir)));
-  }, [levels, load]);
-
-  return { levels, expanded, error, loadingRoot, toggle, reload: load, create, refresh };
-}
-
-/** Keeps a loading indicator on screen long enough to register.
- *
- * Fire-and-await after the work finishes: `remainingHold` returns 0 once the work
- * already took longer than the minimum, so a slow load is never delayed further.
- */
-async function holdIndicator(startedAt: number): Promise<void> {
-  const wait = remainingHold(Date.now() - startedAt);
-  if (wait === 0) return;
-  await new Promise((resolve) => setTimeout(resolve, wait));
-}
-
-export function useOpenFile(sessionId: string | undefined) {
+export function useOpenFile(sessionId: string | undefined, root?: string) {
   const [file, setFile] = useState<OpenFile>();
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string>();
@@ -157,34 +47,81 @@ export function useOpenFile(sessionId: string | undefined) {
   // like the click had missed. Carries the path, not just a boolean, so the
   // placeholder can name what it is loading.
   const [opening, setOpening] = useState<string>();
+  // Opened but not showable (a PDF): still the chat's context (readOutcome).
+  const [unshowable, setUnshowable] = useState<string>();
+  // A panel closed while a file was still loading must not put it on the chip.
+  const alive = useRef(true);
+  // Edits not saved yet wait here while another file is open.
+  const unsaved = useRef(new UnsavedEdits());
+  const asked = useRef(false);
+  const shown = useRef<Buffer>(undefined);
+  shown.current = file && { file, draft };
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   const open = useCallback(
     async (path: string) => {
       if (sessionId === undefined) return;
+      asked.current = true;
+      // Already open with edits not saved: a second tap must not read over them.
+      if (path === file?.path && draft !== file.text) {
+        setOpenFile(path);
+        return;
+      }
+      const waiting = unsaved.current.take(path);
+      if (waiting !== undefined) {
+        unsaved.current.keep(shown.current);
+        setError(undefined);
+        setUnshowable(undefined);
+        setOpenFile(path);
+        // With the revision they were made on, so saving over a newer file is refused.
+        setFile(waiting.file);
+        setDraft(waiting.draft);
+        return;
+      }
       setOpening(path);
       const startedAt = Date.now();
       const result = await deaconRequest('workspace.read', { session_id: sessionId, path });
-      // Held so the indicator is actually seen: a local read finishes in single
-      // digit milliseconds, which made the whole thing invisible. See
-      // MIN_LOADING_MS for why this delay is deliberate.
+      // Only where the indicator showed at all (QUICK_MS): no flash.
       await holdIndicator(startedAt);
+      if (!alive.current) return;
       setOpening(undefined);
       if (!result.ok) {
         setError(result.error.message);
         return;
       }
-      const value = result.value as { text?: string; rev?: string; binary?: boolean };
-      if (value?.binary === true || typeof value?.text !== 'string') {
+      const read = readOutcome(path, result.value);
+      unsaved.current.keep(shown.current);
+      setError(undefined);
+      // Every tap, not only a change of file: this one may be on the chip's ×.
+      setOpenFile(path);
+      if ('unshowable' in read) {
         setFile(undefined);
-        setError('This file is binary and can’t be edited here.');
+        setUnshowable(read.unshowable);
         return;
       }
-      setError(undefined);
-      setFile({ path, text: value.text, rev: value.rev ?? '' });
-      setDraft(value.text);
+      setUnshowable(undefined);
+      setFile(read.file);
+      setDraft(read.file.text);
     },
-    [sessionId],
+    [sessionId, file, draft],
   );
+
+  // Closed and opened again, the editor is as it was, edits not saved included.
+  // Unless something was asked for first, such as a file in the chat.
+  const latest = useRef(open);
+  latest.current = open;
+  useEffect(() => {
+    if (sessionId === undefined || root === undefined) return;
+    const desk = deskOf(sessionId, root);
+    unsaved.current = desk.edits;
+    if (desk.open !== undefined && !asked.current) void latest.current(desk.open);
+    return () => leave(desk, shown.current);
+  }, [sessionId, root]);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (sessionId === undefined || file === undefined) return false;
@@ -229,6 +166,7 @@ export function useOpenFile(sessionId: string | undefined) {
 
   return {
     file,
+    unshowable,
     draft,
     setDraft,
     open,
@@ -246,19 +184,30 @@ export function useGit(sessionId: string | undefined) {
   const [status, setStatus] = useState<GitStatus>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // Why the last look at git failed. It goes by itself when the next one works.
+  const [unread, setUnread] = useState<string>();
+
+  const looking = useRef(0);
 
   const refresh = useCallback(async () => {
     if (sessionId === undefined) return;
+    looking.current += 1;
     const result = await deaconRequest('git.status', { session_id: sessionId });
-    if (!result.ok) {
-      setError(result.error.message);
-      return;
-    }
-    setStatus(toGitStatus(result.value));
+    looking.current -= 1;
+    setUnread(result.ok ? undefined : result.error.message);
+    if (!result.ok) return;
+    const now = toGitStatus(result.value);
+    setStatus((was) => (same(was, now) ? was : now)); // asked every few seconds
   }, [sessionId]);
 
   useEffect(() => {
     void refresh();
+  }, [refresh]);
+
+  /** For the timer: never a second question before the first is answered, as
+   * git can take its time in a big folder. */
+  const poll = useCallback(() => {
+    if (looking.current === 0) void refresh();
   }, [refresh]);
 
   const run = useCallback(
@@ -284,7 +233,9 @@ export function useGit(sessionId: string | undefined) {
     status,
     busy,
     error,
+    unread,
     refresh,
+    poll,
     clearError: () => setError(undefined),
     commit: (message: string) => run('git.commit', { message }),
     push: () => run('git.push', {}),

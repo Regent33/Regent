@@ -7,6 +7,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { type Failure, type Result, err, failure, ok } from "@/shared/kernel/result";
+import { engineGaps } from "./engineGap";
+import { forgetAfter, recall, remember } from "./remembered";
 
 export const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -72,10 +74,34 @@ export async function deaconRequest<T = unknown>(
   if (envelope.error) {
     const detail = envelope.error.message ?? `deacon error on ${method}`;
     report({ method, ms: elapsed(), ok: false, detail });
+    // An engine older than this App: say so, never let the feature look empty.
+    engineGaps.note(method, envelope.error.code);
     return err(failure("rpc", detail, envelope.error));
   }
   report({ method, ms: elapsed(), ok: true });
+  forgetAfter(method);
   return ok(envelope.result as T);
+}
+
+/** A read for a page or a pop-up. `hear` gets what the engine answered last time
+ * at once, then the new answer if it says something else. Call what it returns
+ * when nobody looks any more. */
+export function deaconRead<T = unknown>(
+  method: string,
+  params: Record<string, unknown>,
+  hear: (answer: Result<T, Failure>) => void,
+  ask: typeof deaconRequest = deaconRequest,
+): () => void {
+  let looking = true;
+  const before = recall(method, params);
+  if (before !== undefined) hear(ok(before.value as T));
+  void ask<T>(method, params).then((answer) => {
+    const now = answer.ok ? remember(method, params, answer.value) : undefined;
+    if (looking && (now === undefined || now.text !== before?.text)) hear(answer);
+  });
+  return () => {
+    looking = false;
+  };
 }
 
 /** `deaconRequest` that rides out deacon startup: on first launch the webview

@@ -76,7 +76,7 @@ impl HttpExecutor for ReqwestExecutor {
 
 /// A bearer credential may only ride HTTPS (or loopback http for a local
 /// server) — anything else risks leaking the key to a plaintext/external host.
-fn key_safe_url(url: &str) -> bool {
+pub(crate) fn key_safe_url(url: &str) -> bool {
     match reqwest::Url::parse(url) {
         Ok(u) => match u.scheme() {
             "https" => true,

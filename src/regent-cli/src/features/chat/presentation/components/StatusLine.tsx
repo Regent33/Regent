@@ -1,5 +1,6 @@
 import { COPY } from "@app/config/brand.ts";
 import type { ChatPhase } from "@features/chat/domain/transcript.ts";
+import { statusLabel } from "@features/jobs/domain/liveJobs.ts";
 import { Spinner } from "@shared/ui/components/Spinner.tsx";
 import { displayModel } from "@shared/ui/displayModel.ts";
 import { palette } from "@shared/ui/tokens/theme.ts";
@@ -15,6 +16,8 @@ interface StatusLineProps {
   readonly maxContextTokens: number;
   /** Anything less guarded than default. Empty in the normal case. */
   readonly unattended?: readonly string[];
+  /** Background jobs running right now ("⟳ 1 job"). */
+  readonly jobs?: number;
 }
 
 const BAR_WIDTH = 12;
@@ -46,6 +49,7 @@ export function StatusLine({
   contextTokens,
   maxContextTokens,
   unattended = [],
+  jobs = 0,
 }: StatusLineProps) {
   const elapsed = useElapsed(phase === "busy");
   const pct =
@@ -73,6 +77,12 @@ export function StatusLine({
         <Text color={palette.grey}>
           {"  "}
           {elapsed}s
+        </Text>
+      ) : null}
+      {jobs > 0 ? (
+        <Text color={palette.teal}>
+          {"  "}
+          {statusLabel(jobs)}
         </Text>
       ) : null}
       {/* Warn colour, always visible: this is the one place a user is always

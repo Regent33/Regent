@@ -6,18 +6,20 @@ use or_core::TokenUsage;
 use regent_kernel::ChatMessage;
 use regent_providers::{ChatProvider, ChatRequest, ChatResponse, ProviderError};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 mod amplification;
 mod empty_answers;
+mod named;
 mod reroute;
+mod resting;
 mod streaming;
 
 /// Provider that fails `fail_first` times with `error_factory`, then answers.
 pub struct Flaky {
     name: &'static str,
     calls: AtomicU32,
-    fail_always: bool,
+    fail_always: AtomicBool,
     empty: bool,
     reasoning_only: bool,
     /// Stream severed before the terminal chunk: thinking arrived, the
@@ -31,7 +33,7 @@ impl Flaky {
         Arc::new(Self {
             name,
             calls: AtomicU32::new(0),
-            fail_always: true,
+            fail_always: AtomicBool::new(true),
             empty: false,
             reasoning_only: false,
             truncated: false,
@@ -43,7 +45,7 @@ impl Flaky {
         Arc::new(Self {
             name,
             calls: AtomicU32::new(0),
-            fail_always: false,
+            fail_always: AtomicBool::new(false),
             empty: false,
             reasoning_only: false,
             truncated: false,
@@ -57,7 +59,7 @@ impl Flaky {
         Arc::new(Self {
             name,
             calls: AtomicU32::new(0),
-            fail_always: false,
+            fail_always: AtomicBool::new(false),
             empty: true,
             reasoning_only: false,
             truncated: false,
@@ -69,7 +71,7 @@ impl Flaky {
         Arc::new(Self {
             name,
             calls: AtomicU32::new(0),
-            fail_always: false,
+            fail_always: AtomicBool::new(false),
             empty: false,
             reasoning_only: true,
             truncated: false,
@@ -84,12 +86,17 @@ impl Flaky {
         Arc::new(Self {
             name,
             calls: AtomicU32::new(0),
-            fail_always: false,
+            fail_always: AtomicBool::new(false),
             empty: false,
             reasoning_only: true,
             truncated: true,
             error_factory: || ProviderError::Parse("unused".into()),
         })
+    }
+
+    /// It works again.
+    pub fn recover(&self) {
+        self.fail_always.store(false, Ordering::SeqCst);
     }
 
     pub fn calls(&self) -> u32 {
@@ -101,7 +108,7 @@ impl Flaky {
 impl ChatProvider for Flaky {
     async fn complete(&self, _request: &ChatRequest) -> Result<ChatResponse, ProviderError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        if self.fail_always {
+        if self.fail_always.load(Ordering::SeqCst) {
             return Err((self.error_factory)());
         }
         if self.reasoning_only {

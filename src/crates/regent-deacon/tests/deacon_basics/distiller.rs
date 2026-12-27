@@ -64,11 +64,11 @@ async fn rejecting_a_distill_proposal_keeps_the_store_intact() {
     let (sm, _rx) = make_session_manager(&dir, provider.clone());
     let store = sm.store_handle();
 
-    let fat = "Boundary: never autopost. ".repeat(380); // ~9.9k of 12k budget
-    store.set_persona("constitution", &fat).unwrap();
+    let fat = "Boundary: never autopost. ".repeat(260); // ~6.8k of 8k budget
+    store.set_persona("soul", &fat).unwrap();
     assert_eq!(distill_once(store, provider.as_ref()).await, 1);
 
-    assert!(sm.reject_memory_write("distill:constitution").unwrap());
-    assert_eq!(store.get_persona("constitution").unwrap(), fat);
+    assert!(sm.reject_memory_write("distill:soul").unwrap());
+    assert_eq!(store.get_persona("soul").unwrap(), fat);
     assert!(store.list_pending_writes(10).unwrap().is_empty());
 }
