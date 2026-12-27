@@ -17,7 +17,7 @@ test("providerKeyVar maps providers to their env keys; local needs none", () => 
 test("defaultModels defaults to Qwen3 (incl. local), with per-provider overrides", () => {
   expect(defaultModels("local")).toEqual({ asr: "qwen3-asr-1.7b", tts: "qwen3-tts-1.7b" });
   expect(defaultModels("qwen")).toEqual({ asr: "qwen3-asr-1.7b", tts: "qwen3-tts-1.7b" });
-  expect(defaultModels("openai")).toEqual({ asr: "whisper-1", tts: "gpt-4o-mini-tts" });
+  expect(defaultModels("openai")).toEqual({ asr: "gpt-transcribe", tts: "gpt-4o-mini-tts" });
   expect(defaultModels("groq").tts).toBe(""); // groq has no TTS
 });
 

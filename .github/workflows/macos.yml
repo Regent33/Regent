@@ -1,0 +1,90 @@
+# Builds and tries Regent on a real Mac. Nobody on the project has one, and
+# Apple allows macOS in a virtual machine only on Apple hardware, so this is
+# the one place the Mac half is ever run. Started by hand, or by pushing a
+# branch called mac-check/<anything>.
+#
+# Apple silicon only: ONNX Runtime has no build for Intel Macs (release.yml).
+name: macos check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mac-check/**"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mac:
+    name: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    # A keychain of its own, so the lock never asks a question nobody can answer.
+    env:
+      KEYCHAIN: regent-check.keychain-db
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Build engine, gateway and voice server
+        run: cargo build --locked -p regent-deacon -p regent-gateway -p regent-voice-server
+      - name: Build CLI
+        working-directory: src/regent-cli
+        run: bun install --frozen-lockfile && bun run compile
+
+      # Each check runs even when one before it failed: a Mac run is slow, so it
+      # should say everything that is wrong at once.
+      - name: Engine tests
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --workspace --exclude regent-media --no-fail-fast && a=0 || a=1
+          # Each of these starts a browser; more than two at once and none answers in time.
+          cargo test --locked -p regent-media --no-fail-fast -- --test-threads=2 && b=0 || b=1
+          exit $((a + b))
+      - name: CLI tests
+        if: ${{ !cancelled() }}
+        working-directory: src/regent-cli
+        env:
+          REGENT_CI_EXPECT_DEACON: "1"
+        run: bun test
+
+      - name: Key lock with the real Keychain
+        if: ${{ !cancelled() }}
+        run: |
+          security create-keychain -p check "$KEYCHAIN"
+          security default-keychain -s "$KEYCHAIN"
+          security unlock-keychain -p check "$KEYCHAIN"
+          security set-keychain-settings "$KEYCHAIN"
+          cargo test --locked -p regent-kernel -- --ignored the_real_key_store
+
+      - name: Build and open the App
+        if: ${{ !cancelled() }}
+        working-directory: src/regent-app/Desktop
+        run: |
+          bun install --frozen-lockfile
+          bun run tauri build --debug --bundles app
+          app=$(find . -path '*/bundle/macos/*.app' -maxdepth 8 -not -path './node_modules/*' | head -1)
+          test -n "$app"
+          open "$app"
+          sleep 25
+          screencapture -x "$RUNNER_TEMP/app.png"
+          pgrep -fl "$(basename "$app")"
+      - name: Keep the picture of the App
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: app-${{ matrix.runner }}
+          path: ${{ runner.temp }}/app.png
+          if-no-files-found: warn

@@ -1,0 +1,58 @@
+//! A server on this computer that plays somebody else's.
+
+use axum::Router;
+use std::net::SocketAddr;
+use std::sync::Mutex;
+use std::time::Duration;
+use tokio::runtime::Runtime;
+
+/// A server that can go away with every connection it has, and come back at the
+/// same address: that is what a lost network looks like to a program.
+pub struct Server {
+    pub address: SocketAddr,
+    routes: Router,
+    runtime: Mutex<Option<Runtime>>,
+}
+
+impl Server {
+    pub fn open(routes: Router) -> Self {
+        let server = Self {
+            address: std::net::TcpListener::bind("127.0.0.1:0")
+                .and_then(|probe| probe.local_addr())
+                .unwrap(),
+            routes,
+            runtime: Mutex::default(),
+        };
+        server.come_back();
+        server
+    }
+
+    pub fn url(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
+    pub fn go_away(&self) {
+        if let Some(runtime) = self.runtime.lock().unwrap().take() {
+            runtime.shutdown_background();
+        }
+    }
+
+    pub fn come_back(&self) {
+        let runtime = Runtime::new().unwrap();
+        let (routes, address) = (self.routes.clone(), self.address);
+        let (up, is_up) = std::sync::mpsc::channel();
+        runtime.spawn(async move {
+            let listener = tokio::net::TcpListener::bind(address).await.unwrap();
+            up.send(()).unwrap();
+            axum::serve(listener, routes).await.unwrap();
+        });
+        is_up.recv_timeout(Duration::from_secs(5)).unwrap();
+        *self.runtime.lock().unwrap() = Some(runtime);
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.go_away();
+    }
+}

@@ -121,6 +121,10 @@ impl WebhookAdapter for EmailAdapter {
     fn signature_header(&self) -> Option<&str> {
         None // Mailgun signs in the body, not a header.
     }
+
+    fn max_text(&self) -> usize {
+        500_000
+    }
 }
 
 #[cfg(test)]

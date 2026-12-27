@@ -13,10 +13,10 @@ pub trait BaseNet {
         num_thread: usize,
         builder_fn: Option<fn(SessionBuilder) -> Result<SessionBuilder, ort::Error>>,
     ) -> Result<SessionBuilder, OcrError> {
-        let builder = Session::builder()?;
+        let builder = Session::builder(regent_onnx::environment()?)?;
         let builder = match builder_fn {
             Some(custom) => custom(builder)?,
-            // ort rc.12: builder methods return Error<SessionBuilder>; fold to Error<()>.
+            // ort: builder methods return Error<SessionBuilder>; fold to Error<()>.
             None => builder
                 .with_optimization_level(GraphOptimizationLevel::Level2)
                 .map_err(ort::Error::from)?
@@ -33,7 +33,7 @@ pub trait BaseNet {
     fn set_session(&mut self, session: Option<Session>);
 
     fn init(&mut self, session: Session) {
-        // ort rc.12: `inputs` is a method now.
+        // ort: `inputs` is a method now.
         let input_names: Vec<String> = session
             .inputs()
             .iter()

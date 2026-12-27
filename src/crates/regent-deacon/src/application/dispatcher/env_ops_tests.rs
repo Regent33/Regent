@@ -1,7 +1,7 @@
 //! Unit tests for `env_ops` (extracted for the file-size rule; same
 //! module tree via #[path] — `use super::*` still sees the parent).
 
-use super::{auto_provider, env_key_rows, is_settable, valid_env_value};
+use super::{auto_provider, env_key_rows_with, is_settable, valid_env_value};
 use crate::domain::config::{DeaconConfig, ProviderKind, ProviderSpec};
 
 #[test]
@@ -73,7 +73,7 @@ fn env_list_surfaces_a_messaging_key_grouped_and_masked() {
     // SAFETY: single-threaded test; env_var_status reads REGENT_HOME/.env.
     unsafe { std::env::set_var("REGENT_HOME", dir.path()) };
 
-    let rows = env_key_rows();
+    let rows = env_key_rows_with(None, |_| None);
     let tg = rows
         .iter()
         .find(|r| r["name"] == "REGENT_TELEGRAM_TOKEN")
@@ -111,7 +111,7 @@ fn every_provider_kind_has_a_settable_api_key_row() {
     // EXIST and how they are labelled, never on whether a key is set, so it
     // needs no fixture — and setting the var would race the sibling test that
     // does (both would be mutating the same process-wide env).
-    let rows = env_key_rows();
+    let rows = env_key_rows_with(None, |_| None);
     for kind in ProviderKind::ALL {
         let var = kind.key_env_var();
         let row = rows
@@ -146,8 +146,8 @@ fn every_provider_kind_has_a_settable_api_key_row() {
             "{kind:?}: {var} is listed but not settable"
         );
     }
-    // The generic fallback still leads the list.
-    assert_eq!(rows[0]["name"], "REGENT_API_KEY");
+    // There is no generic row: every key sits under its own provider.
+    assert!(rows.iter().all(|row| row["name"] != "REGENT_API_KEY"));
 
     // Ollama runs locally for most people who run it at all, so it has to be
     // in the section named for that — worded for a server you host, not for
@@ -181,7 +181,11 @@ fn every_provider_kind_has_a_settable_api_key_row() {
 
 #[test]
 fn image_and_video_provider_credentials_are_visible_grouped_and_settable() {
-    let rows = env_key_rows();
+    // Vision/image keys are listed for a custom endpoint (a base URL set by hand).
+    let rows = env_key_rows_with(None, |var| {
+        matches!(var, "REGENT_VISION_BASE_URL" | "REGENT_IMAGE_BASE_URL")
+            .then(|| "https://custom.example/v1".to_owned())
+    });
     assert!(
         rows.iter()
             .any(|row| row["name"] == "REGENT_VISION_API_KEY" && row["group"] == "vision")
@@ -208,6 +212,8 @@ fn image_and_video_provider_credentials_are_visible_grouped_and_settable() {
         // concludes Regent cannot reach them.
         "OPENAI_API_KEY",
         "GEMINI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "HIGGSFIELD_API_KEY",
     ];
     let video = [
         "RUNWAYML_API_SECRET",
@@ -222,8 +228,8 @@ fn image_and_video_provider_credentials_are_visible_grouped_and_settable() {
         "VIDU_API_KEY",
         "HIGGSFIELD_API_KEY",
         "SEEDANCE_API_KEY",
-        // Sora and Veo, on the same key as the chat models.
-        "OPENAI_API_KEY",
+        // On the same key as the chat models. Not OpenAI: it closed Sora.
+        "OPENROUTER_API_KEY",
         "GEMINI_API_KEY",
     ];
     for (group, names) in [("image", image.as_slice()), ("video", video.as_slice())] {
@@ -248,9 +254,9 @@ fn image_and_video_provider_credentials_are_visible_grouped_and_settable() {
         );
     }
     // One secret, three sections — and the model section must stay its HOME,
-    // or a key everyone thinks of as their OpenAI/Gemini key goes missing from
-    // where they set it up.
-    for shared in ["OPENAI_API_KEY", "GEMINI_API_KEY"] {
+    // or a key everyone thinks of as their OpenRouter/Gemini key goes missing
+    // from where they set it up.
+    for shared in ["OPENROUTER_API_KEY", "GEMINI_API_KEY"] {
         let groups: Vec<&str> = rows
             .iter()
             .filter(|row| row["name"] == shared)
@@ -270,7 +276,7 @@ fn image_and_video_provider_credentials_are_visible_grouped_and_settable() {
 #[test]
 fn no_key_is_listed_twice_within_one_section() {
     let mut seen: Vec<(String, String)> = Vec::new();
-    for row in env_key_rows() {
+    for row in env_key_rows_with(None, |_| None) {
         let pair = (
             row["name"].as_str().unwrap_or_default().to_owned(),
             row["group"].as_str().unwrap_or_default().to_owned(),
@@ -293,7 +299,7 @@ fn no_key_is_listed_twice_within_one_section() {
 // managed table, settable by the agent, rendering nowhere for the user.
 #[test]
 fn every_speech_provider_that_takes_a_key_has_a_row_in_the_speech_group() {
-    let rows = env_key_rows();
+    let rows = env_key_rows_with(None, |_| None);
     for provider in regent_speech::SPEECH_PROVIDERS {
         let Some(var) = provider.key_var else {
             continue;
@@ -379,7 +385,7 @@ fn desktop_key_values_cannot_inject_dotenv_lines_or_nul() {
 
 #[test]
 fn catalogued_rows_and_only_canonical_numbered_slots_are_settable() {
-    for row in env_key_rows() {
+    for row in env_key_rows_with(None, |_| None) {
         let base = row["name"].as_str().expect("catalog row has a name");
         if base
             .rsplit_once('_')

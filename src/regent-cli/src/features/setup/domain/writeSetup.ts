@@ -7,16 +7,73 @@ import { type DeaconConfigResult, setConfigKeys } from "@features/inspect/cli/de
 import { updateDotenv } from "@shared/infrastructure/storage/dotenvFile.ts";
 import { lockDownFile } from "@shared/infrastructure/storage/lockdown.ts";
 import YAML from "yaml";
+import { GENERIC_KEY_VAR, isOwnKeyVar, providerKeyVar } from "./providerKeys.ts";
 
-const LOCAL_PROVIDERS = new Set(["ollama", "lmstudio", "llamacpp", "vllm", "litellm"]);
-
-/** A generic cloud key is not implicit authorization for a local endpoint. */
+/**
+ * The key to save: the one given, else (for a cloud provider) the key already
+ * in the environment under `keyVar`, the var setup will bind the provider to.
+ * That is the provider's own var for its own host, so a key is never borrowed
+ * for a host it was not issued for. The generic slot is never borrowed here:
+ * it can hold any provider's key (see `borrowGenericKey`).
+ */
 export function selectSetupKey(
   explicitKey: string,
   isLocal: boolean,
-  genericEnvironmentKey?: string,
+  keyVar: string,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-  return explicitKey || (isLocal ? "" : genericEnvironmentKey || "");
+  if (explicitKey) return explicitKey;
+  return isLocal || keyVar === "" || keyVar === GENERIC_KEY_VAR ? "" : environment[keyVar] || "";
+}
+
+export type ShellKeyVerdict = { readonly ok: true; readonly key: string } | { readonly ok: false };
+
+/**
+ * A custom host binds `REGENT_API_KEY`, and a value exported in the shell beats
+ * the saved one at runtime, so whatever the owner saves would be shadowed. With
+ * such a value present, setup goes on only if the owner accepts it for this host:
+ * they answered yes (interactive, `confirm`, default No), or the explicit key
+ * equals it. Anything else is refused, so setup stops before writing a thing.
+ * Nothing exported: `explicitKey` passes through untouched.
+ */
+export function shellKeyVerdict(
+  explicitKey: string,
+  baseUrl: string,
+  interactive: boolean,
+  confirm: (question: string) => boolean,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): ShellKeyVerdict {
+  const shell = environment[GENERIC_KEY_VAR] || "";
+  if (!shell) return { ok: true, key: explicitKey };
+  if (explicitKey) return explicitKey === shell ? { ok: true, key: shell } : { ok: false };
+  const yes =
+    interactive && confirm(`Use the ${GENERIC_KEY_VAR} from your shell for ${baseUrl} (y/N)?`);
+  return yes ? { ok: true, key: shell } : { ok: false };
+}
+
+/**
+ * The var `provider`'s key lives in. A key goes only to the host it was issued
+ * for, so a binding the owner already has is kept unless it points at the wrong
+ * host:
+ * - bound to the generic slot (`REGENT_API_KEY`, a gateway's key) while the base
+ *   URL resolves to the provider's own default host: moves to the provider's own
+ *   var. Typing a new key does the same. (A keyless local server has no own var
+ *   to move to, so it keeps the binding.)
+ * - bound to the provider's own var or one of its `_2`..`_8` slots while the base
+ *   URL points at another host (`baseUrl`): moves to the generic slot.
+ * A var the owner picked by hand is always kept.
+ */
+export function setupKeyVar(
+  provider: string,
+  existingKeyEnv: string | undefined,
+  hasKey: boolean,
+  baseUrl = "",
+) {
+  const own = providerKeyVar(provider, hasKey, baseUrl);
+  const kept = existingKeyEnv?.trim() ?? "";
+  const gatewayKeyOnOwnHost = kept === GENERIC_KEY_VAR && own !== GENERIC_KEY_VAR && own !== "";
+  const ownKeyOnForeignHost = own === GENERIC_KEY_VAR && isOwnKeyVar(provider, kept);
+  return kept !== "" && !gatewayKeyOnOwnHost && !ownKeyOnForeignHost ? kept : own;
 }
 
 interface ExistingProvider {
@@ -28,7 +85,6 @@ interface SetupConfigInput {
   readonly provider: string;
   readonly model: string;
   readonly baseUrl: string;
-  readonly constitution: boolean;
   readonly keyConfigured: boolean;
   readonly existing?: ExistingProvider;
 }
@@ -38,16 +94,12 @@ export function setupConfigEntries({
   provider,
   model,
   baseUrl,
-  constitution,
   keyConfigured,
   existing,
 }: SetupConfigInput): readonly (readonly [string, unknown])[] {
   const models = [...(existing?.models ?? [])].filter((item) => item.trim() !== "");
   if (!models.includes(model)) models.push(model);
-  const existingKeyEnv = existing?.api_key_env?.trim();
-  const apiKeyEnv = keyConfigured
-    ? "REGENT_API_KEY"
-    : existingKeyEnv || (LOCAL_PROVIDERS.has(provider) ? "" : "REGENT_API_KEY");
+  const apiKeyEnv = setupKeyVar(provider, existing?.api_key_env, keyConfigured, baseUrl);
 
   return [
     ["model.provider", provider],
@@ -58,7 +110,6 @@ export function setupConfigEntries({
     [`providers.${provider}.api_key_env`, apiKeyEnv],
     [`providers.${provider}.models`, models],
     ["agents_defaults.primary", { provider, model }],
-    ["constitution.enabled", constitution],
   ];
 }
 
@@ -74,19 +125,31 @@ function readExistingProvider(home: string, provider: string): ExistingProvider 
   }
 }
 
-/** Upsert REGENT_API_KEY in .env, preserving other lines. The temporary file
+/** The var setup writes this run's key to (what config.yaml binds the provider
+ * to), given whatever binding config.yaml already has for it. */
+export function keyVarFor(
+  home: string,
+  provider: string,
+  baseUrl: string,
+  hasKey: boolean,
+): string {
+  return setupKeyVar(provider, readExistingProvider(home, provider)?.api_key_env, hasKey, baseUrl);
+}
+
+/** Upsert `varName` in .env, preserving other lines. The temporary file
  * is owner-only before it becomes the live file, so an ACL failure leaves the
  * previous configuration untouched. No key → no write (the caller warns). */
 export function writeEnv(
   home: string,
+  varName: string,
   key: string,
   protect: (path: string) => void = lockDownFile,
 ): void {
-  if (!key) return;
+  if (!key || !varName) return;
   if (/[\r\n\0]/.test(key)) {
-    throw new Error("REGENT_API_KEY must be a single line and cannot contain NUL bytes");
+    throw new Error(`${varName} must be a single line and cannot contain NUL bytes`);
   }
-  updateDotenv(join(home, ".env"), { REGENT_API_KEY: key }, protect);
+  updateDotenv(join(home, ".env"), { [varName]: key }, protect);
 }
 
 /**
@@ -106,7 +169,6 @@ export function writeConfig(
   provider: string,
   model: string,
   baseUrl: string,
-  constitution: boolean,
   keyConfigured: boolean,
 ): DeaconConfigResult {
   mkdirSync(home, { recursive: true });
@@ -117,7 +179,6 @@ export function writeConfig(
       provider,
       model,
       baseUrl,
-      constitution,
       keyConfigured,
       ...(existing ? { existing } : {}),
     }),

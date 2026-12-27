@@ -31,6 +31,8 @@ interface QuestionPromptProps {
   readonly onCustom: () => void;
   /** Esc — skip this question (or dismiss the card, upstream's call). */
   readonly onSkip: () => void;
+  /** Ctrl-C: stop the answer that waits for this. */
+  readonly onStop: () => void;
 }
 
 export function QuestionPrompt({
@@ -41,6 +43,7 @@ export function QuestionPrompt({
   onAnswer,
   onCustom,
   onSkip,
+  onStop,
 }: QuestionPromptProps) {
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const rows = rowsFor(question);
@@ -51,6 +54,7 @@ export function QuestionPrompt({
 
   useInput(
     (input, key) => {
+      if (key.ctrl && input === "c") return onStop();
       if (key.escape) return onSkip();
       if (key.upArrow) return setSelection((s) => moveCursor(s, -1, rows.length));
       if (key.downArrow) return setSelection((s) => moveCursor(s, 1, rows.length));

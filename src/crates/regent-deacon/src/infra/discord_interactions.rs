@@ -5,6 +5,7 @@
 //! *deferred* response (type 5), run the turn in the background, then deliver
 //! the reply as a follow-up message (the interaction token authorizes it).
 
+use crate::infra::chat_commands::command;
 use crate::infra::http_listener::ChatService;
 use axum::{
     Json, Router,
@@ -15,9 +16,11 @@ use axum::{
     routing::post,
 };
 use ed25519_dalek::{Signature, VerifyingKey};
-use regent_gateway::{AuthPolicy, QueueGate, RateLimiter};
+use regent_gateway::{
+    AuthPolicy, QueueGate, RateLimiter, SendAuth, SendBody, SendRequest, admit, conversation_for,
+    sent_just_now, split_message, turn_reply,
+};
 use serde_json::{Value, json};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 const SIG_HEADER: &str = "x-signature-ed25519";
@@ -31,7 +34,6 @@ struct InteractionsState {
     /// Per-user authorization (default-deny + pairing), shared with the webhook
     /// and gateway planes via `$REGENT_HOME/gateway-auth.json`.
     auth: Arc<AuthPolicy>,
-    home: Arc<PathBuf>,
     /// Per-user inbound rate limit (W2.4), shared with the other planes.
     rate: Arc<RateLimiter>,
     /// Per-conversation pending-turn cap, shared with the webhook plane.
@@ -44,7 +46,6 @@ pub fn router(
     public_key: String,
     service: Arc<dyn ChatService>,
     auth: Arc<AuthPolicy>,
-    home: Arc<PathBuf>,
     rate: Arc<RateLimiter>,
     queue: Arc<QueueGate>,
 ) -> Router {
@@ -53,7 +54,6 @@ pub fn router(
         service,
         client: reqwest::Client::new(),
         auth,
-        home,
         rate,
         queue,
     };
@@ -118,7 +118,7 @@ fn parse(body: &[u8]) -> Option<Interaction> {
                 .unwrap_or(&application_id)
                 .to_owned();
             // Prefer the first string option value (e.g. `/ask question:…`),
-            // else the command name itself.
+            // else the command itself (Discord sends `/stop` as `stop`).
             let user_id = value
                 .pointer("/member/user/id")
                 .or_else(|| value.pointer("/user/id"))
@@ -133,8 +133,8 @@ fn parse(body: &[u8]) -> Option<Interaction> {
                     opts.iter()
                         .find_map(|o| o.get("value").and_then(Value::as_str))
                 })
-                .or_else(|| data.and_then(|d| d.get("name")).and_then(Value::as_str))?
-                .to_owned();
+                .map(ToOwned::to_owned)
+                .or_else(|| Some(format!("/{}", data?.get("name")?.as_str()?)))?;
             Some(Interaction::Command(Command {
                 text,
                 channel,
@@ -159,7 +159,7 @@ async fn handle(
             Json(json!({"error": "missing signature"})),
         );
     };
-    if !verify(&state.public_key, signature, timestamp, &body) {
+    if !sent_just_now(timestamp) || !verify(&state.public_key, signature, timestamp, &body) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"error": "bad signature"})),
@@ -168,28 +168,28 @@ async fn handle(
 
     match parse(&body) {
         Some(Interaction::Command(cmd)) => {
-            // Default-deny per user: an unknown sender's only capability is
-            // redeeming a pairing code — reply immediately (type 4), run no turn.
+            // Who may run a turn, and as what. A refusal is answered right
+            // away (type 4); Discord shows an error for an empty answer, so
+            // even a stranger who keeps trying gets a word.
             let user_key = format!("discord:{}", cmd.user_id);
-            if !state.auth.is_authorized(&user_key) {
-                let msg = if state.auth.try_redeem_code(&cmd.text, &user_key) {
-                    let _ =
-                        regent_gateway::persist_auth_snapshot(&state.home, &state.auth.snapshot());
-                    "✅ Paired! You can talk to the agent now."
-                } else {
-                    "Not authorized. Ask an operator for a pairing code and send it here."
-                };
+            let role = match admit(&state.auth, &state.rate, &user_key, &cmd.text) {
+                Ok(role) => role,
+                Err(reply) => {
+                    let reply = reply.unwrap_or_else(|| "Not authorized.".to_owned());
+                    return (
+                        StatusCode::OK,
+                        Json(json!({"type": 4, "data": {"content": reply}})),
+                    );
+                }
+            };
+            let key = conversation_for(role, format!("discord:{}", cmd.channel));
+            let service = state.service.as_ref();
+            if let Some(reply) =
+                command(service, &state.auth, role, &user_key, &key, &cmd.text).await
+            {
                 return (
                     StatusCode::OK,
-                    Json(json!({"type": 4, "data": {"content": msg}})),
-                );
-            }
-            // Rate limit per user (W2.4) — reply immediately (type 4), no turn.
-            if !state.rate.check(&user_key) {
-                return (
-                    StatusCode::OK,
-                    Json(json!({"type": 4, "data": {"content":
-                        "⏳ You're sending commands too fast — give me a moment."}})),
+                    Json(json!({"type": 4, "data": {"content": reply}})),
                 );
             }
             // Bounds a burst of commands in ONE channel — a live turn plus a
@@ -197,7 +197,6 @@ async fn handle(
             // instead of piling up another blocked task with no ceiling. The
             // guard is acquired here and MOVED into the spawned task so the
             // slot is held for the turn's whole lifetime, not just this check.
-            let key = format!("discord:{}", cmd.channel);
             let Some(slot) = state.queue.try_enter(&key) else {
                 return (
                     StatusCode::OK,
@@ -209,12 +208,12 @@ async fn handle(
             let st = state.clone();
             tokio::spawn(async move {
                 let _slot = slot; // held until this task (and its chat_keyed call) finishes
-                match st.service.chat_keyed(&key, cmd.text).await {
-                    Ok(reply) => {
-                        followup(&st.client, &cmd.application_id, &cmd.token, &reply.reply).await
-                    }
-                    Err(error) => tracing::warn!(%error, "discord interaction turn failed"),
+                let outcome = st.service.chat_keyed(&key, cmd.text).await;
+                if let Err(error) = &outcome {
+                    tracing::warn!(%error, "discord interaction turn failed");
                 }
+                let reply = turn_reply(outcome.map(|chat| chat.reply));
+                followup(&st.client, &cmd.application_id, &cmd.token, &reply).await;
             });
             (StatusCode::OK, Json(json!({"type": 5})))
         }
@@ -225,13 +224,17 @@ async fn handle(
 
 async fn followup(client: &reqwest::Client, application_id: &str, token: &str, content: &str) {
     let url = format!("https://discord.com/api/v10/webhooks/{application_id}/{token}");
-    if let Err(error) = client
-        .post(&url)
-        .json(&json!({"content": content}))
-        .send()
-        .await
-    {
-        tracing::warn!(%error, "discord follow-up delivery failed");
+    for part in split_message(content, 2000) {
+        let request = SendRequest {
+            url: url.clone(),
+            auth: SendAuth::None,
+            body: SendBody::Json(json!({ "content": part })),
+        };
+        // The address holds the interaction's token; the error doesn't name it.
+        if let Err(error) = regent_gateway::deliver(client, &request).await {
+            tracing::warn!(%error, "discord follow-up delivery failed");
+            return;
+        }
     }
 }
 

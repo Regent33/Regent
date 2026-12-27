@@ -1,6 +1,36 @@
-//! Named OpenAI-compatible endpoint presets.
+//! Where an OpenAI-compatible endpoint is, and the named presets.
 
-use super::OpenAiCompatChatConfig;
+use crate::ProviderKind;
+use std::time::Duration;
+
+#[derive(Clone)]
+pub struct OpenAiCompatChatConfig {
+    pub base_url: String,
+    pub api_path: String,
+    pub api_key: String,
+    pub model: String,
+    pub timeout: Duration,
+    /// A server you run, which has its own way with effort and thinking.
+    pub own: Option<ProviderKind>,
+}
+
+impl OpenAiCompatChatConfig {
+    #[must_use]
+    pub fn new(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Self {
+        Self {
+            base_url: base_url.into(),
+            api_path: "/v1/chat/completions".to_owned(),
+            api_key: api_key.into(),
+            model: model.into(),
+            timeout: crate::infra::http::REQUEST_TIMEOUT,
+            own: None,
+        }
+    }
+}
 
 impl OpenAiCompatChatConfig {
     /// OpenAI (`api.openai.com`).

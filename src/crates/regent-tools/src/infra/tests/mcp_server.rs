@@ -57,6 +57,8 @@ async fn tools_list_advertises_the_catalog() {
     let resp = server().await.handle_message(req).await.unwrap().unwrap();
     let v = handle(&resp);
     assert_eq!(v["result"]["tools"][0]["name"], "echo");
+    // The standard's names: with `input_schema` no other program could use it.
+    assert_eq!(v["result"]["tools"][0]["inputSchema"]["type"], "object");
 }
 
 #[tokio::test]
@@ -67,10 +69,8 @@ async fn tools_call_dispatches_through_the_catalog() {
     .unwrap();
     let resp = server().await.handle_message(req).await.unwrap().unwrap();
     let v = handle(&resp);
-    // The dispatch result is echoed back inside the JSON-RPC result.
-    assert!(
-        v["result"].to_string().contains("hi"),
-        "got: {}",
-        v["result"]
-    );
+    let answer = &v["result"]["content"][0];
+    assert_eq!(answer["type"], "text", "{v}");
+    assert!(answer["text"].as_str().unwrap().contains("hi"), "{v}");
+    assert_eq!(v["result"]["isError"], false);
 }

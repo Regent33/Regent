@@ -1,8 +1,8 @@
-// Installer state — a plain state machine (6 screens); no state library needed
-// for a linear wizard. App.tsx owns a single useReducer over this.
+// What Setup knows: which flow it is in, which screen it shows, what was chosen
+// and how far each stage is. App.tsx holds it; nothing here does anything.
 
-/** Which flow this binary is running — the Rust side routes on its own exe
- *  name and tells us at startup. See src-tauri/src/lib.rs. */
+/** Which flow this binary is running. The Rust side routes on its own exe name
+ *  and tells us at startup. See src-tauri/src/lib.rs. */
 export type Mode = "install" | "uninstall";
 
 export type Screen =
@@ -16,8 +16,7 @@ export type Screen =
   | "failure";
 
 export interface InstallOptions {
-  /** Where the Regent app + binaries land. Always per-user, so no UAC prompt
-   *  and no elevated-relaunch path to get wrong. */
+  /** Where the Regent app and binaries land. */
   installDir: string;
   addToPath: boolean;
   desktopShortcut: boolean;
@@ -28,32 +27,39 @@ export type StageStatus = "pending" | "running" | "done" | "failed";
 export interface Stage {
   readonly id: string;
   readonly label: string;
+  /** What it is for, in a few words. */
+  readonly hint: string;
   status: StageStatus;
 }
 
-/** Coarse stages — one per install-script invocation (Option A). The live log
- *  underneath carries the fine detail; per-substage spinners are a later add.
- *
- *  Uninstall reuses them: it touches the same three things, and the labels name
- *  *what* is affected, not the direction. */
-export const STAGE_DEFS: readonly { id: string; label: string }[] = [
-  { id: "core", label: "Agent core & CLI" },
-  { id: "app", label: "Regent app" },
-  { id: "wire", label: "PATH & shortcuts" },
+/** One stage per install-script run. Removing touches the same three things,
+ *  so the words name what is affected, not the direction. */
+const STAGES: readonly Omit<Stage, "status">[] = [
+  { id: "core", label: "Regent's engine", hint: "Does the thinking, and answers the regent command" },
+  { id: "app", label: "The Regent app", hint: "The window you talk to Regent in" },
+  { id: "wire", label: "Shortcuts and settings", hint: "So you, and your computer, can find it" },
 ];
 
-/** Listed in the order the backend actually runs them, so the ticks land top to
- *  bottom. Uninstall removes the app before the core it depends on. */
-export const freshStages = (mode: Mode = "install"): Stage[] => {
-  const defs =
-    mode === "uninstall"
-      ? [STAGE_DEFS[1], STAGE_DEFS[0], STAGE_DEFS[2]]
-      : STAGE_DEFS;
-  return defs.map((s) => ({ ...s, status: "pending" }));
+/** In the order the Rust side runs them, so they finish top to bottom. Removing
+ *  takes the app away before the engine it depends on. */
+export const freshStages = (mode: Mode): Stage[] => {
+  const [core, app, wire] = STAGES;
+  return (mode === "uninstall" ? [app, core, wire] : [core, app, wire]).map((s) => ({ ...s, status: "pending" }));
 };
 
-export const defaultOptions = (installDir: string): InstallOptions => ({
-  installDir,
-  addToPath: true,
-  desktopShortcut: true,
-});
+/** The steps named beside each screen. Welcome has none: it is the front door. */
+export const STEPS: Record<Mode, readonly { label: string; screens: readonly Screen[] }[]> = {
+  install: [
+    { label: "License", screens: ["license"] },
+    { label: "Folder", screens: ["location"] },
+    { label: "Install", screens: ["progress", "failure"] },
+    { label: "Done", screens: ["finish"] },
+  ],
+  uninstall: [
+    { label: "Confirm", screens: ["confirm"] },
+    { label: "Remove", screens: ["progress", "failure"] },
+    { label: "Done", screens: ["removed"] },
+  ],
+};
+
+export const isWindows = navigator.userAgent.includes("Windows");

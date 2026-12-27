@@ -2,6 +2,7 @@
 //! module tree via #[path] — `use super::*` still sees the parent).
 
 use super::ProviderKind;
+use super::ProviderModels;
 
 #[test]
 fn anthropic_lists_the_curated_ids_and_no_kind_panics() {
@@ -57,14 +58,17 @@ fn every_remote_kind_offers_a_usable_catalog() {
         ProviderKind::Mistral,
         ProviderKind::Xai,
         ProviderKind::Gemini,
-        ProviderKind::Moonshot,
         ProviderKind::Zhipu,
         ProviderKind::DashScope,
         ProviderKind::Fireworks,
-        ProviderKind::Cerebras,
         ProviderKind::Perplexity,
         ProviderKind::Nvidia,
     ] {
         assert!(kind.default_models().len() >= 5, "{kind:?} lists too few");
+    }
+    // Moonshot (the K3 series) and Cerebras each serve exactly three chat
+    // models (live listings, 2026-12-16): a short list, not a padded one.
+    for kind in [ProviderKind::Moonshot, ProviderKind::Cerebras] {
+        assert!(kind.default_models().len() >= 3, "{kind:?} lists too few");
     }
 }

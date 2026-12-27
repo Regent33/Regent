@@ -114,11 +114,13 @@ impl Store {
         })
     }
 
-    /// Most-recently-created nodes, newest first (for `memory list`).
+    /// Most-recently-created nodes, newest first (for `memory list`). The
+    /// constitution is kept in the same table, but it is no memory.
     pub fn recent_nodes(&self, limit: u32) -> Result<Vec<NodeRow>, StoreError> {
         self.with_read(|conn| {
             let mut stmt = conn.prepare(&format!(
-                "SELECT {NODE_COLUMNS} FROM nodes ORDER BY created_at DESC, rowid DESC LIMIT ?1"
+                "SELECT {NODE_COLUMNS} FROM nodes WHERE kind <> 'constitution'
+                 ORDER BY created_at DESC, rowid DESC LIMIT ?1"
             ))?;
             let rows = stmt.query_map(params![limit], row_to_node)?;
             rows.collect()

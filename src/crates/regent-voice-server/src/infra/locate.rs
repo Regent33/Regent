@@ -60,7 +60,12 @@ fn walk_bases() -> Vec<PathBuf> {
     {
         bases.extend(dir.ancestors().map(PathBuf::from));
     }
-    if let Ok(cwd) = std::env::current_dir() {
+    // Only while developing: the current folder may be the agent's own work
+    // folder, or a project somebody downloaded.
+    if let Some(cwd) = std::env::current_dir()
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+    {
         bases.extend(cwd.ancestors().map(PathBuf::from));
     }
     bases

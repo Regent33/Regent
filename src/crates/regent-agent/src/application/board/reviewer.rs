@@ -56,8 +56,9 @@ impl Reviewer for AgentReviewer {
             Arc::clone(&self.provider),
             Arc::clone(&self.catalog),
             Arc::clone(&self.store),
-            self.tool_context.clone(),
-            REVIEW_PROMPT.to_owned(),
+            self.tool_context.for_job(),
+            // The values layer (ADR-028) holds for a reviewer too.
+            format!("{REVIEW_PROMPT}{}", self.store.constitution_block()),
             config,
         )?;
         let prompt = format!(

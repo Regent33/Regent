@@ -39,6 +39,7 @@ fn cron_job() -> CronJob {
         schedule: Schedule::Every { seconds: 60 },
         prompt: "summarise the news".into(),
         enabled: true,
+        run_once: false,
         last_run_at: None,
         next_run_at: 0.0,
         created_at: 0.0,

@@ -6,6 +6,7 @@ import { createInterface, type Interface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { IRpcClient, RpcFailure, RpcNotification } from "@shared/kernel/contracts.ts";
 import { err, ok, type Result } from "@shared/kernel/result.ts";
+import { inTerminal } from "@shared/utils/inTerminal.ts";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -98,7 +99,7 @@ export class RpcClient implements IRpcClient {
     }
     if (typeof msg.id !== "number") return;
     if (msg.error) {
-      this.settle(msg.id, err(rpcFailure(msg.error.message, msg.error.code)));
+      this.settle(msg.id, err(rpcFailure(inTerminal(msg.error.message), msg.error.code)));
       return;
     }
     this.settle(msg.id, ok(msg.result));
@@ -114,7 +115,7 @@ export class RpcClient implements IRpcClient {
 
   private drainPending(): void {
     for (const [id] of this.pending) {
-      this.settle(id, err(rpcFailure("deacon stream closed")));
+      this.settle(id, err(rpcFailure("Regent's engine stopped")));
     }
   }
 }

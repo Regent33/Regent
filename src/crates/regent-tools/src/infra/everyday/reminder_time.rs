@@ -1,8 +1,8 @@
-//! Time resolution for the `reminder` tool: one-off fire times, local
-//! formatting, and the local→UTC conversion for daily recurrences. Errors are
-//! plain `String`s — `reminder.rs` wraps them into its tool error.
+//! Time resolution for the `reminder` tool: one-off fire times and local
+//! formatting. Errors are plain `String`s — `reminder.rs` wraps them into its
+//! tool error. Recurrences need nothing: regent-cron counts local time too.
 
-use chrono::{DateTime, Duration, Local, NaiveDateTime, NaiveTime, Offset, TimeZone, Timelike};
+use chrono::{DateTime, Duration, Local, NaiveDateTime, NaiveTime, TimeZone};
 
 /// Resolve a one-off fire time to an epoch. ISO/RFC3339 and `YYYY-MM-DD HH:MM`
 /// are honoured; bare `HH:MM` means today, or tomorrow if already past.
@@ -50,25 +50,6 @@ fn local_epoch(nd: NaiveDateTime) -> Result<f64, String> {
     }
 }
 
-/// regent-cron's `daily HH:MM` is UTC wall time; a user saying "daily 09:30"
-/// means LOCAL. Convert with the current UTC offset so it fires at 9:30
-/// where the user lives. Non-daily recurrences pass through untouched.
-// ponytail: fixed-offset conversion — across a DST change the fire time
-// shifts by the DST delta until the reminder is re-added; per-zone daily
-// schedules belong in regent-cron if that ever matters.
-pub(super) fn daily_to_utc(every: &str) -> String {
-    let Some(hm) = every.trim().strip_prefix("daily ") else {
-        return every.to_owned();
-    };
-    let Ok(t) = NaiveTime::parse_from_str(hm.trim(), "%H:%M") else {
-        return every.to_owned(); // let Schedule::parse produce the error
-    };
-    let offset = i64::from(Local::now().offset().fix().local_minus_utc());
-    let local_secs = i64::from(t.num_seconds_from_midnight());
-    let utc = (local_secs - offset).rem_euclid(86_400);
-    format!("daily {:02}:{:02}", utc / 3_600, (utc % 3_600) / 60)
-}
-
 pub(super) fn fmt_local(epoch: f64) -> String {
     Local
         .timestamp_opt(epoch as i64, 0)
@@ -80,24 +61,6 @@ pub(super) fn fmt_local(epoch: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn daily_recurrence_converts_local_to_utc_and_back() {
-        let converted = daily_to_utc("daily 09:30");
-        let hm = converted.strip_prefix("daily ").unwrap();
-        let t = NaiveTime::parse_from_str(hm, "%H:%M").unwrap();
-        // Converting back with the same offset lands on 09:30 local again.
-        let offset = i64::from(Local::now().offset().fix().local_minus_utc());
-        let back = (i64::from(t.num_seconds_from_midnight()) + offset).rem_euclid(86_400);
-        assert_eq!((back / 3_600, (back % 3_600) / 60), (9, 30), "{converted}");
-    }
-
-    #[test]
-    fn non_daily_recurrences_pass_through() {
-        assert_eq!(daily_to_utc("30m"), "30m");
-        assert_eq!(daily_to_utc("2h"), "2h");
-        assert_eq!(daily_to_utc("daily nonsense"), "daily nonsense");
-    }
 
     #[test]
     fn resolve_at_still_handles_the_three_shapes() {

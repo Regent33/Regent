@@ -1,0 +1,15 @@
+[package]
+name = "regent-onnx"
+description = "The one ONNX Runtime environment of the engine: memory search, cut-outs and reading text share it."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = [
+    "std",
+    "download-binaries",
+    "tls-native",
+    "api-24",
+] }

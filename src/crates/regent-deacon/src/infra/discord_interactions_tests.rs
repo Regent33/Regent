@@ -57,10 +57,23 @@ fn parses_ping_and_command() {
         }
         _ => panic!("expected a command"),
     }
+    // Discord sends a bare `/stop` as the name `stop`.
+    let bare = br#"{"type":2,"application_id":"app1","token":"tok1","data":{"name":"stop"}}"#;
+    assert!(matches!(parse(bare), Some(Interaction::Command(c)) if c.text == "/stop"));
 }
 
 async fn post_signed(sk: &SigningKey, pk: &str, body: &'static str, tamper: bool) -> StatusCode {
-    let ts = "1700000000";
+    let now = chrono::Utc::now().timestamp().to_string();
+    post_signed_at(sk, pk, body, tamper, &now).await
+}
+
+async fn post_signed_at(
+    sk: &SigningKey,
+    pk: &str,
+    body: &'static str,
+    tamper: bool,
+    ts: &str,
+) -> StatusCode {
     let mut msg = ts.as_bytes().to_vec();
     msg.extend_from_slice(body.as_bytes());
     let sig = hex::encode(sk.sign(&msg).to_bytes());
@@ -68,7 +81,6 @@ async fn post_signed(sk: &SigningKey, pk: &str, body: &'static str, tamper: bool
         pk.to_owned(),
         Arc::new(StubChat),
         Arc::new(AuthPolicy::new(regent_gateway::AuthSnapshot::default())),
-        Arc::new(std::env::temp_dir()),
         Arc::new(RateLimiter::per_minute(0)),
         Arc::new(QueueGate::new(0)),
     );
@@ -86,6 +98,15 @@ async fn ping_with_valid_signature_returns_ok() {
     assert_eq!(
         post_signed(&sk, &pk, r#"{"type":1}"#, false).await,
         StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn an_old_request_sent_again_is_refused() {
+    let (sk, pk) = keypair();
+    assert_eq!(
+        post_signed_at(&sk, &pk, r#"{"type":1}"#, false, "1700000000").await,
+        StatusCode::UNAUTHORIZED
     );
 }
 
