@@ -45,6 +45,7 @@ fn tool_at(depth: usize, max_depth: usize) -> DelegateTool {
             ..DelegationConfig::default()
         },
         depth,
+        spent: Spent::default(),
     }
 }
 

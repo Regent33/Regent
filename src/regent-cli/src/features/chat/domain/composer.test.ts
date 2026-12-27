@@ -2,7 +2,7 @@
 // point of keeping the editing model pure is that it can be tested without a
 // terminal, a PTY or a rendering library.
 import { expect, test } from "bun:test";
-import { applyKey, at, BINDINGS, type Composer, EMPTY } from "./composer.ts";
+import { applyKey, at, BINDINGS, type Composer, characterAt, EMPTY } from "./composer.ts";
 
 /** Type a sequence of [input, key] pairs and return the final state. */
 function type(start: Composer, keys: Array<[string, Record<string, boolean>]>): Composer {
@@ -120,10 +120,26 @@ test("moving down onto a shorter line clamps to its end", () => {
   expect(applyKey(at("longer line\nab", 9), "", { downArrow: true })).toMatchObject({ pos: 14 });
 });
 
-test("backspace and delete both erase backwards, and do nothing at the start", () => {
+test("backspace erases before the cursor, delete after it", () => {
   expect(applyKey(at("abc", 3), "", { backspace: true })).toMatchObject({ value: "ab", pos: 2 });
-  expect(applyKey(at("abc", 3), "", { delete: true })).toMatchObject({ value: "ab", pos: 2 });
+  expect(applyKey(at("abcd", 2), "", { delete: true })).toMatchObject({ value: "abd", pos: 2 });
+  expect(applyKey(at("abc", 3), "", { delete: true })).toMatchObject({ value: "abc", pos: 3 });
   expect(applyKey(at("abc", 0), "", { backspace: true })).toMatchObject({ value: "abc", pos: 0 });
+});
+
+// Half an emoji stayed behind, and the engine could not read the message.
+test("an emoji is one character, however long it is written", () => {
+  for (const one of ["😀", "👩‍👩‍👧", "🇵🇭", "é"]) {
+    const text = `a${one}b`;
+    const end = 1 + one.length;
+    expect(applyKey(at(text, end), "", { backspace: true })).toMatchObject({ value: "ab", pos: 1 });
+    expect(applyKey(at(text, 1), "", { delete: true })).toMatchObject({ value: "ab", pos: 1 });
+    expect(applyKey(at(text, end), "", { leftArrow: true })).toMatchObject({ pos: 1 });
+    expect(applyKey(at(text, 1), "", { rightArrow: true })).toMatchObject({ pos: end });
+    expect(characterAt(text, 1)).toBe(one);
+  }
+  // Down from column 2 would land inside the emoji.
+  expect(applyKey(at("abc\na😀", 2), "", { downArrow: true })).toMatchObject({ pos: 5 });
 });
 
 test("every binding in the overlay names keys and an action", () => {

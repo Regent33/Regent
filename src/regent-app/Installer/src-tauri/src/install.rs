@@ -75,6 +75,7 @@ pub async fn core(app: &AppHandle, options: &InstallOptions) -> Result<(), Strin
         c.arg(&script);
         c
     };
+    crate::launch::as_from_outside(cmd.as_std_mut());
     cmd.env("REGENT_LOCAL_ARCHIVE", &archive)
         .env("REGENT_BIN_DIR", &bin_dir)
         // The GUI drives its own finish screen and Launch button, so the script

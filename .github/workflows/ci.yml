@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "mac-check/**"]
   pull_request:
 
 env:
@@ -28,9 +28,9 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
       - name: Format
         run: cargo fmt --all -- --check
-      # regent-voice-server pulls sherpa-onnx, whose bindgen needs LLVM/libclang,
-      # and it is excluded from release binaries — skip it here so CI needs no
-      # native speech toolchain. `cargo fmt --all` above still covers its source.
+      # regent-voice-server downloads the speech libraries when it is built, so
+      # it is left out here; the release and Mac workflows build it.
+      # `cargo fmt --all` above still covers its source.
       - name: Clippy
         run: cargo clippy --workspace --exclude regent-voice-server --all-targets
       # A failure here used to say only "Process completed with exit code 101"
@@ -58,6 +58,73 @@ jobs:
           done
           exit 1
 
+  # Windows is the main desktop target, and the code that judges what may leave
+  # the machine (the Gatekeeper layer's SafeState, path shortening, key-safe
+  # URLs) and the tool layer's Windows paths only ever ran on Linux in CI.
+  # Network-free; the desktop-driving tests stay #[ignore]d.
+  rust-windows:
+    name: rust (windows) — gatekeeper · tools
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - name: Test
+        run: cargo test -p regent-gatekeeper -p regent-tools --no-fail-fast
+
+  # The Linux sandbox tier's live probes (Part H, Task 3), ignored elsewhere
+  # because they need bubblewrap. Ubuntu 24.04's AppArmor keeps unprivileged
+  # user namespaces from bwrap until told otherwise; the tier's refusal text
+  # names the same switch.
+  sandbox-linux:
+    name: sandbox (linux) — bubblewrap probes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - name: Cross-build the HCS guest and check its executable format
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          RUSTFLAGS: -D warnings -C link-self-contained=yes
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked --release --target x86_64-unknown-linux-musl -p regent-sandbox --bin regent-guest
+          guest=target/x86_64-unknown-linux-musl/release/regent-guest
+          headers=$(readelf -l -d "$guest")
+          if grep -Eq 'INTERP|NEEDED' <<< "$headers"; then
+            echo "::error::The guest must boot without a dynamic loader or shared libraries"
+            exit 1
+          fi
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap curl git
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Live probes
+        run: cargo test -p regent-sandbox --test linux_bwrap -- --ignored --skip overhead
+      - name: Overhead budget (run alone)
+        run: cargo test -p regent-sandbox --test linux_bwrap -- --ignored --test-threads=1 --nocapture overhead
+
+  # The macOS sandbox tier's live probes (Part H, Task 2): Seatbelt through
+  # sandbox-exec, which every Mac has. No Mac runs them anywhere else.
+  sandbox-macos:
+    name: sandbox (macos) — Seatbelt probes
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - name: Live probes
+        run: cargo test -p regent-sandbox --lib --test macos_seatbelt -- --skip overhead
+      - name: Overhead budget (run alone)
+        run: cargo test -p regent-sandbox --test macos_seatbelt -- --ignored --test-threads=1 --nocapture overhead
+
   supply-chain:
     name: supply-chain — cargo + js advisories
     runs-on: ubuntu-latest
@@ -73,7 +140,15 @@ jobs:
         # SSH terminal backend only; Regent performs no RSA operation on
         # attacker-supplied ciphertext, which is what the sidechannel requires.
         # Re-check at review time — if a fixed release exists, drop the ignore.
-        run: cargo audit --ignore RUSTSEC-2023-0071
+        # ACCEPTED: the RUSTSEC-2026 ones are all zip before 9, which only two
+        # libraries still bring, neither for files from outside. deny.toml says
+        # why, and refuses it to everything else.
+        run: >-
+          cargo audit --ignore RUSTSEC-2023-0071
+          --ignore RUSTSEC-2026-0367 --ignore RUSTSEC-2026-0368
+          --ignore RUSTSEC-2026-0369 --ignore RUSTSEC-2026-0429
+          --ignore RUSTSEC-2026-0545 --ignore RUSTSEC-2026-0546
+          --ignore RUSTSEC-2026-0547 --ignore RUSTSEC-2026-0548
       - name: Deny (advisories · licenses · sources)
         run: cargo deny check
 
@@ -113,9 +188,6 @@ jobs:
         run: bun audit --ignore GHSA-qwww-vcr4-c8h2
       - name: Audit Installer dependencies
         working-directory: src/regent-app/Installer
-        run: bun audit
-      - name: Audit web dependencies
-        working-directory: src/regent-web
         run: bun audit
 
   cli:
@@ -189,6 +261,26 @@ jobs:
       # Tauri shell ships, catching build-time regressions the typecheck can't.
       - name: Build
         run: bun run build
+
+  # The App's Rust side is its own Cargo workspace, so no job above builds it.
+  # On Windows: that is where most of its system code runs (windows, hotkey,
+  # mic rights), and the runner has WebView2, so nothing needs installing. No
+  # front end either: a test build of Tauri uses devUrl, not the built pages.
+  desktop-rust:
+    name: desktop (windows) — app shell tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src/regent-app/Desktop/src-tauri
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          workspaces: src/regent-app/Desktop/src-tauri
+      - name: Test
+        run: cargo test --locked --no-fail-fast
 
   parity:
     name: parity — version · protocol drift

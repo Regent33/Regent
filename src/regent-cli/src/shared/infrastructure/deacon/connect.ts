@@ -6,6 +6,7 @@
 // fail the error lists every attempted path with its real reason.
 import type { IRpcClient, RpcFailure, RpcNotification } from "@shared/kernel/contracts.ts";
 import { err, failure, ok, type Result } from "@shared/kernel/result.ts";
+import { brokenSettings } from "./brokenSettings.ts";
 import { deaconCandidates } from "./locate.ts";
 import { ensureHome, type SpawnedDeacon, spawnDeaconChild } from "./spawn.ts";
 
@@ -43,12 +44,7 @@ export async function connectHealthyDeacon(
   const timeout = opts.timeoutMs ?? PROBE_TIMEOUT_MS;
 
   if (candidates.length === 0) {
-    return err(
-      failure(
-        "deacon-spawn",
-        "regent-deacon not found (set REGENT_DEACON_PATH or build with `cargo build -p regent-deacon`)",
-      ),
-    );
+    return err(failure("deacon-spawn", "Regent's engine isn't here. Install Regent again"));
   }
 
   const attempts: string[] = [];
@@ -67,11 +63,11 @@ export async function connectHealthyDeacon(
     attempts.push(`${path}: ${earlyStderr() || health.error.message}`);
   }
 
+  // Every engine that is here stops at the same mistake: that is the thing to say.
+  const broken = attempts.map((said) => brokenSettings(home, said));
+  const why = broken.every(Boolean) ? broken[0] : undefined;
   return err(
-    failure(
-      "deacon-spawn",
-      `no working regent-deacon among ${candidates.length} candidate(s):\n  ${attempts.join("\n  ")}`,
-    ),
+    failure("deacon-spawn", why ?? `Regent's engine didn't start:\n  ${attempts.join("\n  ")}`),
   );
 }
 
@@ -81,7 +77,7 @@ function isTransportFailure(f: RpcFailure): boolean {
 
 const startupFailure = (): RpcFailure => ({
   kind: "rpc",
-  message: "regent-deacon stopped during startup; run `regent doctor` for details",
+  message: "Regent's engine stopped while it started. `regent doctor` looks for the reason",
 });
 
 /** Recover only the idempotent startup health check. Replaying arbitrary RPCs

@@ -1,0 +1,222 @@
+[Overview and order]
+mindmap {branches:[{label,children:[text]}]} a topic and its parts
+concept {nodes:[{id,label}],edges:[{from,to,label?}]} ideas tied to each other
+tree {root:{label,children:[..]}} who stands under whom
+layers {layers:[{label,detail?}]} what lies on what
+pyramid {layers:[{label,detail?}]} the wide part below
+onion {rings:[{label,detail?}]} from the core outward
+flow {nodes:[{id,label}],edges:[{from,to,label?}]} steps, causes, decisions
+cycle {nodes:[{id,label}]} what begins again
+timeline {steps:[{label,detail?}]} history, dates
+plan {tasks:[{name,from:n,to:n,done?:0-1}],from?:n,to?:n,ticks?:[text]} tasks over time
+swimlane {lanes:[text],steps:[{label,lane}]} who does which step
+stairs {steps:[{label,detail?}]} one step up after the other
+bridge {from,to,pillars:[text]} from here to there
+checklist {items:[{label,done?:true}]} what is left to do
+board {columns:[{name,cards:[text]}]} tasks by state
+story {points:[{label,height:0-10}]} how a story rises and falls
+journey {sections:[{name,steps:[{label,score:1-5}]}]} how it felt on the way
+sequence {messages:[{from,to,text}]} who tells whom what
+gears {gears:[{label,teeth?:n}]} parts that drive each other
+[Compare and decide]
+compare {items:[{name,points:[text]}]} 2 to 4 things side by side
+venn {sets:[{name,items?:[text]}],shared?} what 2 or 3 things share
+balance {left:{name,items:[text]},right:{name,items:[text]}} for and against
+quadrant {xAxis:[low,high],yAxis:[low,high],points:[{label,x:0-1,y:0-1}]} effort against gain
+radar {axes:[text],series:[{name,values:[n]}]} profiles
+swot {strengths:[text],weaknesses:[text],opportunities:[text],threats:[text]}
+fishbone {effect,causes:[{label,items?:[text]}]} why something went wrong
+iceberg {above:[text],below:[text]} what is seen and what is not
+[Numbers]
+bar {bars:[{label,value:n}],unit?,line?:true} values; line for a trend
+grouped {columns:[text],series:[{name,values:[n]}],unit?} side by side; same fields: stacked, areas
+pie {slices:[{name,value:n}]} shares of a whole
+gauge {value:n,max?:n,unit?,label?} one number
+waffle {value:n,of:n,label?} 4 in 10
+ranking {items:[{name,value:n}],unit?} longest first
+treemap {items:[{name,value:n}]} tiles by size
+sunburst {root:{label,value?:n,children:[..]}} shares within shares
+streams {flows:[{from,to,value:n}],unit?} what flows where
+funnel {steps:[{name,value:n}]} fewer at every step
+waterfall {steps:[{name,value:n}],total?,unit?} plus and minus to a total
+slope {from,to,items:[{name,a:n,b:n}],unit?} before and after
+ranges {items:[{name,from:n,to:n}],unit?}
+heatmap {rows:[text],columns:[text],values:[[n]],unit?} how much where
+bubble {bubbles:[{name,x:n,y:n,size:n}],x?,y?} three values each
+scatter {points:[{x:n,y:n,label?}],x?,y?,trend?:true}
+histogram {values:[n],bins?:n,unit?} how often
+boxplot {boxes:[{name,values:[n]}],unit?} spread and outliers
+bell {mean:n,sd:n,from?:n,to?:n,unit?} normal distribution and a share of it
+candles {days:[{name,open:n,high:n,low:n,close:n}],unit?} prices
+calendar {month:"2026-12",marks:[{day:n,label?}]}
+dayring {parts:[{name,from:0-24,to:0-24}]} a day around the clock
+relations {names:[text],links:[{a,b,value?:n}]} who is tied to whom
+population {ages:[text],left:{name,values:[n]},right:{name,values:[n]},unit?} age pyramid
+grid {columns:[text],rows:[{label?,cells:[text]}]} small table, Punnett square, truth table
+[Maths]
+formula {lines:[TeX],parts?:[{symbol,means}]} a formula and its letters
+breakdown {formula:TeX,values?:{a:1},parts?:[{symbol,means}]} any formula or sum taken apart like folders, each part with its value; order of operations
+steps {steps:[{expr,note?}]} solving an equation, simplifying, percentages
+figure {points:{A:[x,y]},shapes:[{kind:"segment",from:"A",to:"B",label?,highlight?:true,arrow?:true},{kind:"polygon",through:[names]},{kind:"angle",at,from,to,right?:true,label?},{kind:"circle",center,radius:n},{kind:"curve",through:[[x,y]]},{kind:"label",at,text}],axes?:true,formula?:[text]} geometry, trigonometry, vectors as arrowed segments
+plot {curves:[{y:"x^2",name?}],x?:[-5,5],marks?:[{x:n,label}]} graphs of functions, written as expressions
+integral {y:"x^2",from:n,to:n} the area under a curve
+vectors {vectors:[{x:n,y:n,name?}],sum?:true}
+matrix {matrices:[[[text]]],ops?:["·","="],names?:[text]}
+unitcircle {angle:n} sine and cosine
+fraction {fractions:["3/4"],ops?:["+","="],shape?:"circle"} parts of a whole
+numberline {from?:n,to?:n,step?:n,points?:[{value:n,label?}],hops?:[{from:n,to:n}],intervals?:[{from?:n,to?:n,closedFrom?:false,closedTo?:false,label?}]} integers, inequalities; no end: leave it out
+placevalue {number:n} thousands, hundreds, tens, ones
+times {rows:n,columns:n} a multiplication as rows
+polygon {sides:n} angles of a regular shape
+chances {label,children:[{label,chance:0-1,children?:[..]}]} probability tree
+[Physics]
+forces {body,slope?:deg,forces:[{name,angle:deg,size:n}],unit?} angle 0 right, 90 up
+wave {waves:[{name?,height:n,length:n}],sum?:true,unit?}
+circuit {battery:"9 V",parts:[{kind:"lamp"|"resistor"|"switch"|"motor"|"meter"|"capacitor",label?}],parallel?:true}
+lens {focal:n,distance:n,kind?:"diverging",unit?}
+refraction {angle:deg,from?:{name,n:n},to?:{name,n:n}} air into water if not said
+pendulum {length:m,angle?:deg}
+throw {speed:n,angle:deg,height?:n}
+spring {mass:kg,stiffness:n}
+field {charges:[{charge:n,x:n,y:n}]} field lines, x and y -10 to 10
+lever {left:{name,weight:n,distance:n},right:{name,weight:n,distance:n},unit?}
+spectrum {marks?:[{name,nm:n}]} light by wavelength
+[Chemistry]
+atom {element} shells and nucleus
+orbitals {element} electrons in boxes
+periodic {elements:[symbols]} those lit in the periodic table
+molecule {formula?,atoms:[{id,element,x:n,y:n}],bonds:[{from,to,order?:1-3}]} flat structure, atoms about 1 apart
+reaction {left:[{formula,count?:n}],right:[{formula,count?:n}],over?,both?:true} and whether it balances
+ph {marks:[{name,ph:n}]} sour to soapy
+energy {start:n,peak:n,end:n,names?:[text],unit?} what a reaction must climb
+particles {states?:["solid","liquid","gas"],names?:[text]}
+[Life and earth]
+cladogram {root:{label,children:[..]}} who descends from whom
+moon {mark?} the phases
+pulse {rate:n} heartbeat curve
+[Biology]
+livingcell {kind?:"plant",mark?,labels?:false} animal or plant cell; wherever mark? stands it lights one part by its name, and labels:false hides all names
+bacterium {mark?}
+virus {kind?:"phage",mark?}
+mitochondrion {mark?}
+chloroplast {mark?}
+membrane {mark?} how things get into a cell
+mitosis {mark?} phases of cell division
+meiosis {} egg cells and sperm
+osmosis {left?:{name,amount:n},right?:{name,amount:n},what?} amounts in %
+enzyme {enzyme,substrate,products:[text]} 1 or 2 products
+replication {dna?} DNA copies itself
+translation {sequence:"ATGGTG"} DNA or RNA to protein, worked out
+mutation {before:"CCTGAG",after:"CCTGTG",names?:[text],effect?} what it does is worked out
+pedigree {family:{name,sex:"m"|"f",sick?:true,carrier?:true,partner?:{..},children?:[..]},trait?}
+dihybrid {parents:["AaBb","AaBb"],traits:[{dominant,recessive}]} two traits, 9:3:3:1
+karyotype {sex?:"male"|"XXY",extra?:n} chromosomes; extra 21 is Down syndrome
+operon {} gene switch
+crispr {dna?,gene?}
+pcr {cycles?:n,start?:n}
+heart {mark?} blood through its chambers
+circulation {rate?:n}
+lungs {mark?} breathing, gas exchange
+digestion {mark?}
+nephron {mark?} kidney
+nerve {mark?} nerve cell
+synapse {transmitter?,mark?}
+actionpotential {rest?:n,threshold?:n,peak?:n}
+reflex {}
+brain {mark?} its lobes
+eye {sight?:"short"|"long",mark?,labels?:false}
+ear {mark?}
+skin {mark?}
+muscle {mark?}
+antibody {germ?,mark?} immune defence
+homeostasis {what?,normal?,high?:[text],low?:[text]} feedback loop, 3 steps each; blood sugar if left out
+photosynthesis {mark?}
+leaf {mark?} from within
+flower {mark?} its parts, pollination
+germination {days?:[text]} seed to plant
+sap {} water and sugar in a plant, xylem, phloem
+foodweb {eats:[{eater,food}],without?} levels worked out; without one, who starves
+trophic {levels:[text],energy?:n,unit?,percent?:n} energy pyramid, 10% rule
+carboncycle {}
+nitrogencycle {}
+metamorphosis {kind?:"frog"} butterfly or frog
+predatorprey {prey?:{name,start:n},hunter?:{name,start:n},time?}
+logistic {limit:n,start?:n,rate?:n,name?,time?} growth until it is full
+epidemic {r:n,days?:n,immune?:0-1} how an illness spreads
+selection {trait?,share?:n,better?:n,rounds?:n,why?} evolution; share in %, better: times as many young
+[In space, can be turned]
+globe {places:[{name,lat:n,lon:n}],ways?:[[0,1]]} routes on the earth
+solid {shape:"box"|"ball"|"cylinder"|"cone"|"pyramid"|"ring",size:[w,h,d],names?:{r?,w?,h?,d?},formula?:[text]} volume
+model {parts:[{shape,size:[w,h,d],at:[x,y,z],label?,highlight?:true}]} anything built of bodies
+surface {z:"sin(x)*cos(y)",x?:[-3,3],y?:[-3,3]} a function of two values
+bars3d {rows:[text],columns:[text],values:[[n]],unit?}
+scatter3d {axes:[x,y,z],points:[{label?,x:n,y:n,z:n,mark?:true}]}
+molecule3d {atoms:[{el,at:[x,y,z]}],bonds:[[0,1,order]]}
+orbits {center?,bodies:[{name,days?:n,size?:n}]}
+helix {pairs?:["AT"]} DNA
+lattice {kind:"salt"|"cubic"|"body"|"face"|"diamond",names?:[text]} crystals
+cutaway {layers:[{label,radius:n}]} inside the earth, an onion
+vectors3d {vectors:[[x,y,z]],names?:[text],sum?:true}
+network3d {nodes:[text],links:[{from,to}]}
+[Computer science]
+state {states:[{id,label}],transitions:[{from,to,label?}],finals?:[ids]} the first is the start
+class {classes:[{name,fields?:[text],methods?:[text]}],links:[{from,to,kind:"inherits"|"has"|"uses"}]}
+tables {tables:[{name,fields:[text]}],links?:[{from,to,kind?:"1:n"}]} a database
+system {groups:[{name,parts:[text]}],links:[{from,to,label?}]} an architecture
+logic {expression:"Out = (A AND B) OR NOT C"} gates and truth table
+bits {number:n}
+array {values:[text],marks?:[{index:n,label}]}
+queue {items:[text],kind?:"stack"}
+linked {items:[text],double?:true,loop?:true} linked list
+hash {keys:[text],places?:n} hash table
+searchtree {values:[n],find?:n}
+heap {values:[n],kind?:"max"}
+trie {words:[text]}
+halving {values:[n],find:n} binary search
+sorting {values:[n]}
+shortest {ways:[{from,to,cost:n}],start,end,unit?} Dijkstra
+traversal {links:[{from,to}],start,kind?:"depth"} breadth or depth first
+growth {show?:["log n","n","n^2"]} O(n)
+recursion {name,n:n,less:[n],stop?:n,join?:"multiply"} fib: less [1,2]
+memory {stack:[{name,value?,to?}],heap:[{name,value}]} pointers
+scheduling {tasks:[{name,time:n,from?:n}],rule?:"first"|"shortest",slice?:n}
+cache {asks:[text],places:n,rule?:"came"} what is kept, what goes
+packet {data,layers?:[{name,adds}]} network layers
+keys {p?:prime,q?:prime,message?:n} encryption with two keys
+chain {blocks:[text],changed?:n,to?} block chain
+huffman {text} compression
+editdistance {a,b}
+cellular {rows?:[".O.",..]} game of life
+[Machine learning and AI]
+neural {layers:[n],names?:[text]} a network, layer by layer
+neuron {inputs:[{name?,value:n,weight:n}],bias?:n,activation?:"relu"|"tanh"|"step"}
+descent {y?:"x^2",start?:n,rate?:n,steps?:n,x?:[-5,5]} gradient descent
+clusters {points:[{x:n,y:n}],k?:n,names?:[text],x?,y?} k-means
+neighbors {points:[{x:n,y:n,group}],new:{x:n,y:n},k?:n,x?,y?} what are the nearest
+boundary {points:[{x:n,y:n,group}],x?,y?} a classifier for 2 groups
+confusion {tp:n,fp:n,fn:n,tn:n,yes?,no?} precision and recall
+roc {cases:[{score:n,yes:true|false}]}
+training {train:[n],test:[n],what?:"loss"} when to stop
+fit {points:[{x:n,y:n}],degrees?:[1,3,9]} overfitting
+decisiontree {root:{ask,yes:{..}|text,no:{..}|text},answers?:[true,false]}
+attention {words:[text],weights:[[n]],focus?:n} which word looks at which
+transformer {words?:[text],next?,layers?:n}
+tokens {pieces:[text]}
+nextword {prompt?,words:[{word,score:n}],temperature?:n}
+convolution {image:[[n]],filter:[[n]],name?}
+diffusion {shape:"cat"|"heart"|"star"|"moon"|"house"|"tree"|"smile"|"flower",prompt?}
+agent {goal,tools:[text]} think, act, look
+retrieval {question,documents:[{name,score:0-1}],take?:n,answer?} RAG
+gridworld {map:["S..","..G"]} a robot learns its way; # wall, X trap
+meaning {words:[{word,at:[x,y,z]}],near?} words close in meaning, can be turned
+[Code and repos]
+code {lines:[text],notes?:[{line:n,text}],run?:[{line:n,values?:{x:"1"}}]} code explained, or running line by line
+diff {file?,lines:["+new","-old"," same"]} what changed
+files {root:{label,children:[..]}} folders
+imports {links:[{from,to}]} who needs whom
+git {commits:[{branch?,label?,merge?}]} branches
+flame {root:{label,value:n,children:[..]}} where the time goes
+activity {days:[n],start?:0-6,what?} commits a day
+tests {passed:n,failed?:n,skipped?:n,names?:[text],seconds?:n}
+pipeline {stages:[{name,jobs:[{name,state:"ok"|"failed"|"running"|"waiting",time?}]}]}
+codecity {folders:[{name,files:[{name,lines:n,hot?:true}]}]} a repo as a city, can be turned

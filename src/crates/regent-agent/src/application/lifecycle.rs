@@ -225,6 +225,7 @@ impl Agent {
         self.note_cache_reset("compaction");
         self.session_id = child_id;
         self.transcript = new_transcript;
+        self.context_notes.rearm(); // the history is a new, shorter one
         Ok(())
     }
 }

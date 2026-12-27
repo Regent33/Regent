@@ -46,6 +46,27 @@ async fn delivery_emits_a_message_outbound_notification() {
     assert_eq!(v["params"]["session_id"], "sess_1");
 }
 
+/// The summary is cut, so the row in the App and the CLI can't count them.
+#[test]
+fn a_step_that_starts_agents_says_how_many() {
+    let (out_tx, mut rx) = unbounded_channel();
+    let hook = RpcToolHook {
+        session_id: Arc::default(),
+        out_tx,
+    };
+    let mut agents = |tool: &str, args: serde_json::Value| {
+        hook.before_dispatch(tool, &args);
+        let line = rx.try_recv().unwrap();
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        v["params"]["agents"].clone()
+    };
+    let long = "read it all ".repeat(100);
+    let three = json!({"tasks": [long, "two", "three"]});
+    assert_eq!(agents("delegate_task", three), 3);
+    assert_eq!(agents("delegate_task", json!({"goal": "one"})), 1);
+    assert!(agents("read_file", json!({"path": "a"})).is_null());
+}
+
 #[test]
 fn code_detail_discloses_only_bounded_edit_inputs() {
     let edit = code_detail(

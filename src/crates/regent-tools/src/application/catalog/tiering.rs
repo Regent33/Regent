@@ -55,27 +55,29 @@ impl ToolCatalog {
     /// index of what's loadable. Unknown names are ignored. No-op for an
     /// empty effective list — no loader, zero prompt cost.
     pub fn defer(&mut self, names: &[String]) -> Result<usize, RegentError> {
-        let known: Vec<String> = names
+        let mut known: Vec<String> = names
             .iter()
             .filter(|n| self.tools.contains_key(*n) && *n != "load_tools")
             .cloned()
             .collect();
+        // Discovered connectors are always deferred, even on a new profile
+        // with no explicit deferred list. Make one loader for all of them.
+        for (name, entry) in &self.tools {
+            if name.contains("__")
+                && entry.definition.toolset.starts_with("mcp-")
+                && !known.contains(name)
+            {
+                known.push(name.clone());
+            }
+        }
         if known.is_empty() {
             return Ok(0);
         }
         self.deferred.extend(known.iter().cloned());
-        let index: String = known
-            .iter()
-            .map(|n| {
-                let desc = &self.tools[n].definition.description;
-                // 60 chars: with adaptive tiering (SPL §3.5) MOST tools are
-                // deferred, so the per-entry hook dominates the load_tools
-                // schema — the P4 ≤2.5k-token catalog ceiling is sized to this.
-                let hook: String = desc.chars().take(60).collect();
-                format!("{n} ({hook}…)")
-            })
-            .collect::<Vec<_>>()
-            .join(" · ");
+        // Repeating a truncated sentence per tool crowded out the schemas
+        // of the pinned tools. The full descriptions are returned on load.
+        let on = known.iter().filter(|name| !self.switches.is_off(name));
+        let index = on.map(String::as_str).collect::<Vec<_>>().join(", ");
         let deferred_defs: Vec<ToolDefinition> = known
             .iter()
             .map(|n| self.tools[n].definition.clone())
@@ -84,14 +86,14 @@ impl ToolCatalog {
             ToolDefinition {
                 name: "load_tools".into(),
                 description: format!(
-                    "Load the full schema of deferred tools, making them callable. More tools \
-                     exist than are listed — load one when its purpose matches the task: {index}"
+                    "Make more tools callable by loading their schemas. Load any whose name fits \
+                     the task: {index}"
                 ),
                 parameters: json!({
                     "type": "object",
                     "properties": {
                         "names": {"type": "array", "items": {"type": "string"},
-                                  "description": "Deferred tool names to load."}
+                                  "description": "Names to load."}
                     },
                     "required": ["names"]
                 }),
@@ -100,6 +102,7 @@ impl ToolCatalog {
             Arc::new(LoadToolsTool {
                 deferred: deferred_defs,
                 activated: Arc::clone(&self.activated),
+                switches: self.switches.clone(),
             }),
         )?;
         Ok(self.deferred.len())
@@ -124,6 +127,23 @@ impl ToolCatalog {
         }
         act.len() - before
     }
+
+    /// Activates the deferred tools of one group (`reveal_all_deferred` for a
+    /// few). Returns how many were newly shown. None when the session already
+    /// uses one of them: it most likely needs that one again, and showing its
+    /// neighbours would cost a model call for nothing.
+    #[must_use]
+    pub fn reveal(&self, names: &[String]) -> usize {
+        let mut act = self
+            .activated
+            .write()
+            .expect("catalog activated lock poisoned");
+        if names.iter().any(|n| act.contains(n)) {
+            return 0;
+        }
+        let hidden = names.iter().filter(|n| self.deferred.contains(*n));
+        hidden.filter(|n| act.insert((*n).clone())).count()
+    }
 }
 
 /// Executor for `load_tools`: returns the requested deferred definitions
@@ -132,6 +152,7 @@ impl ToolCatalog {
 struct LoadToolsTool {
     deferred: Vec<ToolDefinition>,
     activated: Arc<RwLock<BTreeSet<String>>>,
+    switches: Switches,
 }
 
 #[async_trait]
@@ -155,7 +176,8 @@ impl ToolExecutor for LoadToolsTool {
         let mut loaded = Vec::new();
         let mut unknown = Vec::new();
         for name in &requested {
-            match self.deferred.iter().find(|d| &d.name == name) {
+            let on = |d: &&ToolDefinition| !self.switches.is_off(&d.name);
+            match self.deferred.iter().filter(on).find(|d| &d.name == name) {
                 Some(def) => {
                     self.activated
                         .write()
@@ -190,7 +212,7 @@ impl ToolExecutor for LoadToolsTool {
         Ok(json!({
             "loaded": loaded,
             "unknown": unknown,
-            "note": "loaded tools are callable now and listed from the next turn on",
+            "note": "loaded tools are callable now",
         })
         .to_string())
     }

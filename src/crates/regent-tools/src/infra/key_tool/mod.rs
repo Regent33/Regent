@@ -1,24 +1,28 @@
-//! `manage_keys` — store / list / remove the user's provider API keys in
-//! `$REGENT_HOME/.env` (search keys, platform tokens, etc.). This is the
-//! supported way to save a key the user gives the agent: the value is written
-//! to `.env` (0600 on unix) and **only ever echoed back masked**, so the secret
-//! is persisted without re-leaking into the transcript/logs. Per-home, so no
-//! approval gate. The AI-model key and runtime/config vars are protected.
+//! `manage_keys` — store / list / remove the user's API keys in
+//! `$REGENT_HOME/.env`: the supported way to save a key the user gives the
+//! agent. Written 0600 on unix and **only ever echoed back masked**. No
+//! approval gate; the AI-model key, runtime vars and owner-only names
+//! (`owner_keys`) are refused.
 
 mod catalog;
 mod env_file;
+mod groups;
+mod owner_keys;
 
-pub use catalog::{MANAGED, extra_key_groups, extra_key_label, key_group};
+pub use catalog::MANAGED;
 pub use env_file::{
-    env_var_status, reload_credentials_from_dotenv, remove_env_var, swap_env_vars, upsert_env_var,
+    KeyFileChange, env_var_status, lock_key_file, locked_for_saving,
+    reload_credentials_from_dotenv, remove_env_var, swap_env_vars, unlock_key_file, upsert_env_var,
 };
+pub use groups::{extra_key_groups, extra_key_label, key_group};
 
 use crate::application::catalog::ToolCatalog;
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
 use async_trait::async_trait;
 use catalog::{MAX_KEY_SLOTS, PROTECTED, is_managed_key};
-use env_file::{env_path, line_index, mask, read_lines};
+use env_file::{env_path, line_index, mask, read_lines, shown};
+use owner_keys::is_owner_only_key;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -56,7 +60,19 @@ struct KeyTool;
 
 #[async_trait]
 impl ToolExecutor for KeyTool {
-    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, RegentError> {
+    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
+        // No approval gate is right for the owner and wrong for a chat
+        // platform, where an outside sender could repoint a provider key at
+        // their own account or add themselves to an allowlist. Keyed off
+        // trust (ADR-042), not the path jail. Listing stays: it is masked.
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
+        if ctx.is_untrusted() && action != "list" {
+            return Ok(tool_error_json(
+                "manage_keys can only list keys in this externally-triggered session: the turn \
+                 came from outside the user. Ask the user to save the key themselves with \
+                 `regent keys set <NAME> --stdin` or Settings → API Keys.",
+            ));
+        }
         tokio::task::spawn_blocking(move || Ok(run_key_action(&args)))
             .await
             .map_err(|e| RegentError::Tool {
@@ -80,9 +96,8 @@ fn run_key_action(args: &Value) -> String {
 }
 
 fn list(path: &Path) -> String {
-    // An unreadable .env is reported as an error rather than as "no keys are
-    // set": the agent acting on an empty list would try to re-add credentials
-    // the user already has.
+    // An unreadable .env is an error, not "no keys are set": the agent would
+    // try to re-add credentials the user already has.
     let lines = match read_lines(path) {
         Ok(lines) => lines,
         Err(e) => return tool_error_json(e),
@@ -98,7 +113,7 @@ fn list(path: &Path) -> String {
             "name": env,
             "label": label,
             "set": val.is_some(),
-            "masked": val.as_deref().map(mask),
+            "masked": val.as_deref().map(|value| shown(env, value)),
         }));
         for slot in 2..=MAX_KEY_SLOTS {
             let numbered = format!("{env}_{slot}");
@@ -110,10 +125,10 @@ fn list(path: &Path) -> String {
                 continue;
             };
             keys.push(json!({
-                "name": numbered,
+                "name": &numbered,
                 "label": format!("{label} ({slot})"),
                 "set": true,
-                "masked": mask(&value),
+                "masked": shown(&numbered, &value),
             }));
         }
     }
@@ -131,6 +146,14 @@ fn is_valid_key_name(key: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
 
+fn owner_sets_only(key: &str) -> Option<String> {
+    is_owner_only_key(key).then(|| {
+        tool_error_json(format!(
+            "{key} decides where a credential is sent or who may reach Regent, so only the owner changes it: `regent keys set {key} --stdin` or Settings → API Keys. Ask them."
+        ))
+    })
+}
+
 fn set(path: &Path, args: &Value) -> String {
     let Some(name) = args.get("name").and_then(Value::as_str) else {
         return tool_error_json("set needs 'name'");
@@ -143,6 +166,9 @@ fn set(path: &Path, args: &Value) -> String {
     }
     if PROTECTED.contains(&key.as_str()) {
         return tool_error_json(format!("{key} is protected and cannot be set here"));
+    }
+    if let Some(refusal) = owner_sets_only(&key) {
+        return refusal;
     }
     if !is_managed_key(&key) {
         return tool_error_json(format!(
@@ -198,6 +224,9 @@ fn delete(args: &Value) -> String {
     if PROTECTED.contains(&key.as_str()) {
         return tool_error_json(format!("{key} is protected and cannot be removed here"));
     }
+    if let Some(refusal) = owner_sets_only(&key) {
+        return refusal;
+    }
     if !is_managed_key(&key) {
         return tool_error_json(format!(
             "{key} is not in Regent's managed credential catalog"
@@ -213,80 +242,9 @@ fn delete(args: &Value) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "tests/actions.rs"]
+mod tests;
 
-    #[test]
-    fn set_list_delete_roundtrip_masks_and_protects() {
-        let dir = tempfile::tempdir().unwrap();
-        // SAFETY: single-threaded test; we set REGENT_HOME for env_path().
-        unsafe { std::env::set_var("REGENT_HOME", dir.path()) };
-
-        let set = run_key_action(
-            &json!({"action":"set","name":"tavily_api_key","value":"tvly-secret-1234"}),
-        );
-        assert!(set.contains("\"success\":true"));
-        assert!(set.contains("****1234"));
-        assert!(
-            !set.contains("tvly-secret-1234"),
-            "full key must never be echoed"
-        );
-
-        let listed = run_key_action(&json!({"action":"list"}));
-        assert!(listed.contains("TAVILY_API_KEY"));
-        assert!(listed.contains("****1234"));
-
-        // Protected keys are refused.
-        let prot = run_key_action(&json!({"action":"set","name":"REGENT_API_KEY","value":"x"}));
-        assert!(prot.contains("protected"));
-
-        // A name with '=' must be REFUSED, never reach set_var (which panics on
-        // a key containing '='). Returns a tool error instead of crashing.
-        let bad = run_key_action(&json!({"action":"set","name":"A=B","value":"x"}));
-        assert!(
-            bad.contains("identifier"),
-            "malformed key name rejected: {bad}"
-        );
-
-        // A value with a newline must be refused — else it injects a second
-        // `.env` line (here a fake protected key) that would load next start.
-        let inj = run_key_action(
-            &json!({"action":"set","name":"TAVILY_API_KEY","value":"ok\nREGENT_API_KEY=evil"}),
-        );
-        assert!(
-            inj.contains("newlines"),
-            "value newline injection rejected: {inj}"
-        );
-
-        for action in ["set", "delete"] {
-            let runtime =
-                run_key_action(&json!({"action":action,"name":"REGENT_AUTO_APPROVE","value":"1"}));
-            assert!(
-                runtime.contains("managed credential catalog"),
-                "runtime flag reached key storage through {action}: {runtime}"
-            );
-        }
-
-        let numbered =
-            run_key_action(&json!({"action":"set","name":"TAVILY_API_KEY_2","value":"backup"}));
-        assert!(
-            numbered.contains("\"success\":true"),
-            "canonical numbered slot rejected: {numbered}"
-        );
-        let numbered_list = run_key_action(&json!({"action":"list"}));
-        assert!(
-            numbered_list.contains("TAVILY_API_KEY_2"),
-            "configured numbered slot hidden from list: {numbered_list}"
-        );
-        let bad_slot =
-            run_key_action(&json!({"action":"set","name":"TAVILY_API_KEY_9","value":"bad"}));
-        assert!(bad_slot.contains("managed credential catalog"));
-
-        let nul =
-            run_key_action(&json!({"action":"set","name":"TAVILY_API_KEY","value":"bad\0value"}));
-        assert!(nul.contains("null bytes"), "NUL rejected: {nul}");
-
-        let del = run_key_action(&json!({"action":"delete","name":"TAVILY_API_KEY"}));
-        assert!(del.contains("removed"));
-    }
-}
+#[cfg(test)]
+#[path = "tests/tool.rs"]
+mod tool_tests;

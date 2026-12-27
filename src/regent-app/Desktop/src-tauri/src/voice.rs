@@ -7,19 +7,31 @@
 
 use crate::deacon::{merged_env, regent_home};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::time::Duration;
 
+/// The server this App started, while it runs. Both windows probe on their own
+/// at launch; the loser of the port had already emptied the winner's log.
+static STARTED: Mutex<Option<Child>> = Mutex::new(None);
+
+fn is_running(started: &mut Option<Child>) -> bool {
+    matches!(started.as_mut().map(Child::try_wait), Some(Ok(None)))
+}
+
 /// Launch the voice server if a binary can be found. Returns the path used, so
-/// the UI can show what it started. Idempotence is the caller's job (probe
-/// /health first) — a second spawn on a bound port exits on its own.
+/// the UI can show what it started. The caller probes /health first.
 #[tauri::command]
-pub fn voice_spawn(language: Option<String>) -> Result<String, String> {
+pub fn voice_spawn(language: Option<String>, prewarm: Option<bool>) -> Result<String, String> {
     let (bin, cwd) = find_voice_server().ok_or_else(|| {
         "regent-voice-server binary not found (set REGENT_VOICE_SERVER_PATH or build it \
          with `cargo build -p regent-voice-server --release`)"
             .to_string()
     })?;
+    let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    if is_running(&mut started) {
+        return Ok(bin.display().to_string());
+    }
     let home = regent_home();
     std::fs::create_dir_all(&home)
         .map_err(|e| format!("create REGENT_HOME {}: {e}", home.display()))?;
@@ -41,6 +53,9 @@ pub fn voice_spawn(language: Option<String>) -> Result<String, String> {
             cmd.env("REGENT_WHISPER_LANG", language.to_ascii_lowercase());
         }
     }
+    if prewarm == Some(true) {
+        cmd.env("REGENT_VOICE_PREWARM", "1");
+    }
     // The server's CORS is deny-by-default with exactly one configurable extra
     // origin — grant the packaged webview (dev runs on :3000, already allowed).
     // An explicitly-set real env still wins.
@@ -61,51 +76,68 @@ pub fn voice_spawn(language: Option<String>) -> Result<String, String> {
         // class; it is network-bound, so that costs nothing.
         cmd.creation_flags(0x0800_0000 | 0x0000_0200 | 0x0000_4000);
     }
-    cmd.spawn()
-        .map(|_| bin.display().to_string()) // handle dropped → child keeps running
-        .map_err(|e| format!("spawn voice server {}: {e}", bin.display()))
+    *started = Some(
+        cmd.spawn()
+            .map_err(|e| format!("spawn voice server {}: {e}", bin.display()))?,
+    );
+    Ok(bin.display().to_string())
 }
 
 /// Replace an incompatible server left alive by an older app/binary. Butler
 /// deliberately reuses a compatible process, but a protocol mismatch must not
 /// keep old VAD/ASR behavior running forever across app upgrades.
 #[tauri::command]
-pub fn voice_restart(language: Option<String>) -> Result<String, String> {
+pub fn voice_restart(language: Option<String>, prewarm: Option<bool>) -> Result<String, String> {
+    stop();
+    voice_spawn(language, prewarm)
+}
+
+/// Ends every running voice server. (Its engine ends with it.)
+pub(crate) fn stop() {
+    let (tool, flags, name) = if cfg!(windows) {
+        ("taskkill", &["/F", "/IM"][..], server_name())
+    } else {
+        // Linux keeps 15 letters of a program's name, macOS 16.
+        ("pkill", &["-x"][..], "regent-voice-se.*")
+    };
+    let mut kill = Command::new(tool);
+    kill.args(flags)
+        .arg(name)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = Command::new("taskkill")
-            .args(["/F", "/IM", server_name()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(0x0800_0000)
-            .status();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = Command::new("pkill")
-            .args(["-x", server_name()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+    std::os::windows::process::CommandExt::creation_flags(&mut kill, 0x0800_0000);
+    let _ = kill.status();
     std::thread::sleep(Duration::from_millis(300));
-    voice_spawn(language)
+    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The running voice server's call token, for Butler's call requests. The
+/// server writes it to `$REGENT_HOME/voice-call.token` (a denied read for
+/// every sandbox) and never serves it over HTTP, where any local process,
+/// a sandboxed command included, could ask for it (sandbox critic C3).
+#[tauri::command]
+pub fn voice_call_token() -> Result<String, String> {
+    read_call_token(&regent_home())
+}
+
+fn read_call_token(home: &std::path::Path) -> Result<String, String> {
+    let token = std::fs::read_to_string(home.join("voice-call.token")).unwrap_or_default();
+    match token.trim() {
+        "" => Err("the voice server has not started yet".into()),
+        token => Ok(token.to_string()),
+    }
 }
 
 fn valid_language(value: &str) -> bool {
     value.len() == 2 && value.bytes().all(|byte| byte.is_ascii_alphabetic())
 }
 
-/// stdout+stderr for the voice server, redirected to `$REGENT_HOME/logs/
-/// voice-server.log`. They were both going to `Stdio::null()`, so the per-turn
-/// timing (`[turn] asr=… brain_ttft=… first_audio=…`), the VAD gating lines,
-/// and any ASR/TTS error were discarded — "check the voice logs" had nothing to
-/// show. One file, freshly truncated per launch (the server is reused across
-/// app runs, so a spawn is rare). Best-effort: fall back to null rather than
-/// fail the spawn if the file can't be opened.
+/// stdout+stderr for the voice server, in `$REGENT_HOME/logs/voice-server.log`:
+/// per-turn timing, VAD gating and any ASR/TTS error. Emptied per launch (the
+/// server is reused across app runs, so a spawn is rare). Best-effort: null
+/// rather than fail the spawn if the file can't be opened.
 fn voice_log(home: &std::path::Path) -> (Stdio, Stdio) {
     let dir = home.join("logs");
     let open = || -> std::io::Result<(Stdio, Stdio)> {
@@ -189,7 +221,12 @@ fn find_voice_server() -> Option<(PathBuf, PathBuf)> {
     }
 
     let mut bases: Vec<PathBuf> = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
+    // Only while developing: the current folder may be the agent's own work
+    // folder, or a project somebody downloaded.
+    if let Some(cwd) = std::env::current_dir()
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+    {
         bases.extend(cwd.ancestors().map(PathBuf::from));
     }
     if let Ok(exe) = std::env::current_exe() {
@@ -215,3 +252,7 @@ fn find_voice_server() -> Option<(PathBuf, PathBuf)> {
     }
     None
 }
+
+#[cfg(test)]
+#[path = "tests/voice.rs"]
+mod tests;

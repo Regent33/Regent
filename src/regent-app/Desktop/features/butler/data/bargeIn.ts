@@ -6,7 +6,9 @@ import {
   isSpeechLikeFrame,
   shouldEndUtterance,
   sustainGate,
+  voiceGate,
 } from '@/features/butler/domain/vad';
+import { t } from '@/shared/i18n/t';
 import type { CallSinks, PlaybackSink } from '@/features/butler/data/callTypes';
 import {
   BUSY_WATCHDOG_FRAMES,
@@ -14,6 +16,7 @@ import {
   INTERRUPT_ACTIVE_FRAMES,
   INTERRUPT_WINDOW_FRAMES,
   type LoopState,
+  type Suspect,
   USER_LEVEL_RATIO,
   resetCapture,
   resetInterrupt,
@@ -26,7 +29,22 @@ export interface BusyDeps {
   /** POST a captured suspected-interruption to /call/turn: the server's ASR
    *  decides. Noise → the still-playing (ducked) reply un-ducks and lives on;
    *  real speech → the old turn dies and this becomes the live turn. */
-  verifyTurn: (frames: Float32Array[]) => void;
+  verifyTurn: (frames: Float32Array[], continues?: boolean) => void;
+  /** Hears the suspect while it is being said; may take the turn over. */
+  hearAlong?: (suspect: Suspect) => void;
+}
+
+/** Rolls one frame into the onset window; true once it holds speech. */
+function heardSpeech(s: LoopState, d: Float32Array, level: number, rms: number, gate: number): boolean {
+  s.interruptLevels.push(level);
+  s.interruptSpeechLike.push(isSpeechLikeFrame(d, rms));
+  s.interruptBuf.push(new Float32Array(d));
+  if (s.interruptLevels.length > INTERRUPT_WINDOW_FRAMES) {
+    s.interruptLevels.shift();
+    s.interruptSpeechLike.shift();
+    s.interruptBuf.shift();
+  }
+  return confirmsSpeechWindow(s.interruptLevels, s.interruptSpeechLike, gate, INTERRUPT_ACTIVE_FRAMES);
 }
 
 export function handleBusyFrame(s: LoopState, d: Float32Array, rms: number, deps: BusyDeps): void {
@@ -58,20 +76,27 @@ export function handleBusyFrame(s: LoopState, d: Float32Array, rms: number, deps
     resetCapture(s); // clears s.verify, but only the sink knows about the duck
     playback.duck(false); // ...or the reset reply stays at 15% forever
     sinks.setPhase('listening');
-    sinks.setError('That took too long — I reset. Try again.');
+    sinks.setError(t().butler.problems.tookLong);
     return;
   }
-  // Barge-in only makes sense once Regent is audibly replying. Before the
-  // first audio clip (still THINKING) mic energy is the room, not an
-  // interruption — discard it so noise can't abort a legitimate request.
-  // But the server streams ONE clip per sentence, so playing.src goes
-  // briefly null in the GAPS between sentences; the old `!playing.src`
-  // reset fired in those gaps and kept barge-in from ever accumulating
-  // across a sentence boundary (the "can't interrupt Regent" bug).
-  // `replyAudible` stays true through the gaps — no TTS plays in them, so
-  // measuring the mic there is clean — so talking over Regent now cuts in.
-  if (!s.replyAudible) {
-    resetInterrupt(s);
+  // Releasing push-to-talk or submitting typed text commits the question.
+  // Keep the watchdog running, but ignore the room and filler echo until
+  // the answer or a question card arrives. Explicit controls still work.
+  if (s.waitingForAnswer) return;
+  // Still THINKING, nothing plays, so the mic hears the room and the caller,
+  // never Regent. A caller who paused mid-thought ("Would you please…", the
+  // endpoint, "…pull up Anna's Archive") is finishing the sentence: this
+  // branch used to throw those words away, and Regent answered half a
+  // request. Catch them with the plain onset gate (no echo to reject); the
+  // server's ASR still judges noise, and joins them to the words before.
+  if (!s.replyAudible && !s.verify) {
+    if (s.micMuted) return resetInterrupt(s);
+    if (heardSpeech(s, d, rms, rms, voiceGate(s.noiseFloor))) {
+      console.debug(`[butler] caller went on while Regent was thinking — rms=${rms.toFixed(5)}`);
+      const captured = [...s.interruptBuf];
+      resetInterrupt(s); // clears `verify` too, so it goes first
+      s.verify = { buf: captured, silence: 0, continues: true };
+    }
     return;
   }
   // Barge-in: gated above the ambient floor so noise never cuts Regent off,
@@ -91,9 +116,12 @@ export function handleBusyFrame(s: LoopState, d: Float32Array, rms: number, deps
     if (rms > sustainGate(s.noiseFloor)) s.verify.silence = 0;
     else s.verify.silence += 1;
     if (shouldEndUtterance(s.verify.silence, s.verify.buf.length)) {
-      const frames = s.verify.buf;
+      const { buf: frames, continues, listening } = s.verify;
       s.verify = null;
-      deps.verifyTurn(frames);
+      if (listening) playback.duck(false);
+      else deps.verifyTurn(frames, continues);
+    } else {
+      deps.hearAlong?.(s.verify);
     }
     return; // no second barge while one is pending
   }
@@ -112,21 +140,8 @@ export function handleBusyFrame(s: LoopState, d: Float32Array, rms: number, deps
   let playSum = 0;
   for (let i = 0; i < s.echoScratch.length; i++) playSum += s.echoScratch[i] * s.echoScratch[i];
   const compensated = s.echo.compensate(rms, Math.sqrt(playSum / s.echoScratch.length));
-  s.interruptLevels.push(compensated);
-  s.interruptSpeechLike.push(isSpeechLikeFrame(d, rms));
-  s.interruptBuf.push(new Float32Array(d));
-  if (s.interruptLevels.length > INTERRUPT_WINDOW_FRAMES) {
-    s.interruptLevels.shift();
-    s.interruptSpeechLike.shift();
-    s.interruptBuf.shift();
-  }
   if (
-    confirmsSpeechWindow(
-      s.interruptLevels,
-      s.interruptSpeechLike,
-      bargeGate,
-      INTERRUPT_ACTIVE_FRAMES,
-    ) &&
+    heardSpeech(s, d, compensated, rms, bargeGate) &&
     // Final veto: echo passes the shape vote (it IS speech) and, whenever the
     // gain-based estimator lags a nonstationary mic (AGC / noise suppression
     // reshaping gain mid-sentence), the energy gate too. But echo TRACKS the

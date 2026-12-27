@@ -17,7 +17,7 @@ mod runner;
 
 pub use dispatcher::{BoardDispatcher, TaskOutcome};
 pub use reviewer::AgentReviewer;
-pub use runner::{AgentTaskRunner, ProviderResolver};
+pub use runner::{AgentTaskRunner, OwnerMemory, ProviderResolver};
 
 use async_trait::async_trait;
 use regent_kernel::RegentError;

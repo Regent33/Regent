@@ -57,9 +57,6 @@ impl WebhookAdapter for LineAdapter {
             if event.get("type").and_then(Value::as_str) != Some("message") {
                 continue;
             }
-            let Some(text) = event.pointer("/message/text").and_then(Value::as_str) else {
-                continue; // non-text message (sticker/image/…)
-            };
             // Route on the most specific source id (group/room/user).
             let source = event.get("source");
             let Some(id) = source
@@ -76,6 +73,18 @@ impl WebhookAdapter for LineAdapter {
                 .and_then(|s| s.get("userId"))
                 .and_then(Value::as_str)
                 .unwrap_or(id);
+            let Some(text) = event.pointer("/message/text").and_then(Value::as_str) else {
+                let what = match event.pointer("/message/type").and_then(Value::as_str) {
+                    Some("image") => "a picture",
+                    Some("video") => "a video",
+                    Some("audio") => "a voice message",
+                    Some("file") => "a file",
+                    Some("location") => "a place on the map",
+                    _ => continue, // a sticker needs no answer
+                };
+                events.push(MessageEvent::unreadable("line", id, user, what, ""));
+                continue;
+            };
             events.push(MessageEvent {
                 platform: "line".to_owned(),
                 chat_id: id.to_owned(),
@@ -99,6 +108,10 @@ impl WebhookAdapter for LineAdapter {
 
     fn signature_header(&self) -> Option<&str> {
         Some("x-line-signature")
+    }
+
+    fn max_text(&self) -> usize {
+        5000
     }
 }
 

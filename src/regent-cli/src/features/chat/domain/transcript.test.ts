@@ -36,6 +36,15 @@ test("tool.start commits in-flight stream then logs an activity line", () => {
   expect(s.streamingActive).toBe(false);
 });
 
+test("a step that starts agents says how many", () => {
+  const label = (agents: number) => {
+    const tool = run([event("tool.start", { tool: "delegate_task", agents })]).entries[0];
+    return tool?.kind === "tool" && tool.tool;
+  };
+  expect(label(3)).toBe("delegate_task · 3 agents");
+  expect(label(1)).toBe("delegate_task · 1 agent");
+});
+
 test("tool.complete only records an entry on error", () => {
   const ok = run([event("tool.complete", { tool: "patch", is_error: false })]);
   expect(ok.entries).toHaveLength(0);
@@ -261,4 +270,30 @@ test("an interrupted or completed turn takes the card down with it", () => {
   const open = [event("question.request", { questionnaire: QUESTIONNAIRE })];
   expect(run([...open, event("turn.interrupted")]).question).toBeNull();
   expect(run([...open, event("turn.complete")]).question).toBeNull();
+});
+
+test("what Regent remembered is shown, once it is saved", () => {
+  const start = {
+    tool: "memory",
+    args_summary: '{"action":"add","content":"Sam takes the 7:40 train","target":"user"}',
+  };
+  const after = (result_summary: string) => {
+    const begun = reduceChat(initialChatState, {
+      type: "deaconEvent",
+      method: "tool.start",
+      params: start,
+    });
+    const done = { tool: "memory", is_error: false, result_summary };
+    return reduceChat(begun, {
+      type: "deaconEvent",
+      method: "tool.complete",
+      params: done,
+    }).entries.at(-1);
+  };
+  expect(after('{"result":"saved","success":true}')).toMatchObject({
+    kind: "note",
+    text: "✓ remembered: Sam takes the 7:40 train",
+  });
+  // One that waits for a yes isn't remembered yet.
+  expect(after('{"success":true,"saved":false}')).toMatchObject({ kind: "tool" });
 });

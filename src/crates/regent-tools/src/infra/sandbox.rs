@@ -107,29 +107,6 @@ fn is_truthy(value: &str) -> bool {
     )
 }
 
-/// Whether an environment variable name looks like a credential — stripped from
-/// the environment of every spawned tool command so the agent (or a prompt
-/// injection) can't exfiltrate secrets through the shell. Mirrors the reference
-/// "API keys stripped from the child env" hardening. Matches API keys, tokens,
-/// passwords, session keys, and private keys by name.
-#[must_use]
-pub fn is_secret_env_var(name: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
-    const NEEDLES: &[&str] = &[
-        "SECRET",
-        "TOKEN",
-        "PASSWORD",
-        "PASSWD",
-        "CREDENTIAL",
-        "APIKEY",
-        "API_KEY",
-        "PRIVATE_KEY",
-        "SESSION_KEY",
-        "ACCESS_KEY",
-    ];
-    NEEDLES.iter().any(|needle| upper.contains(needle)) || upper.ends_with("_KEY")
-}
-
 /// When sandbox mode is on, the host `local` backend is forbidden — execution
 /// must be isolated (docker/ssh/sandbox).
 pub(crate) fn enforce_backend(backend_describe: &str) -> Result<(), RegentError> {

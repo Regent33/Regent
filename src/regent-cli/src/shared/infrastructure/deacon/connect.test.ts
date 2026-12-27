@@ -146,6 +146,6 @@ describe("connectHealthyDeacon fallback loop", () => {
   test("no candidates → a build/install hint, not an opaque error", async () => {
     const res = await connectHealthyDeacon(home(), { candidates: [] });
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.message).toContain("regent-deacon not found");
+    if (!res.ok) expect(res.error.message).toContain("Install Regent again");
   });
 });

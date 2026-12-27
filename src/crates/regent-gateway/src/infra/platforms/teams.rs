@@ -119,6 +119,14 @@ impl WebhookAdapter for TeamsAdapter {
         Some("authorization")
     }
 
+    fn max_text(&self) -> usize {
+        20_000
+    }
+
+    fn markdown(&self) -> bool {
+        true
+    }
+
     fn sync_reply(&self) -> bool {
         true
     }

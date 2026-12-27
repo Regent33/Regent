@@ -8,7 +8,8 @@ use crate::domain::errors::StoreError;
 use crate::infra::db::{Store, now_epoch};
 use rusqlite::{OptionalExtension, params};
 
-const COLUMNS: &str = "name, description, system_prompt, model, tools, created_at, updated_at";
+const COLUMNS: &str =
+    "name, description, system_prompt, model, tools, learns, reads_owner, created_at, updated_at";
 
 fn row_to_agent(row: &rusqlite::Row<'_>) -> Result<AgentRow, rusqlite::Error> {
     Ok(AgentRow {
@@ -17,8 +18,10 @@ fn row_to_agent(row: &rusqlite::Row<'_>) -> Result<AgentRow, rusqlite::Error> {
         system_prompt: row.get(2)?,
         model: row.get(3)?,
         tools: row.get(4)?,
-        created_at: row.get(5)?,
-        updated_at: row.get(6)?,
+        learns: row.get(5)?,
+        reads_owner: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
     })
 }
 
@@ -65,9 +68,18 @@ impl Store {
         })
     }
 
-    /// Remove an agent; returns whether a row was deleted.
+    /// Remove an agent with its picture and its memory; returns whether there
+    /// was one. Its waiting cards are blocked: nobody else does them unasked.
     pub fn remove_agent(&self, name: &str) -> Result<bool, StoreError> {
+        let picture = crate::infra::pictures::agent_key(name);
         self.with_write(|tx| {
+            tx.execute("DELETE FROM persona WHERE key = ?1", params![picture])?;
+            tx.execute("DELETE FROM agent_notes WHERE agent = ?1", params![name])?;
+            tx.execute(
+                "UPDATE kanban_tasks SET status = 'blocked', wanted = 0
+                 WHERE assignee = ?1 AND status = 'todo'",
+                params![name],
+            )?;
             Ok(tx.execute("DELETE FROM agents WHERE name = ?1", params![name])? > 0)
         })
     }

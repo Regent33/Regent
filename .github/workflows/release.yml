@@ -89,7 +89,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          if cargo build --release -p regent-deacon -p regent-gateway 2>&1 | tee deacon-build.log; then exit 0; fi
+          if cargo build --release --locked -p regent-deacon -p regent-gateway 2>&1 | tee deacon-build.log; then exit 0; fi
           # Tail, not a pattern — same reason as the voice server step below:
           # a failure that isn't a cargo `error:` line would print nothing.
           tail -60 deacon-build.log | while IFS= read -r line; do
@@ -112,26 +112,17 @@ jobs:
       # built or packaged here — so local voice has never worked on an
       # installed machine, on any release: the app reported "regent-voice-server
       # binary not found" and there was nothing to find. sherpa-onnx ships
-      # prebuilt libs (no cmake, see ADR-029) but bindgen still runs, and
-      # libclang is the reason this needs more than another `-p` flag.
-      # LIBCLANG_PATH must be set as a REAL environment variable on every
-      # runner, because `.cargo/config.toml` carries a Windows one for local
-      # builds and cargo applies `[env]` on all platforms. It does not override
-      # an already-set variable, so exporting the true path here wins — without
-      # it, linux and macos inherited "C:\Program Files\LLVM\bin" and failed
-      # with "Unable to find libclang" while Windows built fine.
-      - name: libclang for bindgen
-        uses: ./.github/actions/libclang
+      # prebuilt libraries (ADR-029), and build.rs swaps in Microsoft's ONNX Runtime.
       - name: Build voice server (release)
         shell: bash
         run: |
           set -o pipefail
           echo "disk before: $(df -h . | tail -1)"
-          if cargo build --release -p regent-voice-server 2>&1 | tee voice-build.log; then exit 0; fi
+          if cargo build --release --locked -p regent-voice-server 2>&1 | tee voice-build.log; then exit 0; fi
           # GitHub keeps only ~10 annotations per step, so WHAT is emitted
           # matters more than how much. `awk '/^error/,0'` printed nothing at
-          # all (it matches cargo's `error:` lines, and sherpa-rs fails inside
-          # bindgen's BUILD SCRIPT); a plain `tail -60` then spent the whole
+          # all (it matches cargo's `error:` lines, and a BUILD SCRIPT fails
+          # with none); a plain `tail -60` then spent the whole
           # budget on "Compiling …" progress and truncated the part that said
           # why. Error-shaped lines first, then the real tail, capped to fit.
           {
@@ -150,6 +141,10 @@ jobs:
           mkdir -p pkg
           cp target/release/regent-deacon src/regent-cli/dist/regent-cli \
              target/release/regent-voice-server target/release/regent-gateway pkg/
+          if [ "${{ matrix.os }}" = linux ]; then
+            cargo build --release --locked -p regent-sandbox --bin regent-sandbox-bridge
+            cp target/release/regent-sandbox-bridge pkg/
+          fi
           # The voice server links sherpa-onnx DYNAMICALLY (its static feature
           # is mutually exclusive with download-binaries, the thing that lets us
           # build without cmake). Shipping the executable alone is shipping

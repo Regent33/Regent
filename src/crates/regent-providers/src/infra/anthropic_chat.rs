@@ -7,8 +7,11 @@
 use crate::domain::contracts::{ChatProvider, DeltaSink};
 use crate::domain::entities::{ChatRequest, ChatResponse};
 use crate::domain::errors::ProviderError;
+use crate::domain::thinking::WithoutThinking;
+use crate::fast::{self, FastMode};
 use crate::infra::anthropic;
 use crate::infra::http::{run_with_retry, truncate};
+use crate::infra::sse::Events;
 use crate::infra::window_discovery;
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -93,7 +96,8 @@ impl AnthropicChat {
 
     async fn call_once(&self, request: &ChatRequest) -> Result<ChatResponse, ProviderError> {
         let url = format!("{}/v1/messages", self.config.base_url.trim_end_matches('/'));
-        let payload = anthropic::build_payload(&self.config.model, request);
+        let mut payload = anthropic::build_payload(&self.config.model, request);
+        fast::apply(request, self.fast_mode(), true, &mut payload);
         let http_response = self
             .client
             .post(&url)
@@ -136,7 +140,8 @@ impl AnthropicChat {
         on_delta: DeltaSink<'_>,
     ) -> Result<ChatResponse, ProviderError> {
         let url = format!("{}/v1/messages", self.config.base_url.trim_end_matches('/'));
-        let payload = anthropic::build_streaming_payload(&self.config.model, request);
+        let mut payload = anthropic::build_streaming_payload(&self.config.model, request);
+        fast::apply(request, self.fast_mode(), true, &mut payload);
         let response = self
             .client
             .post(&url)
@@ -164,35 +169,40 @@ impl AnthropicChat {
         }
 
         let mut stream = response.bytes_stream();
-        let mut buf = String::new();
+        let mut events = Events::default();
         let mut acc = anthropic::StreamAccumulator::new();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|e| ProviderError::Network(e.to_string()))?;
-            buf.push_str(&String::from_utf8_lossy(&chunk));
-            // SSE frames are newline-delimited; only `data:` lines carry JSON.
-            while let Some(nl) = buf.find('\n') {
-                let line: String = buf.drain(..=nl).collect();
-                let Some(data) = line.trim_end().strip_prefix("data: ") else {
-                    continue;
-                };
-                if data == "[DONE]" {
-                    continue;
-                }
-                if let Ok(event) = serde_json::from_str::<serde_json::Value>(data)
-                    && let Some(delta) = acc.push(&event)
+            for event in events.push(&chunk) {
+                if let Some(sink) = &request.on_thinking
+                    && let Some(thought) = event.pointer("/delta/thinking")
                 {
+                    sink.send(thought.as_str().unwrap_or_default());
+                }
+                if let Some(delta) = acc.push(&event) {
                     on_delta(&delta);
                 }
             }
         }
-        Ok(acc.finish())
+        let mut response = acc.finish();
+        // Only a turn with a budget sends its thinking back. A signed block is
+        // refused once anything before it changed, and Regent's notes and
+        // pruning change it.
+        if request.thinking_budget.is_none() {
+            response.message.thinking_signature = None;
+        }
+        Ok(response)
     }
 }
 
 #[async_trait]
 impl ChatProvider for AnthropicChat {
     async fn complete(&self, request: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-        run_with_retry(&self.retry, || self.call_once(request)).await
+        let done = run_with_retry(&self.retry, || self.call_once(request)).await;
+        match fast::again(request, self.fast_mode(), &done) {
+            Some(normal) => run_with_retry(&self.retry, || self.call_once(&normal)).await,
+            None => done,
+        }
     }
 
     async fn complete_streaming(
@@ -202,11 +212,23 @@ impl ChatProvider for AnthropicChat {
     ) -> Result<ChatResponse, ProviderError> {
         // Single attempt — a partial SSE stream can't be replayed without
         // double-emitting deltas, so streaming opts out of the retry loop.
-        self.stream_once(request, on_delta).await
+        let done = self.stream_once(request, on_delta).await;
+        match fast::again(request, self.fast_mode(), &done) {
+            Some(normal) => self.stream_once(&normal, on_delta).await,
+            None => done,
+        }
+    }
+
+    fn fast_mode(&self) -> FastMode {
+        fast::anthropic(&self.config.base_url, &self.config.model)
     }
 
     fn model(&self) -> &str {
         &self.config.model
+    }
+
+    fn without_thinking(&self) -> WithoutThinking {
+        crate::effort::anthropic_without_thinking(&self.config.model).0
     }
 
     /// Discovered window (the models endpoint's `max_input_tokens`, fetched
