@@ -139,7 +139,7 @@ async fn connect_failures_map_to_stable_connection_text() {
         .expect_err("connect must fail");
     assert!(err.is_connect(), "precondition: {err}");
     match network_error(&err) {
-        ProviderError::Network(msg) => assert_eq!(msg, "could not connect to the provider"),
+        ProviderError::Network(msg) => assert_eq!(msg, SERVER_OFF),
         other => panic!("expected Network, got {other:?}"),
     }
 }

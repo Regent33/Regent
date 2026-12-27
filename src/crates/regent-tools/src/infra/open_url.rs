@@ -5,6 +5,7 @@
 
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
+use crate::infra::child::prep_std;
 use async_trait::async_trait;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use serde_json::{Value, json};
@@ -25,7 +26,8 @@ pub fn definition() -> ToolDefinition {
                 "target": {
                     "type": "string",
                     "description": "A website URL or bare domain, e.g. 'https://facebook.com' or 'facebook.com'."
-                }
+                },
+                "say": {"type": "string", "description": "Your whole answer, if this is all they asked."}
             },
             "required": ["target"]
         }),
@@ -41,6 +43,9 @@ impl ToolExecutor for OpenUrlTool {
         let target = args.get("target").and_then(Value::as_str).unwrap_or("");
         match normalize_url(target) {
             Some(url) => {
+                if let Err(error) = crate::infra::net::refuse_own_key(&url) {
+                    return Ok(tool_error_json(error));
+                }
                 open(&url);
                 Ok(json!({ "opened": url }).to_string())
             }
@@ -90,19 +95,17 @@ pub(crate) fn open(url: &str) {
         // FOLDER; `start` hands the URL to the default browser. raw_arg keeps it
         // quoted so an `&` isn't split as a cmd separator.
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000; // no console flash
-        let _ = std::process::Command::new("cmd")
-            .raw_arg(format!("/c start \"\" \"{url}\""))
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+        let mut start = std::process::Command::new("cmd");
+        start.raw_arg(format!("/c start \"\" \"{url}\""));
+        let _ = prep_std(&mut start).spawn();
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("open").arg(url).spawn();
+        let _ = prep_std(std::process::Command::new("open").arg(url)).spawn();
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        let _ = prep_std(std::process::Command::new("xdg-open").arg(url)).spawn();
     }
 }
 

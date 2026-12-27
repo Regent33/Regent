@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
   MIN_LOADING_MS,
+  QUICK_MS,
   folderButtonMode,
   remainingHold,
   isSaveShortcut,
   openFolderMessage,
   languageForPath,
+  readOutcome,
   sessionFolders,
   toGitStatus,
   toTreeEntries,
@@ -138,11 +140,16 @@ describe('sessionFolders', () => {
 });
 
 describe('remainingHold', () => {
-  // Reported 2026-07-30: "I don't see the loading animation". A local read
-  // finishes in single-digit ms, so the indicator was correct and invisible.
-  test('a fast load is held long enough to be seen', () => {
-    expect(remainingHold(5, 450)).toBe(445);
-    expect(remainingHold(0, 450)).toBe(450);
+  // Reported 2026-12-24: "super slow when opening a folder". Every open, even
+  // one of 5 ms, was held back 450 ms for its indicator.
+  test('a fast load is not held at all', () => {
+    expect(remainingHold(0, 450)).toBe(0);
+    expect(remainingHold(QUICK_MS - 1, 450)).toBe(0);
+  });
+
+  test('an indicator that showed stays long enough to be seen', () => {
+    expect(remainingHold(QUICK_MS, 450)).toBe(300);
+    expect(remainingHold(400, 450)).toBe(50);
   });
 
   test('a slow load is never held further', () => {
@@ -159,7 +166,7 @@ describe('remainingHold', () => {
   });
 
   test('the default minimum is used when none is given', () => {
-    expect(remainingHold(0)).toBe(MIN_LOADING_MS);
+    expect(remainingHold(200)).toBe(MIN_LOADING_MS - 200);
   });
 });
 
@@ -209,5 +216,21 @@ describe('openFolderMessage', () => {
       expect(typeof shown).toBe('string');
       expect((shown ?? '').trim().length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('readOutcome', () => {
+  // Reported 2026-12-16: tapping a PDF in Files said "binary" and added
+  // nothing to the chat. The tap still names it; the agent reads it itself.
+  test('a file the editor cannot show is still what the person tapped', () => {
+    const pdf = { path: 'docs/lab.pdf', bytes: 9000, rev: 'r1', binary: true };
+    expect(readOutcome('docs/lab.pdf', pdf)).toEqual({ unshowable: 'docs/lab.pdf' });
+    expect(readOutcome('a.bin', {})).toEqual({ unshowable: 'a.bin' });
+  });
+
+  test('text opens in the editor', () => {
+    expect(readOutcome('a.php', { text: '<?php', rev: 'r2' })).toEqual({
+      file: { path: 'a.php', text: '<?php', rev: 'r2' },
+    });
   });
 });

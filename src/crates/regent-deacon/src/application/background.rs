@@ -8,6 +8,7 @@ use crate::application::session_manager::SessionManager;
 use regent_graph::GraphMemory;
 use regent_skills::{CurationAction, CuratorConfig, SkillLibrary, curate, plan_curation};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const HOURLY: u64 = 3_600;
@@ -68,11 +69,19 @@ pub fn spawn_curator(skills: Arc<SkillLibrary>) {
 
 /// Loads the local ONNX embedder off the runtime and *attaches it when ready*,
 /// then backfills missing embeddings. The deacon serves immediately (memory
-/// runs on FTS + graph until the model binds); a load failure degrades to FTS
-/// + graph rather than failing. Caller gates this on `memory.embeddings`.
-pub fn attach_embedder(graph: Arc<GraphMemory>) {
+/// runs on FTS and graph until the model binds); a load failure degrades to FTS
+/// and graph rather than failing. `wanted` is `memory.embeddings` now: turned off
+/// while the model loads, it is not attached any more.
+pub fn attach_embedder(graph: Arc<GraphMemory>, wanted: Arc<AtomicBool>) {
     tokio::spawn(async move {
+        // The download (90 MB) is for an engine that stays. One that answers a
+        // single command is gone in a moment: it would throw the download away,
+        // and the next command would begin it again.
+        if !regent_embed::is_downloaded() {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
         match tokio::task::spawn_blocking(regent_embed::FastEmbedProvider::new).await {
+            Ok(Ok(_)) if !wanted.load(Ordering::Acquire) => {}
             Ok(Ok(provider)) => {
                 graph.attach_embedder(Arc::new(provider));
                 tracing::info!("embedding model attached; semantic lane active");
@@ -113,8 +122,9 @@ pub fn spawn_ttl_purge(graph: Arc<GraphMemory>) {
 }
 
 /// Desktop emergency stop: when the global chord fires (see
-/// `computer_use::human`), cancel every live turn. The latch stays set, so
-/// desktop actions keep refusing, until the user sends a new message.
+/// `computer_use::human`), cancel every live turn and stop the agents on the
+/// board. The latch stays set, so desktop actions keep refusing and no card is
+/// begun, until the user sends a new message.
 pub fn spawn_emergency_stop(sessions: Arc<SessionManager>) {
     use regent_tools::infra::computer_use::human;
     human::start();
@@ -122,8 +132,10 @@ pub fn spawn_emergency_stop(sessions: Arc<SessionManager>) {
         loop {
             human::estop_notified().await;
             let cancelled = sessions.interrupt_all().await;
+            let cards = sessions.stop_cards();
             tracing::warn!(
                 cancelled,
+                cards,
                 chord = human::ESTOP_CHORD,
                 "emergency stop: every turn cancelled; desktop actions refused until the next user message"
             );

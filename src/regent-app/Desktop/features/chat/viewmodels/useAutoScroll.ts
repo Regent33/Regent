@@ -10,7 +10,7 @@
 // content watches for that growth and keeps nudging back to the true bottom
 // as long as the user hasn't scrolled away — same gate as everything else
 // here, so reading history mid-stream is never yanked down.
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 const NEAR_BOTTOM_PX = 200;
 
@@ -18,11 +18,22 @@ export interface AutoScroll<T extends HTMLElement> {
   readonly ref: RefObject<T | null>;
   readonly atBottom: boolean;
   readonly scrollToBottom: () => void;
+  /** Follow new words down the page. */
+  readonly following: boolean;
+  /** Stay put while something else owns the view (find in chat), even near the
+   * bottom. Going back to the latest lets go of it. */
+  readonly hold: (held: boolean) => void;
 }
 
 export function useAutoScroll<T extends HTMLElement>(): AutoScroll<T> {
   const ref = useRef<T>(null);
   const [atBottom, setAtBottom] = useState(true);
+  const [held, setHeld] = useState(false);
+  const heldRef = useRef(false);
+  const hold = useCallback((next: boolean) => {
+    heldRef.current = next;
+    setHeld(next);
+  }, []);
   // Mirrors `atBottom` for the scroll/resize listeners below (set up once,
   // so they'd otherwise close over a stale value).
   const atBottomRef = useRef(true);
@@ -76,7 +87,9 @@ export function useAutoScroll<T extends HTMLElement>(): AutoScroll<T> {
       const content = el.firstElementChild;
       if (!content) return;
       contentRO = new ResizeObserver(() => {
-        if (!atBottomRef.current) return;
+        // The reader stays: growth can leave them far from the bottom, and an
+        // edit that shortens the chat can bring it to them.
+        if (heldRef.current || !atBottomRef.current) return onScroll();
         // A direct jump, not scrollTo — this is a passive correction to a
         // position the view is already meant to be at, not a user gesture,
         // so it must never re-trigger (or fight) the bouncy smooth scroll.
@@ -101,6 +114,7 @@ export function useAutoScroll<T extends HTMLElement>(): AutoScroll<T> {
   const scrollToBottom = () => {
     const el = ref.current;
     if (!el) return;
+    hold(false);
     // Optimistic: we're about to be there, and this keeps the ResizeObserver
     // above pinning the view through any growth that lands mid-animation or
     // just after it — the observer guarantees the true bottom is reached.
@@ -119,5 +133,5 @@ export function useAutoScroll<T extends HTMLElement>(): AutoScroll<T> {
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
   };
 
-  return { ref, atBottom, scrollToBottom };
+  return { ref, atBottom, scrollToBottom, following: atBottom && !held, hold };
 }

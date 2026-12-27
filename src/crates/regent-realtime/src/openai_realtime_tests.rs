@@ -44,7 +44,7 @@ fn session_update_targets_realtime_2_with_server_barge_in() {
     assert_eq!(ev["session"]["type"], "realtime");
     assert_eq!(ev["session"]["model"], "gpt-realtime-2");
     assert_eq!(ev["session"]["instructions"], "Be brief.");
-    assert_eq!(ev["session"]["audio"]["output"]["voice"], "marin");
+    assert_eq!(ev["session"]["audio"]["output"]["voice"], DEFAULT_VOICE);
     // Both directions must be PCM at the rate the codec encodes/decodes, or
     // audio arrives as noise.
     assert_eq!(ev["session"]["audio"]["input"]["format"]["rate"], 24_000);
@@ -60,12 +60,12 @@ fn session_update_targets_realtime_2_with_server_barge_in() {
 fn overrides_apply_and_manual_turns_disable_server_vad() {
     let ev = encode_session_update(&SessionConfig {
         model: "gpt-realtime-2-mini".into(),
-        voice: "cedar".into(),
+        voice: "marin".into(),
         manual_turns: true,
         ..Default::default()
     });
     assert_eq!(ev["session"]["model"], "gpt-realtime-2-mini");
-    assert_eq!(ev["session"]["audio"]["output"]["voice"], "cedar");
+    assert_eq!(ev["session"]["audio"]["output"]["voice"], "marin");
     assert!(ev["session"]["audio"]["input"]["turn_detection"].is_null());
 }
 

@@ -2,14 +2,25 @@
 //! claims, and moves tasks; the store guarantees claims are atomic (one
 //! winner). Board-scoped at registration so tenants/projects stay isolated.
 
+mod actions;
+mod remove;
+
 use crate::application::catalog::ToolCatalog;
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
+use actions::run_kanban_action;
 use async_trait::async_trait;
-use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
+use regent_kernel::{RegentError, ToolDefinition};
 use regent_store::Store;
 use serde_json::{Value, json};
 use std::sync::Arc;
+
+/// Told after every call which card may have moved (its id, if one is known).
+pub type BoardWatch = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Told which card the chat's own agent took on: its id, and whether it was
+/// made for that.
+pub type BoardTaken = Arc<dyn Fn(&str, bool) + Send + Sync>;
 
 /// Registers `kanban`, scoped to `board`. `worker_id` is the default assignee
 /// used when claiming (a worker profile identifies itself once, here).
@@ -18,6 +29,8 @@ pub fn register_kanban_tool(
     store: Arc<Store>,
     board: String,
     worker_id: String,
+    watch: BoardWatch,
+    taken: BoardTaken,
 ) -> Result<(), RegentError> {
     catalog.register(
         kanban_definition(),
@@ -25,6 +38,8 @@ pub fn register_kanban_tool(
             store,
             board,
             worker_id,
+            watch,
+            taken,
         }),
     )
 }
@@ -36,25 +51,27 @@ fn kanban_definition() -> ToolDefinition {
         // schema is paid for every turn and sits against the SPL catalog gate.
         // The categories that earn a card live in the system prompt — repeating
         // them here bought nothing and pushed the catalog over the ceiling.
-        description: "Tasks on the shared work board. Every task the user asks for gets a card: \
-                      create → claim → do the work → submit. Not for questions or chit-chat. \
-                      Actions: create (title, description), list (optional status filter), claim \
-                      (id), submit (id — sends to review), approve (id), reject (id — back to \
-                      in_progress), block (id). Flow: todo → in_progress → in_review → done; \
-                      block from any column. Claiming is atomic. Never approve your own task \
-                      without a review step."
+        description: "The user's task board. create (title, description; now: true when you start \
+                      on it yourself, and it closes by itself with your answer; assignee: a named \
+                      agent does it), list (optional status), assign (id, assignee), approve (id), \
+                      reject (id, description), block (id), remove (ids, or all: true; the user is \
+                      asked). One 'create' is all your own work needs."
             .into(),
         parameters: json!({
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["create", "list", "claim", "submit", "approve", "reject", "block"]
+                    "enum": ["create", "list", "claim", "assign", "submit", "approve", "reject", "block", "remove"]
                 },
-                "title": {"type": "string", "description": "Task title (create)."},
-                "description": {"type": "string", "description": "Task detail (create)."},
-                "id": {"type": "string", "description": "Task id (claim/submit/approve/reject/block)."},
-                "status": {"type": "string", "description": "Status filter for list (todo/in_progress/in_review/done/blocked)."}
+                "title": {"type": "string"},
+                "description": {"type": "string", "description": "Task detail, or what is wrong (reject)."},
+                "now": {"type": "boolean"},
+                "id": {"type": "string"},
+                "ids": {"type": "array", "items": {"type": "string"}},
+                "all": {"type": "boolean"},
+                "assignee": {"type": "string"},
+                "status": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "blocked"]}
             },
             "required": ["action"]
         }),
@@ -66,102 +83,74 @@ struct KanbanTool {
     store: Arc<Store>,
     board: String,
     worker_id: String,
+    watch: BoardWatch,
+    taken: BoardTaken,
 }
 
 #[async_trait]
 impl ToolExecutor for KanbanTool {
-    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, RegentError> {
+    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
+        if args["action"] == "remove" {
+            let said = remove::remove(&self.store, &self.board, &args, ctx).await;
+            (self.watch)("");
+            return Ok(said);
+        }
         let store = Arc::clone(&self.store);
         let board = self.board.clone();
         let worker = self.worker_id.clone();
+        let watch = Arc::clone(&self.watch);
+        let taken = Arc::clone(&self.taken);
+        // After a page was read the wish may be the page's: such a card waits
+        // for a person to start it.
+        let may_start = ctx.outside().source().is_none();
         // Store calls are blocking SQLite.
-        tokio::task::spawn_blocking(move || Ok(run_kanban_action(&store, &board, &worker, &args)))
-            .await
-            .map_err(|e| RegentError::Tool {
-                tool: "kanban".into(),
-                message: e.to_string(),
-            })?
+        tokio::task::spawn_blocking(move || {
+            let said = run_kanban_action(&store, &board, &worker, &args);
+            if may_start {
+                start_handed_over(&store, &args, &said);
+            }
+            if let Some((id, made)) = taken_on(&args, &said) {
+                taken(&id, made);
+            }
+            if args["action"] != "list" {
+                watch(args["id"].as_str().unwrap_or_default());
+            }
+            said
+        })
+        .await
+        .map_err(|e| RegentError::Tool {
+            tool: "kanban".into(),
+            message: e.to_string(),
+        })
     }
 }
 
-fn run_kanban_action(store: &Store, board: &str, worker: &str, args: &Value) -> String {
-    let action = args
-        .get("action")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let result = match action {
-        "create" => create(store, board, args),
-        "list" => list(store, board, args),
-        "claim" => claim(store, worker, args),
-        // Guarded review flow: each step only fires from the expected column.
-        "submit" => transition(store, args, "in_progress", "in_review"),
-        "approve" => transition(store, args, "in_review", "done"),
-        "reject" => transition(store, args, "in_review", "in_progress"),
-        // Block is valid from any column.
-        "block" => move_to(store, args, "blocked"),
-        other => return tool_error_json(format!("unknown kanban action '{other}'")),
-    };
-    match result {
-        Ok(value) => value.to_string(),
-        Err(message) => tool_error_json(message),
+/// The card this call took on for the chat's own agent, and whether it is new.
+fn taken_on(args: &Value, said: &str) -> Option<(String, bool)> {
+    let said: Value = serde_json::from_str(said).ok()?;
+    let made = args["action"] == "create";
+    (said["claimed"] == true).then(|| said["id"].as_str().map(|id| (id.to_owned(), made)))?
+}
+
+/// A card given to a named agent is done now, also while agents don't take
+/// cards by themselves: the owner asked for it in the chat.
+fn start_handed_over(store: &Store, args: &Value, said: &str) {
+    let said: Value = serde_json::from_str(said).unwrap_or_default();
+    if !matches!(args["action"].as_str(), Some("create" | "assign"))
+        || !said["assignee"].is_string()
+    {
+        return;
     }
-}
-
-fn create(store: &Store, board: &str, args: &Value) -> Result<Value, String> {
-    let Some(title) = args.get("title").and_then(Value::as_str) else {
-        return Err("create needs a title".into());
-    };
-    let description = args
-        .get("description")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let id = format!("task_{}", uuid::Uuid::new_v4().simple());
-    store
-        .create_task(&id, board, title, description)
-        .map_err(|e| e.to_string())?;
-    Ok(json!({"success": true, "id": id}))
-}
-
-fn list(store: &Store, board: &str, args: &Value) -> Result<Value, String> {
-    let status = args.get("status").and_then(Value::as_str);
-    let tasks = store.list_tasks(board, status).map_err(|e| e.to_string())?;
-    let items: Vec<Value> = tasks
-        .iter()
-        .map(|t| json!({"id": t.id, "title": t.title, "status": t.status, "assignee": t.assignee}))
-        .collect();
-    Ok(json!({"tasks": items, "count": items.len()}))
-}
-
-fn claim(store: &Store, worker: &str, args: &Value) -> Result<Value, String> {
-    let Some(id) = args.get("id").and_then(Value::as_str) else {
-        return Err("claim needs a task id".into());
-    };
-    let claimed = store.claim_task(id, worker).map_err(|e| e.to_string())?;
-    Ok(json!({"success": claimed, "claimed": claimed, "assignee": worker}))
-}
-
-fn move_to(store: &Store, args: &Value, status: &str) -> Result<Value, String> {
-    let Some(id) = args.get("id").and_then(Value::as_str) else {
-        return Err("this action needs a task id".into());
-    };
-    let moved = store
-        .set_task_status(id, status)
-        .map_err(|e| e.to_string())?;
-    Ok(json!({"success": moved, "status": status}))
-}
-
-/// A guarded column transition. `success` is false when the task isn't in the
-/// expected `from` column (e.g. approving something that was never submitted).
-fn transition(store: &Store, args: &Value, from: &str, to: &str) -> Result<Value, String> {
-    let Some(id) = args.get("id").and_then(Value::as_str) else {
-        return Err("this action needs a task id".into());
-    };
-    let moved = store
-        .transition_task(id, from, to)
-        .map_err(|e| e.to_string())?;
-    Ok(json!({"success": moved, "status": if moved { to } else { from }}))
+    let id = said["id"].as_str().or(args["id"].as_str());
+    if let Some(Err(error)) = id.map(|id| store.want_card(id)) {
+        tracing::warn!(%error, "a card given to an agent was not started");
+    }
 }
 
 #[cfg(test)]
 #[path = "tests/kanban_tools.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/kanban_handover.rs"]
+mod handover_tests;

@@ -7,18 +7,19 @@ import {
   createVisualReadyGate,
   expectsVisualExplanation,
   fallbackPresentSpec,
-  isConversationalTurn,
   type VisualReadyGate,
 } from '@/features/butler/domain/visualReady';
+import { isConversationalTurn } from '@/features/butler/domain/smallTalk';
 import { nextPresentation } from '@/features/butler/domain/presentation';
 import { isExitButlerCommand } from '@/features/butler/domain/exitIntent';
 import type { CallSinks } from '@/features/butler/data/callTypes';
 import type { Questionnaire } from '@/shared/kernel/questionnaire';
 import { recoverDiagramArtifact } from '@/features/butler/data/diagramArtifact';
-import { hasPlaceCandidate, resolvePlaces } from '@/features/butler/data/geocode';
-import { fetchTopicImage } from '@/features/butler/data/topicImage';
+import { hasPlaceCandidate } from '@/features/butler/domain/placeWords';
 import { extractPresentSpec, stripPresentTail } from '@/shared/diagram/presentSpec';
 import { makeSetPhase } from '@/features/butler/viewmodels/butlerPhase';
+import { callDiagram, diagramIn } from '@/features/butler/viewmodels/callDiagram';
+import { callMap } from '@/features/butler/viewmodels/callMap';
 
 /** Structural ref type — works with both React 18 and 19 useRef typings. */
 export type Ref<T> = { current: T };
@@ -65,34 +66,77 @@ export function createButlerSinks(deps: SinkDeps): CallSinks {
   // STRICT (explicit cue only) — this decides whether a place ask OWNS the
   // stage, so it must never fire on an explainer. The loose follow-up form is
   // for moving an already-open map and nothing else: it accepts any short noun
-  // ("show me photosynthesis"), which as a stage-owner silently suppressed the
-  // diagram while the geocode correctly found no such place — so neither the
-  // map nor the diagram appeared. See the async resolve in setHeard.
+  // ("show me photosynthesis"), and as a stage-owner that left neither the map
+  // nor the diagram.
   const placeOwnsStage = () => hasPlaceCandidate(heardRef.current);
 
-  const showDiagram = (spec: PresentSpec) => {
-    if (isCancelled() || placeOwnsStage()) return;
-    specShownRef.current = true;
-    setState((s) => ({
-      ...s,
-      presentation: nextPresentation(s.presentation, { type: 'diagram', spec }),
-    }));
-    void fetchTopicImage(spec.title).then((item) => {
-      if (item && !isCancelled()) setState((s) => ({ ...s, content: [item] }));
-    });
-  };
+  // This turn put a picture, video or model on screen: it is the answer, so
+  // no diagram is made up for the turn and its end leaves the stage alone.
+  const mediaShown = { current: false };
+
+  const openMap = callMap({ setState, isCancelled, open: mapOpenRef });
+  const showDiagram = callDiagram({
+    setState,
+    shown: specShownRef,
+    // Never on a turn that was only pleasantries: a model volunteers a diagram
+    // for anything ("You're welcome" -> "Glad that helped").
+    mayShow: () => !isCancelled() && !placeOwnsStage() && !isConversationalTurn(heardRef.current),
+    onItsOwn: () => !mediaShown.current,
+  });
 
   return {
-    setPhase: makeSetPhase(deps),
+    setPhase: makeSetPhase(deps, mediaShown),
+    // On screen the moment it is found, before the words about it. A map or
+    // diagram this turn drew keeps the middle; the card goes beside it.
+    setMedia: (...items) => {
+      if (isCancelled()) return;
+      mediaShown.current = true;
+      const beside = placeOwnsStage() || specShownRef.current;
+      setState((s) => ({
+        ...s,
+        content: items,
+        presentation: beside ? s.presentation : nextPresentation(s.presentation, { type: 'content' }),
+      }));
+    },
+    liveCaption: (heard, reply, complete) => {
+      if (isCancelled()) return;
+      // A turn begins: nothing of it is on the page yet.
+      if (!heard && !reply && !complete) {
+        specShownRef.current = false;
+        mediaShown.current = false;
+      }
+      const moved = complete && !specShownRef.current && !mediaShown.current && !mapOpenRef.current;
+      setState(s => ({
+        ...s, heard, reply, question: complete ? null : s.question,
+        // It put nothing there: what an earlier answer showed is over.
+        presentation: moved ? nextPresentation(s.presentation, { type: 'voice' }) : s.presentation,
+        log: complete ? [
+          ...s.log,
+          ...(heard ? [{ who: 'you' as const, text: heard }] : []),
+          ...(reply ? [{ who: 'regent' as const, text: reply }] : []),
+        ] : s.log,
+      }));
+    },
+    liveAsked: (heard) => {
+      heardRef.current = heard;
+      openMap(heard);
+    },
+    setDrawn: (reply) => {
+      const { spec } = extractPresentSpec(reply);
+      if (spec) showDiagram(spec);
+    },
     // Nothing to render: the filler is audio the caller hears, and showing it
     // as text would put "let me check" on screen as if it were the answer.
     // It exists on the wire purely so the echo veto knows those words are his.
     setFiller: () => undefined,
+    // The caption: what Regent has said aloud so far, each sentence just after
+    // its voice (owner, 2026-10-20: "the voice comes first then the text").
+    // Drops a partial or complete spec block (no JSON flash).
+    setSpoken: (said) => {
+      if (!isCancelled()) setState((s) => ({ ...s, reply: stripPresentTail(said) }));
+    },
     setHeard: (heard) => {
       if (isCancelled()) return;
-      // Read BEFORE this turn can change the stage: what matters is whether
-      // the caller was already looking at a map when they said this.
-      const mapOpen = mapOpenRef.current;
       // "Exit butler mode" said aloud leaves Butler mode. Handled before any
       // turn bookkeeping: the surface is going away, so raising a diagram or
       // geocoding a place for it would be wasted work (and unmounting cancels
@@ -103,6 +147,7 @@ export function createButlerSinks(deps: SinkDeps): CallSinks {
       }
       heardRef.current = heard;
       specShownRef.current = false; // new turn — allow the next spec to raise
+      mediaShown.current = false;
       visualGateRef.current?.release();
       visualExpectedRef.current = expectsVisualExplanation(heard);
       visualGateRef.current = visualExpectedRef.current ? createVisualReadyGate() : null;
@@ -120,20 +165,15 @@ export function createButlerSinks(deps: SinkDeps): CallSinks {
       // with the raw request reads as a wrong finished answer. The stage
       // stays on voice until a REAL diagram is ready — the model's own spec
       // (setReply) or the reply-content fallback at turn end (finalizeVisual).
-      // Raise the globe as you speak — but only once a candidate actually
-      // geocodes, so "where's my file" never opens a map.
-      void (async () => {
-        const places = await resolvePlaces(heard, mapOpen);
-        if (!isCancelled() && places.length > 0) {
-          setState((s) => ({ ...s, presentation: nextPresentation(s.presentation, { type: 'places', places }) }));
-        }
-      })();
+      openMap(heard);
     },
     setReply: (reply) => {
       if (isCancelled()) return;
       fullReplyRef.current = reply;
       const placeAsked = placeOwnsStage();
-      const { spec } = extractPresentSpec(reply);
+      const spec = diagramIn(reply);
+      // Its first letters: too early to say whether, or what, there is to draw.
+      if (spec === undefined) return;
       // The server emits `reply` immediately before the corresponding audio
       // sentence. Therefore the first reply is the hard decision point: a
       // leading spec keeps/creates the gate until Mermaid is visible; no
@@ -141,7 +181,7 @@ export function createButlerSinks(deps: SinkDeps): CallSinks {
       const firstDecision = !visualDecisionRef.current;
       if (firstDecision) {
         visualDecisionRef.current = true;
-        if (spec && !placeAsked) {
+        if (spec && !placeAsked && !isConversationalTurn(heardRef.current)) {
           visualGateRef.current ??= createVisualReadyGate();
         } else {
           // No leading spec in the first reply. Don't stall the voice on the
@@ -152,21 +192,11 @@ export function createButlerSinks(deps: SinkDeps): CallSinks {
           markDiagramReady();
         }
       }
-      // Caption drops a partial/complete spec block (no JSON flash).
-      setState((s) => ({ ...s, reply: stripPresentTail(reply) }));
-      // Raise the diagram the instant its block finishes STREAMING — text
-      // completes well before the TTS audio drains (which is when the turn
-      // ends), so the diagram appears while Regent is still speaking rather
-      // than after. Idempotent per turn via specShownRef.
-      // A place question owns the stage (the map) — never let a diagram the
-      // model volunteered alongside it hijack the globe.
-      // ...and never let one hijack a turn that was only ever pleasantries.
-      // Closing a call drew "You're welcome" → "Glad that helped" → "If
-      // anything else comes up": a model will volunteer a spec for anything,
-      // and nothing here asked whether the TURN deserved a picture.
-      if (!specShownRef.current && !placeAsked && spec && !isConversationalTurn(heardRef.current)) {
-        showDiagram(spec);
-      }
+      // The caption is setSpoken's: the words show as they are said.
+      // The diagram goes up with its first whole piece and grows with every
+      // reply, so it is there long before the voice has said it all.
+      // Whether this turn deserves one at all is showDiagram's to say.
+      if (spec) showDiagram(spec);
     },
     setError: (error) => {
       if (!isCancelled()) setState((s) => ({ ...s, error }));
@@ -177,7 +207,7 @@ export function createButlerSinks(deps: SinkDeps): CallSinks {
     waitForVisual: () => visualGateRef.current?.wait() ?? Promise.resolve(),
     finalizeVisual: async () => {
       const placeAsked = placeOwnsStage();
-      if (placeAsked) {
+      if (placeAsked || (mediaShown.current && !specShownRef.current)) {
         markDiagramReady();
         return;
       }

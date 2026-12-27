@@ -6,6 +6,11 @@ pub enum GatewayError {
     #[error("platform transport failure: {0}")]
     Transport(String),
 
+    /// The app won't have Regent at all: a wrong token, or one taken back.
+    /// Asking again changes nothing until the owner does something.
+    #[error("the app refused Regent: {0}")]
+    Refused(String),
+
     #[error("platform response parse failure: {0}")]
     Parse(String),
 

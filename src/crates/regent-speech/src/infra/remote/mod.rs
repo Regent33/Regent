@@ -64,15 +64,16 @@ pub fn build_transcription_request(
     filename: &str,
     audio: Vec<u8>,
 ) -> SpeechHttpRequest {
+    let mut fields = vec![("model".to_owned(), model.to_owned())];
+    // Plain text out is simplest to parse. `gpt-transcribe` always answers in JSON.
+    if model != "gpt-transcribe" {
+        fields.push(("response_format".to_owned(), "text".to_owned()));
+    }
     SpeechHttpRequest {
         url: format!("{}/audio/transcriptions", base_url.trim_end_matches('/')),
         api_key: api_key.to_owned(),
         body: HttpBody::Multipart {
-            fields: vec![
-                ("model".to_owned(), model.to_owned()),
-                // Plain text out — simplest to parse; matches Hermes for whisper-1.
-                ("response_format".to_owned(), "text".to_owned()),
-            ],
+            fields,
             file: ("file".to_owned(), filename.to_owned(), audio),
         },
     }
@@ -90,7 +91,7 @@ pub fn build_speech_request(
     let mut body = serde_json::json!({
         "model": model,
         "input": text,
-        "voice": opts.voice.as_deref().unwrap_or("alloy"),
+        "voice": opts.voice.as_deref().unwrap_or("onyx"),
         "response_format": opts.format.ext(),
     });
     if let Some(speed) = opts.speed {

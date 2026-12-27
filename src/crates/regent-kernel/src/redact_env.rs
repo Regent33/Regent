@@ -38,6 +38,10 @@ pub fn refresh_own_secrets() -> usize {
             value.chars().count() >= MIN_SECRET_VALUE && {
                 let upper = name.to_ascii_uppercase();
                 CRED_SUFFIXES.iter().any(|suffix| upper.ends_with(suffix))
+                    || matches!(
+                        upper.as_str(),
+                        "AZURE_DEVOPS_PAT" | "AZURE_DEVOPS_BASIC_PASS"
+                    )
             }
         })
         .map(|(_, value)| value)
@@ -71,4 +75,10 @@ pub(crate) fn mask_own_secrets(input: &str) -> Cow<'_, str> {
         }
     }
     out
+}
+
+/// Whether `value` holds one of this process's own credential values.
+#[must_use]
+pub fn holds_own_key(value: &str) -> bool {
+    matches!(mask_own_secrets(value), Cow::Owned(_))
 }

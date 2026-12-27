@@ -116,6 +116,23 @@ async fn keyed_session_is_sandboxed_and_rejects_out_of_workspace_reads() {
     );
 }
 
+/// `/stop` and `/new` written in a webhook chat.
+#[tokio::test]
+async fn a_platform_chat_can_start_over_and_has_nothing_to_stop_when_idle() {
+    let dir = TempDir::new().unwrap();
+    let (sm, _rx) = make_session_manager(&dir, ScriptedProvider::with(vec![]));
+
+    let first = sm.ensure_keyed_session("slack:C1").await.unwrap();
+    let other = sm.ensure_keyed_session("slack:C2").await.unwrap();
+    assert!(!sm.stop_keyed("slack:C1").await, "no turn is running");
+    assert!(!sm.stop_keyed("slack:nobody").await);
+
+    let fresh = sm.fresh_keyed_session("slack:C1").await.unwrap();
+    assert_ne!(first, fresh);
+    assert_eq!(sm.ensure_keyed_session("slack:C1").await.unwrap(), fresh);
+    assert_eq!(sm.ensure_keyed_session("slack:C2").await.unwrap(), other);
+}
+
 // ── Session lifecycle tests ───────────────────────────────────────────────────
 
 #[tokio::test]

@@ -8,6 +8,7 @@ use crate::domain::errors::DeaconError;
 use crate::infra::http_listener::{ChatReply, ChatService, router};
 use crate::infra::{discord_interactions, webhook};
 use async_trait::async_trait;
+use axum::Router;
 use regent_gateway::{AuthPolicy, QueueGate, RateLimiter};
 use regent_kernel::SessionId;
 use std::path::PathBuf;
@@ -35,8 +36,15 @@ impl ChatService for SessionChatService {
         // Background-task results ride the next real turn on ANY surface —
         // same injection the JSON-RPC prompt.submit path does, including
         // confirming delivery only once the turn has actually produced a reply.
-        let (message, pending_jobs) =
-            crate::application::background_task_tool::wrap_prompt(&self.sessions.jobs(), &message);
+        self.sessions.owner_says(&sid, &message).await;
+        let (message, pending_jobs) = crate::application::background_task_tool::wrap_prompt(
+            &self.sessions.jobs(),
+            &expand(&message),
+        );
+        if !pending_jobs.is_empty() {
+            let report = self.sessions.heard(&sid, "a background job", &message);
+            report.await;
+        }
         let reply = self.sessions.run_turn(&sid, &message).await?;
         self.sessions.jobs().mark_delivered(&pending_jobs);
         Ok(ChatReply {
@@ -50,85 +58,141 @@ impl ChatService for SessionChatService {
         conversation_key: &str,
         message: String,
     ) -> Result<ChatReply, DeaconError> {
+        self.sessions.new_message(conversation_key);
         let sid = self.sessions.ensure_keyed_session(conversation_key).await?;
-        let (message, pending_jobs) =
-            crate::application::background_task_tool::wrap_prompt(&self.sessions.jobs(), &message);
+        // No background-job updates here: jobs are the owner's own, and an
+        // outside chat may be a room full of people.
+        let message = if regent_gateway::is_guest(conversation_key) {
+            message
+        } else {
+            self.sessions.owner_says(&sid, &message).await;
+            expand(&message)
+        };
         let reply = self.sessions.run_turn(&sid, &message).await?;
-        self.sessions.jobs().mark_delivered(&pending_jobs);
         Ok(ChatReply {
             session: sid.to_string(),
             reply,
         })
     }
+
+    async fn stop(&self, conversation_key: &str) -> bool {
+        self.sessions.stop_keyed(conversation_key).await
+    }
+
+    fn asks_there(&self, conversation_key: &str) -> bool {
+        self.sessions.asks_there(conversation_key)
+    }
+
+    fn decide(&self, conversation_key: &str, yes: bool) -> bool {
+        self.sessions.decide(conversation_key, yes)
+    }
+
+    async fn start_over(&self, conversation_key: &str) -> Result<(), DeaconError> {
+        self.sessions.stop_keyed(conversation_key).await;
+        self.sessions
+            .fresh_keyed_session(conversation_key)
+            .await
+            .map(drop)
+    }
 }
 
+/// `/create` typed in a webhook, Discord or REST message becomes its
+/// instruction. The sender is untrusted, so `/learn` and `/init` (durable
+/// instructions for the owner) pass through as plain text.
+fn expand(message: &str) -> String {
+    regent_agent::rewrite_command(message, false).unwrap_or_else(|| message.to_owned())
+}
+
+/// The shortest bearer token the listener starts with. A turn on `/v1/chat` is
+/// the owner's, and nothing slows down guessing.
+const MIN_TOKEN: usize = 16;
+
 /// Binds the HTTP listener and serves it in the background. Deny-by-default:
-/// returns a config error (and the caller skips serving) if no bearer token is
-/// set, so the REST surface is never exposed unauthenticated.
+/// returns a config error (and the caller skips serving) without a bearer token
+/// that can't be guessed, so the REST surface is never exposed unauthenticated.
 pub async fn spawn_http_listener(
     sessions: Arc<SessionManager>,
     cfg: &HttpConfig,
 ) -> Result<(), DeaconError> {
-    if cfg.token.trim().is_empty() {
-        return Err(DeaconError::Config(
-            "http.enabled requires a non-empty http.token (refusing to expose /v1/chat unauthenticated)".into(),
-        ));
-    }
-    let manager = Arc::clone(&sessions);
-    let service: Arc<dyn ChatService> = Arc::new(SessionChatService { sessions });
-    let mut app = router(Arc::clone(&service), cfg.token.clone());
-
-    // Per-user authorization for external ingress (webhook + Discord planes),
-    // shared with the gateway via $REGENT_HOME/gateway-auth.json. Default-deny:
-    // an unknown sender's only capability is redeeming a pairing code — a
-    // signature-valid request no longer runs a turn on its own (W1.1/P0-001).
-    let home = Arc::new(regent_home());
-    let auth = Arc::new(AuthPolicy::new(regent_gateway::load_auth_snapshot(&home)));
-    // Per-user inbound rate limit (W2.4) from REGENT_MESSAGES_PER_MIN; unset = off.
-    let rate = Arc::new(RateLimiter::from_env());
-    // Per-conversation pending-turn cap from REGENT_MAX_PENDING_PER_CHAT;
-    // shared across the webhook and Discord-interactions planes so a burst in
-    // either counts against the SAME conversation ceiling.
-    let queue = Arc::new(QueueGate::from_env());
-
-    // Mount platform webhooks for whatever secrets are present in the env.
-    let registry = webhook::registry_from_env();
-    if !registry.is_empty() {
-        let platforms: Vec<_> = registry.keys().cloned().collect();
+    let service = chat_service(&sessions);
+    let rest = rest_routes(&service, cfg)?;
+    let auth = Arc::new(AuthPolicy::stored(&regent_home()));
+    let (outside, platforms) = outside_routes(&service, &auth);
+    if !platforms.is_empty() {
         // Let keyed platform sessions deliver the agent's send_message/send_file
         // back to the platform (replies still go via the webhook handler).
-        manager.set_platform_delivery(Arc::new(webhook::WebhookPlatformDelivery::from_env()));
+        sessions.set_platform_delivery(Arc::new(webhook::WebhookPlatformDelivery::from_env()));
+    }
+    listen(&cfg.bind, rest.merge(outside)).await?;
+    Ok(())
+}
+
+/// The way a message from outside reaches a session.
+pub(crate) fn chat_service(sessions: &Arc<SessionManager>) -> Arc<dyn ChatService> {
+    let sessions = Arc::clone(sessions);
+    Arc::new(SessionChatService { sessions })
+}
+
+/// `/v1/chat`, for programs that hold the token.
+pub(crate) fn rest_routes(
+    service: &Arc<dyn ChatService>,
+    cfg: &HttpConfig,
+) -> Result<Router, DeaconError> {
+    if cfg.token.trim().len() < MIN_TOKEN {
+        return Err(DeaconError::Config(format!(
+            "http.enabled needs an http.token of at least {MIN_TOKEN} characters: whoever has it can use Regent as you"
+        )));
+    }
+    Ok(router(Arc::clone(service), cfg.token.clone()))
+}
+
+/// The addresses the messaging apps send to, for those whose keys are present
+/// in the env, and their names. Every request is checked by its platform's
+/// signature, then by who wrote it: default-deny, an unknown sender's only
+/// capability is redeeming a pairing code (W1.1/P0-001). Webhooks and Discord
+/// interactions share one per-user rate limit (REGENT_MESSAGES_PER_MIN) and one
+/// cap on pending turns (REGENT_MAX_PENDING_PER_CHAT).
+pub(crate) fn outside_routes(
+    service: &Arc<dyn ChatService>,
+    auth: &Arc<AuthPolicy>,
+) -> (Router, Vec<String>) {
+    let rate = Arc::new(RateLimiter::from_env());
+    let queue = Arc::new(QueueGate::from_env());
+    let mut app = Router::new();
+
+    let registry = webhook::registry_from_env();
+    let mut platforms: Vec<_> = registry.keys().cloned().collect();
+    if !platforms.is_empty() {
         app = app.merge(webhook::router(
             registry,
-            Arc::clone(&service),
-            Arc::clone(&auth),
-            Arc::clone(&home),
+            Arc::clone(service),
+            Arc::clone(auth),
             Arc::clone(&rate),
             Arc::clone(&queue),
         ));
-        tracing::info!(
-            ?platforms,
-            "platform webhooks enabled at /webhook/{{platform}} (authorized)"
-        );
     }
-
     // Discord interactions (slash commands) — separate sync-response route.
     if let Ok(public_key) = std::env::var("DISCORD_PUBLIC_KEY")
         && !public_key.is_empty()
     {
         app = app.merge(discord_interactions::router(
             public_key,
-            Arc::clone(&service),
-            Arc::clone(&auth),
-            Arc::clone(&home),
-            Arc::clone(&rate),
-            Arc::clone(&queue),
+            Arc::clone(service),
+            Arc::clone(auth),
+            rate,
+            queue,
         ));
-        tracing::info!("discord interactions enabled at /discord/interactions (authorized)");
+        platforms.push("discord".to_owned());
     }
+    platforms.sort_unstable();
+    tracing::info!(?platforms, "messaging apps with a web address of their own");
+    (app, platforms)
+}
 
-    let listener = tokio::net::TcpListener::bind(&cfg.bind).await?;
-    tracing::info!(bind = %cfg.bind, "http listener enabled (REST ingress)");
+/// Serves `app` at `bind` in the background.
+pub(crate) async fn listen(bind: &str, app: Router) -> std::io::Result<()> {
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    tracing::info!(bind, "http listener enabled");
     tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
             tracing::error!(%error, "http listener stopped");
@@ -148,3 +212,7 @@ pub(crate) fn regent_home() -> PathBuf {
         .unwrap_or_default();
     PathBuf::from(base).join(".regent")
 }
+
+#[cfg(test)]
+#[path = "tests/http_serve.rs"]
+mod tests;

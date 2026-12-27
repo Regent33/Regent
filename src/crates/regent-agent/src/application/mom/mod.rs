@@ -13,6 +13,7 @@
 //! beats none). With zero surviving proposals the aggregator answers the brief
 //! alone (a disabled MoM = just the aggregator).
 
+use regent_kernel::constitution::with_constitution;
 use regent_kernel::{ChatMessage, RegentError};
 use regent_providers::{ChatProvider, ChatRequest};
 use regent_store::Store;
@@ -119,7 +120,8 @@ impl MomRunner {
 
         let agg_brief = aggregator_brief(brief, &proposals);
         let aggregator = Arc::clone(&self.aggregator);
-        let agg_prompt = self.aggregator_prompt.clone();
+        // Its answer is Regent's answer, so the values layer holds here too (ADR-028).
+        let agg_prompt = with_constitution(self.aggregator_prompt.clone());
         match advise(
             &aggregator,
             &agg_prompt,

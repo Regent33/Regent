@@ -5,7 +5,7 @@
 //! prompt is `"Reminder: <message>"` — a fresh-context agent surfaces it to
 //! the user when the scheduler runs it (the same shape `cron.add` writes).
 
-use super::reminder_time::{daily_to_utc, fmt_local, resolve_at};
+use super::reminder_time::{fmt_local, resolve_at};
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
 use async_trait::async_trait;
@@ -91,11 +91,7 @@ impl ReminderTool {
                 }
                 Schedule::OneShot { at_epoch }
             }
-            // "daily HH:MM" is UTC in regent-cron; users mean local wall
-            // time, so convert before parsing.
-            (None, Some(every)) => {
-                Schedule::parse(&daily_to_utc(every)).map_err(|e| bad(e.to_string()))?
-            }
+            (None, Some(every)) => Schedule::parse(every).map_err(|e| bad(e.to_string()))?,
             _ => return Err(bad("`add` needs exactly one of `at` or `every`")),
         };
         let prompt = format!("{MARKER}{}", message.trim());

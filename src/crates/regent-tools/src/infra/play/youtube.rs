@@ -5,12 +5,25 @@
 //! yt-dlp merely to play a song. The optional yt-dlp resolver remains behind
 //! this path as a compatibility fallback.
 
+use crate::infra::net::with_causes;
 use serde_json::Value;
 use std::time::Duration;
 
 const SEARCH_TIMEOUT_SECS: u64 = 10;
 
-pub(super) async fn resolve(query: &str) -> Option<(String, String)> {
+type Found = Option<(String, String)>;
+
+/// `Ok(None)`: YouTube answered, and has no such video. `Err`: it couldn't be
+/// asked, which must never be told to the user as "there is no such video".
+pub(super) async fn resolve(query: &str) -> Result<Found, String> {
+    let query_url = super::url_encode(query);
+    let url = format!("https://www.youtube.com/results?search_query={query_url}&hl=en");
+    search(&url, query).await
+}
+
+/// About one page in thirty arrives without its results in it; the next one has
+/// them, so such a page is asked for once more.
+async fn search(url: &str, query: &str) -> Result<Found, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(SEARCH_TIMEOUT_SECS))
         .user_agent(
@@ -18,28 +31,22 @@ pub(super) async fn resolve(query: &str) -> Option<(String, String)> {
              (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
         )
         .build()
-        .ok()?;
-    let url = format!(
-        "https://www.youtube.com/results?search_query={}&hl=en",
-        super::url_encode(query)
-    );
-    let html = client
-        .get(url)
-        .send()
-        .await
-        .ok()?
-        .error_for_status()
-        .ok()?
-        .text()
-        .await
-        .ok()?;
-    pick_from_html(&html, query)
+        .map_err(|e| with_causes(&e))?;
+    for _ in 0..2 {
+        let reply = client.get(url).send().await;
+        let reply = reply.and_then(reqwest::Response::error_for_status);
+        let reply = reply.map_err(|e| with_causes(&e))?;
+        let html = reply.text().await.map_err(|e| with_causes(&e))?;
+        if let Some(data) = initial_data(&html) {
+            return Ok(pick(&data, query));
+        }
+    }
+    Err("YouTube's search page came without its results".to_owned())
 }
 
-fn pick_from_html(html: &str, query: &str) -> Option<(String, String)> {
-    let data = initial_data(html)?;
+fn pick(data: &Value, query: &str) -> Found {
     let mut rows = Vec::new();
-    collect_video_rows(&data, &mut rows);
+    collect_video_rows(data, &mut rows);
     super::resolve::pick_best(&rows.join("\n"), query)
 }
 
@@ -169,46 +176,5 @@ fn one_line(value: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extracts_and_ranks_embedded_search_rows() {
-        let html = r#"<script>var ytInitialData = {"contents":[
-          {"videoRenderer":{"videoId":"studio_id","title":{"runs":[{"text":"Song (Official Video)"}]},"ownerText":{"runs":[{"text":"ArtistVEVO"}]},"viewCountText":{"simpleText":"1,200,000 views"}}},
-          {"videoRenderer":{"videoId":"cover_id","title":{"runs":[{"text":"Song cover by Platinum Blues"}]},"ownerText":{"runs":[{"text":"Platinum Blues"}]},"viewCountText":{"simpleText":"15,000 views"}}}
-        ]};</script>"#;
-        assert_eq!(
-            pick_from_html(html, "song cover Platinum Blues").unwrap().0,
-            "cover_id"
-        );
-    }
-
-    #[test]
-    fn balanced_json_ignores_braces_inside_strings() {
-        assert_eq!(
-            balanced_object(r#"{"title":"a } b","ok":true}; tail"#),
-            Some(r#"{"title":"a } b","ok":true}"#)
-        );
-    }
-
-    #[test]
-    fn rejects_non_video_ids() {
-        let renderer = serde_json::json!({
-            "videoId": "bad&id",
-            "title": {"simpleText": "Song"}
-        });
-        assert!(video_row(&renderer).is_none());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires live YouTube access"]
-    async fn resolves_public_search_live() {
-        let (id, title) = resolve("Don't Matter cover by Platinum Blues")
-            .await
-            .expect("public YouTube search should return a playable video");
-        assert!(!id.is_empty());
-        assert!(!title.is_empty());
-        println!("resolved {id}: {title}");
-    }
-}
+#[path = "tests/youtube.rs"]
+mod tests;

@@ -65,14 +65,11 @@ async fn weekday_of_a_known_date() {
 async fn age_from_a_birthdate_before_this_years_birthday() {
     let ctx = ctx();
     let today = Local::now().date_naive();
-    // A birthdate later in the calendar year than today: hasn't happened yet
-    // this year, so age is (this year - birth year - 1).
-    let future_month_day = if today.month() == 12 {
-        1
-    } else {
-        today.month() + 1
-    };
-    let birth = NaiveDate::from_ymd_opt(today.year() - 30, future_month_day, 1).unwrap();
+    // Thirty years ago plus one day: the birthday is tomorrow, so they are
+    // still 29. (It used next month's 1st, which in December wrapped to
+    // January, a birthday already past: the test failed every December.)
+    // Months clamp a leap day, so this holds on Feb 29 and Dec 31 too.
+    let birth = today.checked_sub_months(chrono::Months::new(360)).unwrap() + chrono::Days::new(1);
     let out = DateCalcTool
         .execute(json!({"action": "age", "date": birth.to_string()}), &ctx)
         .await

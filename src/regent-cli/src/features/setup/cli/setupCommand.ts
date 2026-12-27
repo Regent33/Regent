@@ -9,13 +9,24 @@
 //   deacon can't be reached);
 // - flags given or non-TTY → the linear prompt flow below (scriptable).
 import { mkdirSync, readFileSync } from "node:fs";
-import { parseFlags } from "@app/cli/args.ts";
+import { type FlagSpec, parseFlags, unknownFlags } from "@app/cli/args.ts";
 import { out, printError } from "@app/cli/runtime.ts";
 import { explainConfigFailure } from "@features/inspect/cli/deaconConfig.ts";
+import { localModels, serverAddress } from "@features/setup/domain/catalog.ts";
+import { RECOMMENDED } from "@features/setup/domain/choices.ts";
 import { markSetupDone } from "@features/setup/domain/firstRun.ts";
-import { selectSetupKey, writeConfig, writeEnv } from "@features/setup/domain/writeSetup.ts";
+import { whyNot } from "@features/setup/domain/ownFolder.ts";
+import { GENERIC_KEY_VAR, LOCAL_PROVIDERS } from "@features/setup/domain/providerKeys.ts";
+import {
+  keyVarFor,
+  selectSetupKey,
+  shellKeyVerdict,
+  writeConfig,
+  writeEnv,
+} from "@features/setup/domain/writeSetup.ts";
 import { regentHome } from "@shared/infrastructure/deacon/locate.ts";
 import { style } from "@shared/ui/style.ts";
+import { banner, section, shellKeyRefusal, showServer, summary } from "./setupOutput.ts";
 
 // Mirrors ProviderKind::ALL in the deacon. `ollama` is the local daemon and
 // `ollama-cloud` the hosted service: same wire protocol, different endpoint and
@@ -32,20 +43,26 @@ const PROVIDERS = [
   ...["lmstudio", "llamacpp", "vllm", "litellm", "ollama"],
 ];
 
-const LOCAL_PROVIDERS = new Set(["ollama", "lmstudio", "llamacpp", "vllm", "litellm"]);
+const FLAGS: Record<string, FlagSpec> = {
+  provider: { type: "string" },
+  model: { type: "string" },
+  "base-url": { type: "string" },
+  key: { type: "string" },
+  "key-stdin": { type: "boolean" },
+};
 
 const str = (v: string | boolean | undefined): string => (typeof v === "string" ? v : "");
 
 export async function setupCommand(profile: string, args: string[]): Promise<number> {
-  const { values } = parseFlags(args, {
-    provider: { type: "string" },
-    model: { type: "string" },
-    "base-url": { type: "string" },
-    key: { type: "string" },
-    "key-stdin": { type: "boolean" },
-  });
+  const { values } = parseFlags(args, FLAGS);
   if (values.key !== undefined) {
     printError("do not put secrets in command history; pipe the key to `regent setup --key-stdin`");
+    return 2;
+  }
+  // Ignored, a mistyped --provider set up the default one and said it was done.
+  const bad = unknownFlags(args, FLAGS);
+  if (bad.length > 0) {
+    printError(`unknown option: ${bad.join(" ")}   (regent setup --help)`);
     return 2;
   }
   let pipedKey = "";
@@ -68,6 +85,12 @@ export async function setupCommand(profile: string, args: string[]): Promise<num
     values["base-url"] !== undefined ||
     values["key-stdin"] === true;
 
+  const why = whyNot(regentHome(profile));
+  if (why) {
+    printError(`${why}. Regent keeps his things there; REGENT_HOME names another folder`);
+    return 1;
+  }
+
   // Interactive default: the Ink wizard. Lazy import keeps the scripted path
   // free of Ink; if the deacon is unreachable the wizard defers back here.
   if (!anyFlag && process.stdin.isTTY) {
@@ -77,6 +100,11 @@ export async function setupCommand(profile: string, args: string[]): Promise<num
     out(style.grey("falling back to prompt-based setup"));
   }
 
+  // With nobody to ask, the usual provider replaced one that worked.
+  if (!values.provider && !process.stdin.isTTY) {
+    printError("setup needs a terminal to ask you in, or at least --provider and --model");
+    return 2;
+  }
   return linearSetup(profile, {
     provider: str(values.provider),
     model: str(values.model),
@@ -98,7 +126,7 @@ async function linearSetup(profile: string, pre: Prefills): Promise<number> {
 
   banner("Regent Setup");
   if (!process.stdin.isTTY) {
-    out(`  ${style.grey("non-interactive input — defaults apply where no flag is given")}`);
+    out(`  ${style.grey("non-interactive input: defaults apply where no flag is given")}`);
   }
   section("Model & Provider", "Choose your AI provider, default model, and credentials.");
 
@@ -116,11 +144,24 @@ async function linearSetup(profile: string, pre: Prefills): Promise<number> {
   // discovery endpoint worth probing during setup; the others still accept
   // --base-url and an optional --key for protected local servers.
   const isLocal = LOCAL_PROVIDERS.has(provider);
-  if (provider === "ollama") await showOllamaStatus();
+  let baseUrl = pre.baseUrl;
+  if (isLocal && !baseUrl) {
+    const usual = serverAddress(provider, "") ?? "";
+    const typed = serverAddress(provider, ask(`Where ${provider} runs`, usual));
+    if (typed && typed !== usual) baseUrl = typed;
+  }
+  const address = isLocal ? serverAddress(provider, baseUrl) : undefined;
+  if (isLocal && !address) {
+    printError(`"${baseUrl}" is no address. One looks like http://localhost:8080`);
+    return 1;
+  }
+  const installed = address ? await localModels(provider, address) : undefined;
+  if (address) showServer(provider, address, installed);
 
-  const defaultModel =
-    { ollama: "llama3.2", "ollama-cloud": "glm-5.2" }[provider] ??
-    (isLocal ? "" : "claude-sonnet-4-6");
+  // A suggestion only where it's that provider's own id (the engine's
+  // catalog, checked live 2026-12-16); any other provider is asked, since a
+  // Claude id offered to OpenAI or Groq failed at the first call.
+  const defaultModel = RECOMMENDED[provider] ?? "";
   let model = pre.model;
   if (!model) model = ask("Default model", defaultModel);
   if (!model) {
@@ -128,113 +169,47 @@ async function linearSetup(profile: string, pre: Prefills): Promise<number> {
     return 1;
   }
 
-  // Base URL is flag-only in the wizard; here it stays prompt-reachable for
-  // scripts and air-gapped OpenAI-compatible hosts.
-  let baseUrl = pre.baseUrl;
+  // In the wizard only a server you run is asked for its address; here any is,
+  // for scripts and air-gapped OpenAI-compatible hosts.
   if (!baseUrl && !isLocal) {
-    out(`  ${style.grey("custom API endpoint — leave blank for the provider default")}`);
+    out(`  ${style.grey("an address of your own, or blank for the usual one")}`);
     baseUrl = ask("Base URL", "");
   }
 
-  let key = selectSetupKey(pre.key, isLocal, process.env.REGENT_API_KEY);
+  // A key found or typed lands in `keyed`; with none, the provider stays bound
+  // to `bare`, so that is the var every message below names.
+  const bare = keyVarFor(home, provider, baseUrl, false);
+  const keyed = keyVarFor(home, provider, baseUrl, true);
+  let key = selectSetupKey(pre.key, isLocal, keyed);
+  if (!isLocal && keyed === GENERIC_KEY_VAR) {
+    const verdict = shellKeyVerdict(pre.key, baseUrl, process.stdin.isTTY === true, (q) =>
+      /^y/i.test(ask(q, "n")),
+    );
+    if (!verdict.ok) {
+      printError(shellKeyRefusal(baseUrl));
+      return 1;
+    }
+    key = verdict.key;
+  }
   if (!key && !isLocal) {
     out(
-      `  ${style.grey("API key is visible — leave blank to set REGENT_API_KEY in the env later")}`,
+      `  ${style.grey(`API key (it shows while you type). Blank: add it later as ${bare} with \`regent keys set\``)}`,
     );
     key = ask("API key", "");
   }
 
-  out("");
-  section(
-    "Constitution",
-    "Values layer: character grounded in Christian biblical values, with hard boundaries.",
-  );
-  // Always on — the constitution is a core, non-disableable layer.
-  out(`  ${style.grey("always enabled — view or edit it later with `regent persona`")}`);
-
   mkdirSync(home, { recursive: true });
-  if (!key && !isLocal) {
-    out(style.warn("warning: no API key set — export REGENT_API_KEY before running the agent"));
-  }
-  writeEnv(home, key);
-  const saved = writeConfig(home, provider, model, baseUrl, true, key !== "");
+  writeEnv(home, keyed, key);
+  const saved = writeConfig(home, provider, model, baseUrl, key !== "");
   if (saved.status !== "ok") {
     printError(explainConfigFailure(saved));
     return 1;
   }
   markSetupDone(home);
 
-  summary(home, provider, model, baseUrl, key, isLocal);
+  const silent = installed ? undefined : address;
+  summary({ home, provider, model, baseUrl, key, isLocal, keyVar: bare, silent });
   return 0;
-}
-
-// Ollama status for the local path: running? which models are pulled? Keeps
-// setup honest offline — a dead daemon or empty library is said out loud.
-async function showOllamaStatus(): Promise<void> {
-  try {
-    const r = await fetch("http://localhost:11434/api/tags", {
-      signal: AbortSignal.timeout(1500),
-    });
-    const tags = (await r.json()) as { models?: Array<{ name: string }> };
-    const names = (tags.models ?? []).map((m) => m.name);
-    out(
-      names.length
-        ? `  ${style.grey(`ollama is running — installed models: ${names.join(", ")}`)}`
-        : `  ${style.grey("ollama is running but has no models — run `ollama pull llama3.2` first")}`,
-    );
-  } catch {
-    out(
-      `  ${style.grey("ollama is not reachable at localhost:11434 — install it from https://ollama.com, then `ollama pull <model>`")}`,
-    );
-  }
-}
-
-const BOX_WIDTH = 52;
-
-// A boxed teal banner (setup-header style).
-function banner(title: string): void {
-  const inner = BOX_WIDTH - 2;
-  const label = `♚  ${title}`;
-  const pad = " ".repeat(Math.max(0, inner - 1 - label.length));
-  out("");
-  out(style.teal(`╭${"─".repeat(inner)}╮`));
-  out(`${style.teal("│")} ${style.bold(label)}${pad}${style.teal("│")}`);
-  out(style.teal(`╰${"─".repeat(inner)}╯`));
-  out("");
-}
-
-// A named section header with a rule and a one-line description.
-function section(title: string, description: string): void {
-  out(style.heading(title));
-  out(style.teal("━".repeat(BOX_WIDTH)));
-  out(`${style.grey(description)}\n`);
-}
-
-// The completion summary: what was written + next steps.
-function summary(
-  home: string,
-  provider: string,
-  model: string,
-  baseUrl: string,
-  key: string,
-  isLocal: boolean,
-): void {
-  out("");
-  out(style.pass("✓ Setup complete"));
-  out(`  ${style.grey("home:    ")} ${home}`);
-  out(`  ${style.grey("provider:")} ${provider}`);
-  out(`  ${style.grey("model:   ")} ${model}`);
-  if (baseUrl) out(`  ${style.grey("base url:")} ${baseUrl}`);
-  out(`  ${style.grey("constitution:")} enabled`);
-  const keyState = key
-    ? "set"
-    : isLocal
-      ? style.grey("optional — only needed if your local server requires auth")
-      : style.warn("not set — export REGENT_API_KEY before running the agent");
-  out(`  ${style.grey("api key: ")} ${keyState}`);
-  out("");
-  out(`  Next: ${style.teal("regent doctor")}  →  ${style.teal("regent chat")}`);
-  out("");
 }
 
 // Synchronous line prompt via Bun's built-in `prompt`. Reliable for sequential
