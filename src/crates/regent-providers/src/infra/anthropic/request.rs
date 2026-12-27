@@ -13,10 +13,14 @@
 
 use super::messages::build_messages;
 use crate::domain::entities::{CachePolicy, CacheTtl, ChatRequest};
+use crate::effort::{Effort, anthropic_thinks as thinks};
 use serde_json::{Value, json};
 
 /// Anthropic requires `max_tokens`; use this when the request leaves it unset.
 const DEFAULT_MAX_TOKENS: u32 = 8192;
+/// The same from XHigh up: thinking counts toward it, and the usual room can be
+/// gone before the answer starts. Anthropic's advice for `xhigh` and `max`.
+const LONG_THINKING_MAX_TOKENS: u32 = 64_000;
 
 /// The `cache_control` object for a policy. 5m is the implicit ephemeral TTL
 /// (no `ttl` field); 1h uses Anthropic's documented `"ttl":"1h"` (prompt
@@ -49,6 +53,8 @@ fn mark_history_breakpoint(messages: &mut Value, cc: &Value) {
 }
 
 pub fn build_payload(model: &str, request: &ChatRequest) -> Value {
+    // ponytail: no pictures in this format yet, so the text on one is sent.
+    let request = &*request.for_model(false);
     let cc = request.cache.map(cache_control);
 
     let mut messages = build_messages(&request.messages);
@@ -56,11 +62,17 @@ pub fn build_payload(model: &str, request: &ChatRequest) -> Value {
         mark_history_breakpoint(&mut messages, cc);
     }
 
+    let room = match request.effort {
+        Effort::XHigh | Effort::Max | Effort::Ultra if thinks(model) => LONG_THINKING_MAX_TOKENS,
+        _ => DEFAULT_MAX_TOKENS,
+    };
     let mut payload = json!({
         "model": model,
-        "max_tokens": request.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS),
+        "max_tokens": request.max_tokens.unwrap_or(room),
         "messages": messages,
     });
+
+    request.effort.anthropic(model, &mut payload);
 
     // Tools render first; the breakpoint on the LAST tool caches the whole tool
     // block (its own cache tier). Only when a policy is present.
@@ -111,6 +123,10 @@ pub fn build_payload(model: &str, request: &ChatRequest) -> Value {
 pub fn build_streaming_payload(model: &str, request: &ChatRequest) -> Value {
     let mut payload = build_payload(model, request);
     payload["stream"] = json!(true);
+    // These models think, but send its text only to a request that asks.
+    if request.on_thinking.is_some() && thinks(model) && payload.get("thinking").is_none() {
+        payload["thinking"] = json!({"type": "adaptive", "display": "summarized"});
+    }
     payload
 }
 

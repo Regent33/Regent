@@ -117,6 +117,8 @@ fn rebuild_derived_edges_links_similar_nodes_and_episodes() {
         dump.edges.iter().any(|e| e.relation == "from_session"),
         "episode links its session's nodes"
     );
+    // The timeline goes by when each was remembered.
+    assert!(dump.nodes.iter().all(|n| n.created_at > 1.7e9));
     // Idempotent: a second rebuild sweeps and recreates, never duplicates.
     mem.rebuild_derived_edges(2).unwrap();
     let again = mem.graph_dump(100).unwrap();

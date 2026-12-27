@@ -1,6 +1,7 @@
 //! Shared HTTP plumbing for the provider adapters: the retry loop (identical
 //! across providers) and a UTF-8-safe error-body truncator.
 
+use crate::credit::Credit;
 use crate::domain::entities::ChatResponse;
 use crate::domain::errors::ProviderError;
 use or_core::{BackoffStrategy, RetryPolicy};
@@ -101,6 +102,32 @@ pub(crate) fn retry_after_ms(headers: &reqwest::header::HeaderMap) -> Option<u64
         .map(|secs| secs.saturating_mul(1000))
 }
 
+/// What a status other than 2xx means.
+pub(crate) fn refused(status: u16, retry_after_ms: Option<u64>, body: &str) -> ProviderError {
+    // Redact before logging/surfacing: an error body can echo our key.
+    let api = |status| ProviderError::Api {
+        status,
+        body: truncate(&regent_kernel::redact_secrets(body), 600),
+    };
+    match status {
+        // OpenRouter says "Key limit exceeded" with a 403. The key is fine.
+        403 if Credit::of(body) == Credit::KeyLimit => api(402),
+        401 | 403 => ProviderError::Auth { status },
+        429 => ProviderError::RateLimited { retry_after_ms },
+        _ => api(status),
+    }
+}
+
+/// Bearer auth only when there is a key. A server you run (local Ollama, LM
+/// Studio) is keyless, and an empty `Bearer ` is a malformed header, not "no key".
+pub(crate) fn bearer(req: reqwest::RequestBuilder, key: &str) -> reqwest::RequestBuilder {
+    if key.is_empty() {
+        req
+    } else {
+        req.bearer_auth(key)
+    }
+}
+
 /// Truncates `text` to at most `max` bytes on a char boundary, appending `…`.
 pub(crate) fn truncate(text: &str, max: usize) -> String {
     if text.len() <= max {
@@ -114,6 +141,9 @@ pub(crate) fn truncate(text: &str, max: usize) -> String {
     }
 }
 
+/// Nobody listens at an address on this computer.
+pub const SERVER_OFF: &str = "could not connect to the server on this computer";
+
 /// Maps a reqwest transport error to `ProviderError::Network` with stable,
 /// classifiable text so the deacon can humanize it without pattern-matching
 /// reqwest's version/OS-specific strings. Connect-phase failures are checked
@@ -123,9 +153,22 @@ pub(crate) fn truncate(text: &str, max: usize) -> String {
 /// already established (`is_connect` false) is the slow-first-token case — the
 /// total per-request `.timeout(...)` elapsing — and maps to the retry advice.
 /// Every other transport error keeps its own message.
+///
+/// On this very computer it isn't about the internet: the server there is off.
 pub(crate) fn network_error(e: &reqwest::Error) -> ProviderError {
     if e.is_connect() {
-        ProviderError::Network("could not connect to the provider".into())
+        let here = e
+            .url()
+            .and_then(|url| url.host_str())
+            .is_some_and(|host| host == "localhost" || host.starts_with("127.") || host == "[::1]");
+        ProviderError::Network(
+            if here {
+                SERVER_OFF
+            } else {
+                "could not connect to the provider"
+            }
+            .into(),
+        )
     } else if e.is_timeout() {
         ProviderError::Network("request timed out".into())
     } else {

@@ -12,6 +12,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
+mod owner;
+use owner::{auto_approve_enabled, owner_wants};
+pub use owner::{auto_command, gateway_auto_on, set_gateway_auto};
+
 /// How long one approval of a tool covers further use of the SAME tool without
 /// re-prompting — so "type X in the search bar" (focus field, then type: two
 /// computer_use actions) is a SINGLE approval, not one per keystroke-step.
@@ -79,9 +83,14 @@ pub struct ChatApprovalHandler {
     chat_key: String,
     chat_id: String,
     timeout: Duration,
+    /// What a person writes for yes and for no.
+    words: &'static str,
     grace: Duration,
     /// Per-tool last-approval time (this chat only) for grace coalescing.
     recent: Mutex<HashMap<String, Instant>>,
+    /// Held while a question waits. Agents work side by side: without it a
+    /// second question took the first one's place, and its answer.
+    asking: tokio::sync::Mutex<()>,
 }
 
 impl ChatApprovalHandler {
@@ -99,9 +108,18 @@ impl ChatApprovalHandler {
             chat_key: chat_key.into(),
             chat_id: chat_id.into(),
             timeout,
+            words: "/approve or /deny",
             grace: approval_grace(),
             recent: Mutex::new(HashMap::new()),
+            asking: tokio::sync::Mutex::default(),
         }
+    }
+
+    /// For an app that keeps words with a slash for itself, as Slack does.
+    #[must_use]
+    pub fn answered_with(mut self, words: &'static str) -> Self {
+        self.words = words;
+        self
     }
 
     /// Record an approval so the next same-tool action within the grace window
@@ -124,68 +142,6 @@ impl ChatApprovalHandler {
     }
 }
 
-/// Auto mode (`tools.auto_approve` in config.yaml, or `REGENT_AUTO_APPROVE=1`).
-///
-/// Read from disk **per request** rather than cached at startup, deliberately:
-/// the gateway is a long-lived background process, and a user who switches auto
-/// mode OFF in the app must have that take effect without remembering to
-/// restart it. One small file read per approval gate is nothing next to the
-/// model call that triggered it.
-fn auto_approve_enabled() -> bool {
-    if std::env::var("REGENT_AUTO_APPROVE").is_ok_and(|v| matches!(v.trim(), "1" | "true" | "yes"))
-    {
-        return true;
-    }
-    // Chat-toggled gateway flag (`/auto on`) — a gateway can be auto without the
-    // desktop being, since it's a different trust context (your own bot).
-    if gateway_auto_on() {
-        return true;
-    }
-    // Also honour the shared `tools.auto_approve` (set from the app / CLI).
-    let Ok(raw) = std::fs::read_to_string(regent_home().join("config.yaml")) else {
-        return false;
-    };
-    serde_yaml::from_str::<serde_yaml::Value>(&raw)
-        .ok()
-        .and_then(|cfg| cfg.get("tools")?.get("auto_approve")?.as_bool())
-        .unwrap_or(false)
-}
-
-/// `$REGENT_HOME` else `~/.regent` — the resolution every surface uses.
-fn regent_home() -> std::path::PathBuf {
-    std::env::var("REGENT_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            let base = std::env::var("USERPROFILE")
-                .or_else(|_| std::env::var("HOME"))
-                .unwrap_or_default();
-            std::path::PathBuf::from(base).join(".regent")
-        })
-}
-
-/// Presence of the `gateway-auto` flag file = auto mode on for this gateway.
-#[must_use]
-pub fn gateway_auto_on() -> bool {
-    regent_home().join("gateway-auto").exists()
-}
-
-/// Toggle the gateway auto-mode flag (chat `/auto on|off`). Takes effect on the
-/// very next approval — the flag is read per request, not cached.
-pub fn set_gateway_auto(on: bool) -> std::io::Result<()> {
-    let path = regent_home().join("gateway-auto");
-    if on {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&path, b"1")
-    } else {
-        match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
-    }
-}
-
 #[async_trait]
 impl ApprovalHandler for ChatApprovalHandler {
     async fn request(&self, tool: &str, action: &str, reason: &str) -> ApprovalDecision {
@@ -195,24 +151,50 @@ impl ApprovalHandler for ChatApprovalHandler {
         }
         // Grace: a multi-step sequence of the same tool (focus a field, then
         // type into it) is one task → one approval, not one prompt per step.
-        {
-            let recent = self.recent.lock().expect("approval grace mutex poisoned");
-            if within_grace(&recent, tool, self.grace) {
-                drop(recent);
-                self.remember(tool); // sliding window
-                tracing::info!(tool, "auto-approved within grace of a recent approval");
-                return ApprovalDecision::Approve;
-            }
+        let recent = self
+            .recent
+            .lock()
+            .map(|r| within_grace(&r, tool, self.grace));
+        if recent.expect("approval grace mutex poisoned") {
+            self.remember(tool); // sliding window
+            tracing::info!(tool, "auto-approved within grace of a recent approval");
+            return ApprovalDecision::Approve;
         }
+        self.ask(tool, action, reason).await
+    }
+
+    /// No grace here: a yes to one step isn't a yes to sending or deleting.
+    async fn request_final(&self, tool: &str, action: &str, reason: &str) -> ApprovalDecision {
+        if self.asks_only_before_final() {
+            return self.ask(tool, action, reason).await;
+        }
+        self.request(tool, action, reason).await
+    }
+
+    /// A chat's other screen actions keep asking all the same: its turns come
+    /// from outside (`ToolContext::is_untrusted`).
+    fn asks_only_before_final(&self) -> bool {
+        owner_wants("ask_before_final")
+    }
+}
+
+impl ChatApprovalHandler {
+    async fn ask(&self, tool: &str, action: &str, reason: &str) -> ApprovalDecision {
+        let _one_at_a_time = self.asking.lock().await;
         let receiver = self.router.register(&self.chat_key);
+        let (action, reason) = (
+            regent_kernel::spell_out(action),
+            regent_kernel::spell_out(reason),
+        );
         let prompt = OutboundMessage {
             chat_id: self.chat_id.clone(),
             text: format!(
-                "⚠ {tool} wants to run a dangerous action ({reason}):\n{action}\n\nReply /approve or /deny — denying in {}s otherwise.",
+                "⚠ {tool} wants to run a dangerous action ({reason}):\n{action}\n\nReply {} — denying in {}s otherwise.",
+                self.words,
                 self.timeout.as_secs()
             ),
         };
-        if let Err(error) = self.adapter.send(prompt).await {
+        if let Err(error) = self.adapter.ask(prompt).await {
             tracing::warn!(%error, "could not deliver approval prompt; denying");
             return ApprovalDecision::Deny;
         }
@@ -228,52 +210,5 @@ impl ApprovalHandler for ChatApprovalHandler {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Auto mode is read per request, not cached: switching it OFF in the app
-    /// has to reach a gateway that has been running for days. The env var is
-    /// process-global, so this test owns the config-file path only.
-    #[test]
-    fn auto_approve_follows_the_config_file_between_calls() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        // SAFETY: single-threaded test; no other thread reads REGENT_HOME here.
-        unsafe {
-            std::env::set_var("REGENT_HOME", dir.path());
-            std::env::remove_var("REGENT_AUTO_APPROVE");
-        }
-
-        // No config at all → never auto-approve.
-        assert!(!auto_approve_enabled(), "must fail closed without config");
-
-        let config = dir.path().join("config.yaml");
-        std::fs::write(&config, "tools:\n  auto_approve: true\n").unwrap();
-        assert!(auto_approve_enabled(), "on when the file says on");
-
-        std::fs::write(&config, "tools:\n  auto_approve: false\n").unwrap();
-        assert!(!auto_approve_enabled(), "OFF must apply without a restart");
-
-        unsafe { std::env::remove_var("REGENT_HOME") };
-    }
-
-    #[test]
-    fn grace_coalesces_the_same_tool_only() {
-        let mut recent = HashMap::new();
-        recent.insert("computer_use".to_owned(), Instant::now());
-        let grace = Duration::from_secs(120);
-
-        // The just-approved tool is graced; a different tool still prompts.
-        assert!(within_grace(&recent, "computer_use", grace));
-        assert!(!within_grace(&recent, "terminal", grace));
-        // Grace of 0 disables coalescing entirely (prompt every action).
-        assert!(!within_grace(&recent, "computer_use", Duration::ZERO));
-
-        // An approval older than the window re-prompts.
-        let mut stale = HashMap::new();
-        stale.insert(
-            "computer_use".to_owned(),
-            Instant::now() - Duration::from_secs(300),
-        );
-        assert!(!within_grace(&stale, "computer_use", grace));
-    }
-}
+#[path = "tests/approval.rs"]
+mod tests;

@@ -1,21 +1,22 @@
-// Call-open plumbing: acquire the mic (camera optional) and poll the voice
+// Call-open plumbing: add the camera when it is switched on, and poll the voice
 // server's /health while its engines warm up.
 import { SPEECH_URL } from '@/shared/infrastructure/voice/ensure';
-import { micConstraint } from '@/shared/infrastructure/mic';
-import { cameraConstraint } from '@/shared/infrastructure/camera';
+import { resumePlayback } from './speechClient';
+import { openCamera } from '@/shared/infrastructure/camera';
 import { type ButlerState, isWarmingError } from '@/features/butler/domain/phase';
 
 type SetButlerState = (update: (s: ButlerState) => ButlerState) => void;
 
-export async function openButlerStream(): Promise<MediaStream> {
+/** Adds the camera to a call already running, without touching its audio
+ * track. Undefined when the camera is refused or missing. */
+export async function addCameraTrack(stream: MediaStream): Promise<MediaStreamTrack | undefined> {
   try {
-    return await navigator.mediaDevices.getUserMedia({
-      audio: micConstraint(),
-      video: cameraConstraint(),
-    });
+    const video = await openCamera();
+    const [track] = video.getVideoTracks();
+    if (track) stream.addTrack(track);
+    return track;
   } catch {
-    // Camera is optional; a denied/absent camera must not kill voice capture.
-    return navigator.mediaDevices.getUserMedia({ audio: micConstraint() });
+    return undefined;
   }
 }
 
@@ -55,4 +56,11 @@ export function startWarmPoll(isCancelled: () => boolean, setState: SetButlerSta
     })();
   }, 2000);
   return () => window.clearInterval(warmPoll);
+}
+
+/** A blocked autoplay prompt must not stall the call or disable text input. */
+export async function resumeCallAudio(mic: AudioContext, speaker: AudioContext, timeoutMs = 1200) {
+  await Promise.all([mic, speaker].map((ctx) =>
+    ctx.state === 'suspended' ? resumePlayback(ctx, timeoutMs) : undefined,
+  ));
 }

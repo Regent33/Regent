@@ -14,8 +14,8 @@ use tokio::sync::mpsc::unbounded_channel;
 
 /// Provider that answers with its own model name, so the test can see which
 /// model a turn actually ran on.
-struct EchoModelProvider {
-    name: String,
+pub(crate) struct EchoModelProvider {
+    pub(crate) name: String,
 }
 
 #[async_trait]
@@ -29,7 +29,7 @@ impl ChatProvider for EchoModelProvider {
     }
 }
 
-fn make_manager_with_factory(
+pub(crate) fn make_manager_with_factory(
     dir: &TempDir,
     initial_model: &str,
     factory: regent_deacon::ProviderFactory,

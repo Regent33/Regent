@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { withDotenvLock } from "./dotenvLock.ts";
+import { valueToSave } from "./keyLock.ts";
 import { lockDownFile } from "./lockdown.ts";
 
 export type DotenvUpdates = Readonly<Record<string, string | null>>;
@@ -79,7 +80,7 @@ export function updateDotenv(
     }
     const kept = lines.filter((line) => !names.has(envName(line)) && line.trim() !== "");
     for (const [key, value] of Object.entries(updates)) {
-      if (value !== null) kept.push(`${key}=${value}`);
+      if (value !== null) kept.push(`${key}=${valueToSave(path, lines, key, value)}`);
     }
     writeDotenv(path, kept, protect);
     return existed;

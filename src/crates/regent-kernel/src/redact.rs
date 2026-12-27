@@ -32,7 +32,7 @@
 /// position. What prefixes uniquely add is reach over credentials this process
 /// does **not** own — a key echoed back inside a fetched page or a third
 /// party's token in an API error body.
-const SECRET_PREFIXES: &[&str] = &[
+pub(crate) const SECRET_PREFIXES: &[&str] = &[
     "sk-ant-api03-",
     "sk-ant-",
     "sk-or-v1-",
@@ -102,16 +102,38 @@ const CREDENTIAL_KEYS: &[&str] = &[
 /// Auth schemes that announce the credential as the next whitespace-separated
 /// token. `Basic` is here because base64 of `user:password` has no prefix to
 /// recognise and is a credential in full.
-const AUTH_SCHEMES: &[&str] = &["bearer", "basic", "digest"];
+pub(crate) const AUTH_SCHEMES: &[&str] = &["bearer", "basic", "digest"];
 
 fn is_token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.'
 }
 
-fn is_credential_key(token: &str) -> bool {
+pub(crate) fn is_credential_key(token: &str) -> bool {
     CREDENTIAL_KEYS
         .iter()
         .any(|k| token.eq_ignore_ascii_case(k))
+        || is_env_style_secret_name(token)
+}
+
+/// `DB_PASSWORD`, `STRIPE_SECRET_KEY`, `slack_bot_token`: the env way of
+/// naming a secret, which is how tool output (a project's `.env`, `printenv`)
+/// spells it. Whole-suffix match, so `MAX_TOKENS` and `PRIMARY_KEYBOARD` are
+/// not secrets. Like every field name, it masks only when `=` or `:` follows.
+fn is_env_style_secret_name(token: &str) -> bool {
+    const SUFFIXES: &[&str] = &[
+        "_password",
+        "_passwd",
+        "_pass",
+        "_pwd",
+        "_secret",
+        "_token",
+        "_key",
+        "_apikey",
+    ];
+    let lower = token.to_ascii_lowercase();
+    SUFFIXES
+        .iter()
+        .any(|s| lower.len() > s.len() && lower.ends_with(s))
 }
 
 fn is_auth_scheme(token: &str) -> bool {

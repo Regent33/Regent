@@ -132,10 +132,14 @@ pub async fn serve_catalog<T: McpTransport>(
     ctx: ToolContext,
     card: ServerCard,
 ) -> Result<(), McpError> {
-    build_server(transport, catalog, ctx, card)
+    match build_server(transport, catalog, ctx, card)
         .await?
         .serve()
         .await
+    {
+        Err(McpError::Transport(reason)) if reason == "stdin closed" => Ok(()),
+        other => other,
+    }
 }
 
 #[cfg(test)]

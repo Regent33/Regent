@@ -3,17 +3,18 @@
 // TextField/NumberField (Apply arms on change), the bare TextInput (commit
 // lives elsewhere), and the native SelectField (no picker lib). Re-exported
 // from primitives.tsx so call sites keep a single import path.
-import { type KeyboardEvent, useState } from 'react';
+import { type KeyboardEvent, useId, useState } from 'react';
 import { Button } from '@/shared/ui/Button';
 import { ChevronDownIcon } from '@/shared/ui/icons';
 
 // Shared control chrome — one border/radius/focus recipe for the text, number,
 // and select inputs so every settings field lines up (tokens only).
-const CONTROL =
-  'w-full min-w-0 rounded-md border border-stroke-secondary bg-bg px-2 py-1 text-sm text-text-primary outline-none placeholder:text-text-tertiary focus:border-accent';
+export const CONTROL =
+  'w-full min-w-0 rounded-md bg-well px-2.5 py-1.5 text-[13.5px] text-text-primary shadow-[inset_0_0_0_1px_var(--stroke-secondary)] outline-none transition-shadow duration-150 placeholder:text-text-tertiary focus:shadow-[inset_0_0_0_1px_var(--accent)]';
 
 /** Free-text field with an Apply button that arms only when the value is
- * dirty vs `value` (the last saved state). Submit on Enter too. */
+ * dirty vs `value` (the last saved state). Submit on Enter too. `suggestions`
+ * become a native datalist: a picker that still takes free text. */
 export function TextField({
   value,
   placeholder,
@@ -21,6 +22,7 @@ export function TextField({
   applying,
   onApply,
   label,
+  suggestions,
 }: {
   value: string;
   placeholder?: string;
@@ -28,8 +30,10 @@ export function TextField({
   applying?: boolean;
   onApply: (next: string) => void;
   label: string;
+  suggestions?: readonly string[];
 }) {
   const [draft, setDraft] = useState(value);
+  const listId = useId();
   const dirty = draft !== value && draft.trim() !== '';
   return (
     <form
@@ -44,8 +48,16 @@ export function TextField({
         className={CONTROL}
         value={draft}
         placeholder={placeholder}
+        list={suggestions === undefined ? undefined : listId}
         onChange={(e) => setDraft(e.target.value)}
       />
+      {suggestions !== undefined && (
+        <datalist id={listId}>
+          {suggestions.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+      )}
       <Button size="sm" type="submit" disabled={!dirty || applying === true}>
         {applyLabel}
       </Button>
@@ -64,12 +76,15 @@ export function TextInput({
   disabled,
   onKeyDown,
   onBlur,
+  replaces,
 }: {
   value: string;
   onChange: (next: string) => void;
   placeholder?: string;
   label: string;
   type?: 'text' | 'password';
+  /** Clicking into it picks all of it, so what you paste takes its place. */
+  replaces?: boolean;
   disabled?: boolean;
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
   onBlur?: () => void;
@@ -86,6 +101,7 @@ export function TextInput({
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={onKeyDown}
       onBlur={onBlur}
+      onFocus={replaces === true ? (e) => e.target.select() : undefined}
     />
   );
 }
@@ -104,22 +120,26 @@ export function NumberField({
   min,
   max,
   step,
+  canBeEmpty = false,
 }: {
   value?: number;
   placeholder?: string;
   applyLabel: string;
   applying?: boolean;
-  onApply: (next: number) => void;
+  onApply: (next: number | null) => void;
   label: string;
   min?: number;
   max?: number;
   step?: number;
+  /** Emptying the field is an answer too (no limit), saved as null. */
+  canBeEmpty?: boolean;
 }) {
   // Strip float noise (0.8500000000000001, 0.049999999…) before display/write.
   const initial = value === undefined ? '' : String(Number(value.toPrecision(12)));
   const [draft, setDraft] = useState(initial);
   const parsed = Number(Number(draft).toPrecision(12));
-  const dirty = draft.trim() !== '' && draft !== initial && !Number.isNaN(parsed);
+  const empty = draft.trim() === '';
+  const dirty = draft !== initial && (empty ? canBeEmpty : !Number.isNaN(parsed));
 
   // Custom stepper replacing the native spin buttons (which overflow the
   // rounded control chrome) — same step/min/max the native ones honored.
@@ -138,7 +158,7 @@ export function NumberField({
       className="flex items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (dirty) onApply(parsed);
+        if (dirty) onApply(empty ? null : parsed);
       }}
     >
       <span className="relative inline-flex w-full min-w-0 items-center">

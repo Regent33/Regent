@@ -4,7 +4,7 @@
 //! This drives the real `PowerShellBackend` against a real Notepad and reads
 //! the text back out of it.
 //!
-//! `#[ignore]`d on purpose: it needs an interactive desktop session (SendKeys
+//! `#[ignore]`d on purpose: it needs an interactive desktop session (typing
 //! goes to whatever holds focus), so it is meaningless on a CI runner and
 //! disruptive on a machine someone is using. Run it deliberately:
 //!
@@ -18,7 +18,7 @@
 //!     on "the Notepad process" can land on a Notepad the user already had
 //!     open, and this test types and then selects-all.
 //!   * It refuses to type at all unless the foreground window is confirmed to
-//!     be that window. SendKeys goes to whatever has focus; a missed focus
+//!     be that window. Typing goes to whatever has focus; a missed focus
 //!     types into someone else's editor.
 #![cfg(windows)]
 
@@ -117,9 +117,8 @@ async fn types_into_a_real_window_and_the_text_is_actually_there() {
         );
     }
 
-    // Deliberately includes SendKeys metacharacters: `escape_sendkeys` has to
-    // send them literally, and a bare `+` or `%` reaching SendKeys unescaped
-    // would silently become Shift or Alt.
+    // Deliberately includes characters that stand for Shift, Alt and Ctrl in
+    // some key notations: they must arrive as themselves.
     let phrase = "regent types here 100% (+ok)";
     act(
         &backend,
@@ -137,6 +136,7 @@ async fn types_into_a_real_window_and_the_text_is_actually_there() {
             &backend,
             Action::Key {
                 combo: combo.to_owned(),
+                hold_ms: 0,
             },
         )
         .await;

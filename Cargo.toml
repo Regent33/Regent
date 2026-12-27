@@ -4,14 +4,19 @@ members = [
     "src/crates/regent-store",
     "src/crates/regent-graph",
     "src/crates/regent-embed",
+    "src/crates/regent-onnx",
     "src/crates/regent-speech",
     "src/crates/regent-skills",
     "src/crates/regent-cron",
     "src/crates/regent-jobs",
+    "src/crates/regent-import",
+    "src/crates/regent-gatekeeper",
     "src/crates/regent-gateway",
     "src/crates/regent-realtime",
     "src/crates/regent-providers",
+    "src/crates/regent-media",
     "src/crates/regent-tools",
+    "src/crates/regent-sandbox",
     "src/crates/regent-agent",
     "src/crates/regent-code",
     "src/crates/regent-deacon",
@@ -26,7 +31,7 @@ resolver = "3"
 edition = "2024"
 license = "MIT"
 rust-version = "1.96.0"
-version = "0.1.6"
+version = "0.2.0"
 
 [workspace.dependencies]
 # Cross-platform PTY for the workspace terminal panel (ADR-044): ConPTY on
@@ -56,15 +61,17 @@ futures = "0.3.31"
 futures-util = "0.3.31"
 hex = "0.4"
 hmac = "0.13"
+image = "0.25"
 jsonwebtoken = "9"
 rand = "0.10.1"
 rsa = { version = "0.9", features = ["pem"] }
 regex = "1.11"
 sha1 = "0.11"
 sha2 = "0.11"
-sherpa-rs = "0.6.8"
+sherpa-onnx = { version = "=1.13.8", default-features = false, features = ["shared"] }
 tar = "0.4"
 bzip2 = "0.6"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls", "stream", "form", "multipart"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
@@ -73,6 +80,10 @@ serde_json = "1.0.145"
 thiserror = "2.0.18"
 tokio = { version = "1.48.0", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tokio-util = "0.7"
+# NVIDIA's hosted voice is gRPC-only (owner OK 2026-10-19); the client side only.
+tonic = { version = "0.14.6", default-features = false, features = ["channel", "codegen", "tls-aws-lc", "tls-native-roots"] }
+tonic-prost = "0.14.6"
+prost = "0.14"
 tracing = "0.1.41"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3.19", features = ["env-filter", "fmt", "chrono"] }

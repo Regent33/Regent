@@ -7,6 +7,7 @@
 use crate::application::agent::Agent;
 use crate::domain::compression;
 use crate::domain::config::{AgentConfig, CompressionConfig};
+use regent_kernel::{ChatMessage, NO_REPLY, Role};
 use regent_store::ReviewClaimOutcome;
 use regent_tools::ToolCatalog;
 use std::sync::Arc;
@@ -36,6 +37,14 @@ pub struct ReviewSetup {
     /// sessions and reliably says "Nothing to save"; routing reviews to a
     /// stronger model decouples learning quality from chat cost.
     pub provider: Option<Arc<dyn regent_providers::ChatProvider>>,
+}
+
+/// Words or work of Regent's own. The note that closes a question which got no
+/// answer is neither: with a missing key, each failed question set off a second
+/// call that failed as well, while the terminal waited for it.
+fn is_an_answer(message: &ChatMessage) -> bool {
+    message.role == Role::Assistant
+        && (!message.tool_calls.is_empty() || message.content.as_deref() != Some(NO_REPLY))
 }
 
 impl Agent {
@@ -95,7 +104,7 @@ impl Agent {
         // below-threshold tail waits for the next review-worthy turn — or the
         // session-end flush above, so it is batched, never lost.
         let gate = min_override.unwrap_or(setup.min_new_messages).max(2);
-        if unreviewed.len() < gate {
+        if unreviewed.len() < gate || !unreviewed.iter().any(is_an_answer) {
             return;
         }
         let target = messages.len();
@@ -107,7 +116,7 @@ impl Agent {
             .clone()
             .unwrap_or_else(|| Arc::clone(&self.provider));
         let store = Arc::clone(&self.store);
-        let tool_context = self.tool_context.clone();
+        let tool_context = self.tool_context.for_review();
         let parent_session = self.session_id.clone();
         let reviewed_len = Arc::clone(&self.reviewed_len);
         let scheduled_len = Arc::clone(&self.review_scheduled_len);

@@ -1,21 +1,24 @@
 import { matchSlash } from "@app/config/commands.ts";
+import type { RefChoice } from "@features/chat/data/refChoices.ts";
 import {
   applyKey,
   at,
   BINDINGS,
   type Composer,
+  characterAt,
   EMPTY,
   PASTE_OFF,
   PASTE_ON,
 } from "@features/chat/domain/composer.ts";
+import { refAt } from "@features/chat/domain/refs.ts";
 import { CommandMenu } from "@features/chat/presentation/components/CommandMenu.tsx";
-import { palette } from "@shared/ui/tokens/theme.ts";
+import { palette, plain } from "@shared/ui/tokens/theme.ts";
 // A controlled multi-line input. The editing model (cursor, words, lines,
 // paste) lives in ../../domain/composer.ts as pure functions; this file is the
 // rendering and the wiring — history recall, the `/` picker, and the keys
 // overlay. Typing `/` opens the picker: ↑/↓ select, ⇥ complete, ↵ run, esc close.
 import { Box, Text, useInput } from "ink";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 interface MessageInputProps {
   readonly placeholder: string;
@@ -23,10 +26,16 @@ interface MessageInputProps {
   /** Enter always submits; the orchestrator routes by phase (send / queue while
    *  busy / answer an approval). */
   readonly onSubmit: (text: string) => void;
-  readonly onCtrlC: () => void;
+  /** What can follow an `@` that is being typed. */
+  readonly refs: (typed: string) => readonly RefChoice[];
+  /** Stops the answer that runs; undefined when none does. */
+  readonly onStop: (() => void) | undefined;
+  /** Ctrl-C with nothing to stop and nothing in the box. */
+  readonly onLeave: () => void;
 }
 
-export function MessageInput({ placeholder, isActive, onSubmit, onCtrlC }: MessageInputProps) {
+export function MessageInput(props: MessageInputProps) {
+  const { placeholder, isActive, onSubmit, onStop, onLeave, refs } = props;
   const [state, setState] = useState<Composer>(EMPTY);
   const { value, pos } = state;
   const history = useRef<string[]>([]);
@@ -49,7 +58,11 @@ export function MessageInput({ placeholder, isActive, onSubmit, onCtrlC }: Messa
   const submit = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    if (history.current.at(-1) !== trimmed) history.current.push(trimmed);
+    if (
+      !/^(?:\/\s*(?:regent\s+)?|regent\s+)mcp\b/i.test(trimmed) &&
+      history.current.at(-1) !== trimmed
+    )
+      history.current.push(trimmed);
     setHistCursor(-1);
     setState(EMPTY);
     onSubmit(trimmed);
@@ -65,45 +78,54 @@ export function MessageInput({ placeholder, isActive, onSubmit, onCtrlC }: Messa
     setState(at(text, text.length));
   };
 
-  // `/` command picker. `matches` is null unless the input is a bare `/prefix`
-  // (no space yet); the menu shows while there are matches and Esc hasn't
-  // dismissed it. `selected` is clamped so a narrowing filter can't strand it.
+  // The picker: commands for a bare `/prefix` (no space yet), files for an `@`
+  // before the cursor. It shows while there are matches and Esc hasn't dismissed
+  // it. `selected` is clamped so a narrowing filter can't strand it.
   const [sel, setSel] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const matches = matchSlash(value);
+  const slash = matchSlash(value);
+  const ref = slash ? undefined : refAt(value, pos);
+  const typed = ref?.typed;
+  const files = useMemo(() => (typed === undefined ? [] : refs(typed)), [typed, refs]);
+  const matches = slash?.map((c) => ({ ...c, name: `/${c.name}` })) ?? files;
   // Reset selection + un-dismiss when the typed command text changes — React's
   // "adjust state during render" pattern (no effect, resets before paint).
-  const query = matches !== null ? value : "";
+  const query = slash ? value : ref ? `@${ref.typed}` : "";
   const [prevQuery, setPrevQuery] = useState(query);
   if (query !== prevQuery) {
     setPrevQuery(query);
     setSel(0);
     setDismissed(false);
   }
-  const menuOpen = !dismissed && matches !== null && matches.length > 0;
-  const selected = Math.min(sel, Math.max(0, (matches?.length ?? 1) - 1));
+  const menuOpen = !dismissed && matches.length > 0;
+  const selected = Math.min(sel, Math.max(0, matches.length - 1));
 
   useInput(
     (input, key) => {
-      if (key.ctrl && input === "c") return onCtrlC();
+      if (key.ctrl && input === "c") {
+        if (onStop) return onStop();
+        if (value === "") return onLeave();
+        setHistCursor(-1);
+        return setState(EMPTY);
+      }
       if (showKeys) return setShowKeys(false); // any key closes the overlay
       // Picker open: arrows move the selection, ⇥ completes, ↵ runs the
       // highlighted command, esc dismisses — these take over from history/submit.
-      if (menuOpen && matches) {
+      if (menuOpen) {
         if (key.upArrow) return setSel((s) => Math.max(0, s - 1));
         if (key.downArrow) return setSel((s) => Math.min(matches.length - 1, s + 1));
         if (key.escape) return setDismissed(true);
-        if (key.tab) {
-          const pick = matches[selected];
-          if (pick) setState(at(`/${pick.name} `, pick.name.length + 2));
-          return;
+        const enter = key.return && !key.meta && !key.shift;
+        const file = files[selected];
+        if (ref && file && (key.tab || enter)) {
+          const before = value.slice(0, ref.from) + file.put;
+          return setState(at(before + value.slice(pos), before.length));
         }
-        if (key.return && !key.meta && !key.shift) {
-          const pick = matches[selected];
-          if (pick) submit(`/${pick.name}`);
-          return;
-        }
+        const pick = matches[selected];
+        if (pick && key.tab) return setState(at(`${pick.name} `, pick.name.length + 1));
+        if (pick && enter) return submit(pick.name);
       }
+      if (key.escape && onStop) return onStop();
       // `?` on an empty line asks what the keys are, rather than typing a `?`
       // nobody wants — the bindings were documented in a source comment only.
       if (input === "?" && value === "") return setShowKeys(true);
@@ -123,8 +145,11 @@ export function MessageInput({ placeholder, isActive, onSubmit, onCtrlC }: Messa
   // live-region repaint is written at the bottom of the buffer, snapping the
   // terminal back down whenever you'd scrolled up to read history (the scroll
   // "glitch"). A static caret repaints only on real input/state changes.
+  const under = characterAt(value, pos);
   const caretBlock = (ch: string) =>
-    isActive ? (
+    isActive && plain ? (
+      <Text>▏{ch}</Text>
+    ) : isActive ? (
       <Text color="#000000" backgroundColor={palette.teal}>
         {ch}
       </Text>
@@ -154,7 +179,7 @@ export function MessageInput({ placeholder, isActive, onSubmit, onCtrlC }: Messa
   // stranded the cursor on line 1 for multi-line input.)
   return (
     <Box flexDirection="column">
-      {menuOpen && matches ? <CommandMenu items={matches} selected={selected} /> : null}
+      {menuOpen ? <CommandMenu items={matches} selected={selected} /> : null}
       <Text>
         <Text color={palette.teal}>❯ </Text>
         {value === "" ? (
@@ -167,13 +192,17 @@ export function MessageInput({ placeholder, isActive, onSubmit, onCtrlC }: Messa
             <Text color={palette.white}>{value.slice(0, pos)}</Text>
             {/* On a line break the caret shows as a space — painting the "\n"
                 itself would swallow the break and collapse the two lines. */}
-            {caretBlock(value.slice(pos, pos + 1).replace("\n", " ") || " ")}
-            <Text color={palette.white}>{value.slice(pos + 1)}</Text>
+            {caretBlock(under.replace("\n", " ") || " ")}
+            <Text color={palette.white}>{value.slice(pos + under.length)}</Text>
           </>
         )}
       </Text>
       {menuOpen ? (
-        <Text color={palette.grey}> ↑↓ select · ⇥ complete · ↵ run · esc dismiss</Text>
+        <Text color={palette.grey}>
+          {ref
+            ? " ↑↓ select · ↵ choose · esc dismiss"
+            : " ↑↓ select · ⇥ complete · ↵ run · esc dismiss"}
+        </Text>
       ) : null}
     </Box>
   );

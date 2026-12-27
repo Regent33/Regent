@@ -1,6 +1,6 @@
 [package]
 name = "regent-installer"
-version = "0.1.6"
+version = "0.2.0"
 edition = "2021"
 description = "Regent Setup — unified GUI installer shell (deacon + CLI + app)."
 license = "MIT"

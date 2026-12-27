@@ -3,9 +3,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { out, printError, withClient } from "@app/cli/runtime.ts";
 import { explainConfigFailure } from "@features/inspect/cli/deaconConfig.ts";
-import { fetchCatalog } from "@features/setup/domain/catalog.ts";
+import { fetchCatalog, localModels, serverAddress } from "@features/setup/domain/catalog.ts";
 import { markSetupDone } from "@features/setup/domain/firstRun.ts";
-import { writeConfig, writeEnv } from "@features/setup/domain/writeSetup.ts";
+import { markOwn } from "@features/setup/domain/ownFolder.ts";
+import { keyVarFor, writeConfig, writeEnv } from "@features/setup/domain/writeSetup.ts";
 import { regentHome } from "@shared/infrastructure/deacon/locate.ts";
 import { style } from "@shared/ui/style.ts";
 // Mounts the Ink setup wizard: fetch the supported-provider catalog from the
@@ -13,6 +14,7 @@ import { style } from "@shared/ui/style.ts";
 // writeSetup path as the flag-driven flow, and print the familiar summary.
 import { render } from "ink";
 import { SetupWizard, type WizardResult } from "../presentation/SetupWizard.tsx";
+import { summary } from "./setupOutput.ts";
 
 /** 0 = saved · 1 = user cancelled · 2 = wizard unavailable (no deacon /
  * catalog) — the caller falls back to the linear prompt flow on 2. */
@@ -40,11 +42,14 @@ export async function runSetupWizard(profile: string): Promise<number> {
 
     const picked = result as WizardResult | null;
     if (picked === null) {
-      out(style.grey("setup cancelled — run `regent setup` anytime"));
+      out(style.grey("setup cancelled. `regent setup` starts it again."));
       return 1;
     }
 
     const home = picked.home;
+    // First the folder: a pointer to one that can't be made would stop every
+    // command after this one.
+    mkdirSync(home, { recursive: true });
     // A non-default data directory sticks via `~/.regent/.home` (read by
     // regentHome before config exists). REGENT_HOME env / -p still win —
     // don't write a pointer those would silently override.
@@ -52,7 +57,7 @@ export async function runSetupWizard(profile: string): Promise<number> {
       if (process.env.REGENT_HOME) {
         out(
           style.warn(
-            `REGENT_HOME is set in your environment (${process.env.REGENT_HOME}) — it overrides this choice; unset it or update it to ${home}`,
+            `REGENT_HOME is set in your environment (${process.env.REGENT_HOME}): it overrides this choice; unset it or update it to ${home}`,
           ),
         );
       } else {
@@ -61,9 +66,10 @@ export async function runSetupWizard(profile: string): Promise<number> {
         writeFileSync(join(def, ".home"), `${home}\n`);
       }
     }
-    mkdirSync(home, { recursive: true });
-    writeEnv(home, picked.key);
-    const saved = writeConfig(home, picked.provider, picked.model, "", true, picked.key !== "");
+    if (home !== join(homedir() || ".", ".regent")) markOwn(home);
+    const { provider, model, key, baseUrl } = picked;
+    writeEnv(home, keyVarFor(home, provider, baseUrl, key !== ""), key);
+    const saved = writeConfig(home, provider, model, baseUrl, true, key !== "");
     if (saved.status !== "ok") {
       printError(explainConfigFailure(saved));
       return 1;
@@ -88,27 +94,18 @@ export async function runSetupWizard(profile: string): Promise<number> {
         "";
     }
 
-    out("");
     if (firstName) {
+      out("");
       out(
-        `${style.teal("♚")} Alright ${style.bold(firstName)} — crown fitted, court assembled, memory primed.`,
+        `${style.teal("♚")} All right, ${style.bold(firstName)}: crown fitted, court assembled, memory primed.`,
       );
-      out(style.grey("  I'll remember what you told me. Change it anytime with `regent persona`."));
+      out(style.grey("  I'll remember what you told me. Change it anytime with `regent profile`."));
     }
-    out(style.pass("✓ Setup complete"));
-    out(`  ${style.grey("home:    ")} ${home}`);
-    out(`  ${style.grey("provider:")} ${picked.provider}`);
-    out(`  ${style.grey("model:   ")} ${picked.model}`);
-    const selected = catalog.value.find((provider) => provider.name === picked.provider);
-    const keyState = picked.key
-      ? "set"
-      : selected?.needs_key === false
-        ? style.grey("optional — only needed if your local server requires auth")
-        : style.warn("not set — export REGENT_API_KEY before running the agent");
-    out(`  ${style.grey("api key: ")} ${keyState}`);
-    out("");
-    out(`  Next: ${style.teal("regent doctor")}  →  ${style.teal("regent chat")}`);
-    out("");
+    const keyless = catalog.value.find((p) => p.name === provider)?.needs_key === false;
+    const address = keyless ? serverAddress(provider, baseUrl) : undefined;
+    const silent = address && !(await localModels(provider, address)) ? address : undefined;
+    const keyVar = keyVarFor(home, provider, baseUrl, false);
+    summary({ home, provider, model, baseUrl, key, isLocal: keyless, keyVar, silent });
     return 0;
   });
   // withClient failing before our callback ran (no deacon binary, dead

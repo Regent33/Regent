@@ -1,6 +1,7 @@
 // Idle-onset detection and utterance capture/endpointing for the VAD loop.
 // Mutates the shared LoopState; callLoop.ts starts the turn when
 // handleCaptureFrame returns a finished utterance.
+import { answerTargetMs, clearEnding } from '../domain/answerWindow';
 import {
   adaptNoiseFloor,
   confirmsSpeechWindow,
@@ -65,6 +66,8 @@ export function handleCaptureFrame(
   d: Float32Array,
   rms: number,
   sustain: number,
+  rate = 0,
+  allSaid: (frames: Float32Array[]) => boolean = () => false,
 ): Float32Array[] | null {
   s.buf.push(new Float32Array(d));
   if (rms > sustain) {
@@ -124,7 +127,11 @@ export function handleCaptureFrame(
     s.noiseFloor = adaptNoiseFloor(s.noiseFloor, rms, true);
     s.silence += 1;
   }
-  if (!shouldEndUtterance(s.silence, s.buf.length, s.voiced)) return null;
+  // The words themselves sound finished: no need to wait out a longer pause.
+  const quietMs = rate > 0 ? (1000 * s.silence * d.length) / rate : 0;
+  const said = quietMs >= answerTargetMs.preferred && allSaid(s.buf);
+  if (!said && !shouldEndUtterance(s.silence, s.buf.length, s.voiced) &&
+      !clearEnding(s.buf, rate, s.voiced, s.silence)) return null;
   s.speaking = false;
   s.silence = 0;
   const utterance = s.buf;

@@ -74,3 +74,83 @@ describe('a media bed must not hold capture open', () => {
     expect(s.speaking).toBe(true);
   });
 });
+
+describe('Butler and Everywhere use the actual mic clock for a clean ending', () => {
+  const end = (rate: number, voicedMs: number, tapered: boolean, residual = 0) => {
+    const s = capturing();
+    const ms = 2048 * 1000 / rate;
+    s.voiced = Math.floor(voicedMs / ms);
+    s.userLevel = 0.06;
+    for (const level of [0.09, 0.08, tapered ? 0.024 : 0.08]) {
+      s.buf.push(new Float32Array(2048).fill(level));
+    }
+    for (let n = 1; n <= 16; n++) {
+      const tail = new Float32Array(2048).fill(residual);
+      if (handleCaptureFrame(s, tail, residual, 0.01, rate)) return n * ms;
+    }
+    return Infinity;
+  };
+
+  test('after a sustained taper the endpoint falls in the requested window', () => {
+    for (const rate of [16000, 44100, 48000]) {
+      for (const duration of [1500, 3200]) {
+        const ms = end(rate, duration, true);
+        expect(ms).toBeGreaterThanOrEqual(200);
+        expect(ms).toBeLessThanOrEqual(350);
+      }
+    }
+  });
+
+  test('pause after a fragment, abrupt stop and soft trailing speech keep the existing grace', () => {
+    expect(end(48000, 450, true)).toBe(Infinity);
+    expect(end(48000, 1500, false)).toBeGreaterThan(600);
+    expect(end(48000, 1500, true, 0.003)).toBeGreaterThan(600);
+  });
+});
+
+test('the acoustic fade may start before VAD finishes counting quiet frames', () => {
+  for (const levels of [[.043, .02, .01, .0062, .0011], [.04, .026, .017, .0034, .0007]]) {
+    const s = capturing();
+    s.voiced = 21;
+    s.userLevel = .06;
+    s.silence = 2;
+    s.buf = levels.slice(0, 3).map(rms => new Float32Array(2048).fill(rms));
+    const firstQuiet = levels.findIndex(x => x < .004);
+    const frames = [...levels.slice(3), ...Array(8).fill(0)];
+    let sent = 0;
+    for (const [i, rms] of frames.entries()) {
+      const out = handleCaptureFrame(s, new Float32Array(2048).fill(rms), rms, .01, 48000);
+      if (out) {
+        sent = i + 4 - firstQuiet;
+        expect(out.length).toBe(i + 4);
+        break;
+      }
+    }
+    expect(sent).toBe(8);
+  }
+});
+
+// The voice server heard a whole question while it was asked: only a short
+// pause is left to wait out, however few words it was.
+describe('a turn that sounds finished', () => {
+  const quiet = new Float32Array(2048);
+  const spoken = (frames: number, allSaid: () => boolean) => {
+    const s = capturing();
+    s.voiced = 12;
+    for (let i = 1; i <= frames; i++) {
+      if (handleCaptureFrame(s, quiet, 0, 0.01, 48000, allSaid)) return i;
+    }
+    return null;
+  };
+
+  test('ends after 200 ms of quiet instead of 1.2 s', () => {
+    expect(spoken(40, () => true)).toBe(5);
+    expect(spoken(40, () => false)).toBe(28);
+  });
+
+  test('is only asked about once the quiet is long enough', () => {
+    let asked = 0;
+    spoken(4, () => { asked++; return true; });
+    expect(asked).toBe(0);
+  });
+});

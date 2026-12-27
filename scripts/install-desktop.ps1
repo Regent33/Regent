@@ -66,7 +66,7 @@ $desktop = Join-Path $root "src\regent-app\Desktop"
 Write-Host "-> building the desktop app (this takes a few minutes)..." -ForegroundColor Cyan
 Push-Location $desktop
 try {
-  bun install
+  bun install --frozen-lockfile
   bun run tauri build
 } finally { Pop-Location }
 

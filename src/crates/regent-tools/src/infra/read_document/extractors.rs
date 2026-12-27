@@ -21,8 +21,8 @@ pub(super) fn extract(path: &Path, ext: &str, media_dir: Option<&Path>) -> Resul
         "xlsx" | "xlsm" | "xls" | "ods" => ("spreadsheet", sheet_text(path)?),
         other => {
             return Err(format!(
-                "unsupported extension '.{other}' — read_document handles \
-                 pdf/docx/pptx/xlsx/xls/ods; use read_file for text formats"
+                "a .{other} file isn't a PDF, Word, PowerPoint or Excel file \
+                 (pdf, docx, pptx, xlsx, xls, ods): read_file reads text"
             ));
         }
     };

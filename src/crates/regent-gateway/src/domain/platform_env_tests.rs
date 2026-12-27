@@ -11,8 +11,8 @@
 //!   has to be in the contract.
 //!
 //! Two of the seventeen platforms are composed outside those registry files
-//! (Telegram in the gateway binary, Discord's interactions route in the deacon's
-//! HTTP server); for those the scan can only confirm the declared name is read,
+//! (the bots of Telegram and Discord in the deacon's `chat_apps`, Discord's
+//! interactions route in its HTTP server); for those the scan can only confirm the declared name is read,
 //! not discover an undeclared one. That is called out per source below.
 
 use super::{NOT_SETTABLE_BY_DESIGN, PLATFORM_CREDENTIALS, UNREAD_BY_RUNTIME};
@@ -30,7 +30,7 @@ const EXHAUSTIVE_READER_SOURCES: &[&str] = &[
 /// confirm a declared name really is read, never to discover new ones.
 const PARTIAL_READER_SOURCES: &[&str] = &[
     "../regent-deacon/src/application/http_serve.rs",
-    "src/bin/gateway/main.rs",
+    "../regent-deacon/src/application/chat_apps/mod.rs",
     "src/domain/auth.rs",
 ];
 

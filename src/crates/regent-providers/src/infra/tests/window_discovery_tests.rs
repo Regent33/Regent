@@ -88,3 +88,25 @@ async fn spawn_functions_are_a_noop_outside_a_runtime_or_never_panic() {
         "model".to_owned(),
     );
 }
+
+#[test]
+fn a_model_is_asked_for_no_more_than_it_can_answer() {
+    let body = r#"{"data": [
+        {"id": "a/short", "top_provider": {"max_completion_tokens": 8000}},
+        {"id": "a/long", "top_provider": {"max_completion_tokens": 128000}},
+        {"id": "a/unsaid", "top_provider": {"max_completion_tokens": null}}]}"#;
+    let base = "https://openrouter.ai";
+    note_longest(
+        &crate::infra::openai_compat::openrouter_discovery_base(base),
+        body,
+    );
+    let asked = |model: &str| {
+        let mut body = serde_json::json!({"model": model});
+        let request = crate::domain::entities::ChatRequest::new("s", Vec::new());
+        crate::credit::room(base, &request, &mut body);
+        body["max_tokens"].as_u64()
+    };
+    assert_eq!(asked("a/short"), Some(8_000));
+    assert_eq!(asked("a/long"), Some(32_000));
+    assert_eq!(asked("a/unsaid"), Some(32_000));
+}

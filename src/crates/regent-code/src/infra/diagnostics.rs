@@ -6,10 +6,11 @@
 //! to "no diagnostics", log-only), and results stay well-formed JSON (the
 //! findings ride a `diagnostics` field, never appended text).
 
+use super::project_tool;
 use crate::domain::{BuildTool, detect_build_tool};
 use async_trait::async_trait;
-use regent_kernel::RegentError;
-use regent_tools::{ToolCatalog, ToolContext, ToolExecutor};
+use regent_kernel::{RegentError, paths::spawn_cwd};
+use regent_tools::{TerminalBackend, ToolCatalog, ToolContext, ToolExecutor};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,17 +22,23 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// Error lines kept from the checker's output.
 const MAX_LINES: usize = 15;
 
-/// One per harness run: the workspace root and its build tool, detected once.
+/// Keeps cmd.exe from starting a `node.bat` that sits in the project instead of
+/// Node. In `sh` it is a `set` that does nothing.
+const NOT_FROM_HERE: &str = "set NoDefaultCurrentDirectoryInExePath=1& ";
+
+/// One per harness run: the workspace root, its build tool, detected once, and
+/// the terminal its checks run in.
 pub struct Diagnostics {
     workspace: PathBuf,
     tool: Option<BuildTool>,
+    terminal: Arc<dyn TerminalBackend>,
 }
 
 impl Diagnostics {
     /// Detects the workspace's build tool from its root entries. Unreadable
     /// root → no tool → every check is a silent skip.
     #[must_use]
-    pub fn detect(workspace: &Path) -> Self {
+    pub fn detect(workspace: &Path, terminal: Arc<dyn TerminalBackend>) -> Self {
         let names: Vec<String> = std::fs::read_dir(workspace)
             .map(|entries| {
                 entries
@@ -40,61 +47,74 @@ impl Diagnostics {
             })
             .unwrap_or_default();
         Self {
-            workspace: workspace.to_owned(),
+            workspace: spawn_cwd(workspace),
             tool: detect_build_tool(&names),
+            terminal,
         }
     }
 
-    /// The checker argv for `changed`, or `None` when no cheap check applies.
-    fn command_for(&self, changed: &str) -> Option<Vec<String>> {
+    /// `changed` as a shell argument, from the workspace root (the root has
+    /// another name inside a VM). `None` for a file outside it, or a name a
+    /// shell could read as more than a name.
+    fn argument(&self, changed: &str) -> Option<String> {
+        let path = spawn_cwd(Path::new(changed));
+        let inside = if path.is_absolute() {
+            path.strip_prefix(&self.workspace).ok()?
+        } else {
+            path.as_path()
+        };
+        let name = inside.to_str()?.replace('\\', "/");
+        let plain = |c: char| c.is_alphanumeric() || " /._-+@,=()[]~".contains(c);
+        (name.chars().all(plain) && !name.contains("..")).then(|| format!("\"./{name}\""))
+    }
+
+    /// The checker and its arguments for `changed`, or `None` when no cheap
+    /// check applies.
+    fn command_for(&self, changed: &str) -> Option<(&'static str, String)> {
         let ext = Path::new(changed).extension()?.to_str()?;
-        let owned = |argv: &[&str]| Some(argv.iter().map(|s| (*s).to_owned()).collect());
         match ext {
             "rs" if self.tool == Some(BuildTool::Cargo) => {
-                owned(&["cargo", "check", "-q", "--message-format=short"])
+                Some(("cargo", "check -q --message-format=short".to_owned()))
             }
             "ts" | "tsx" if self.workspace.join("tsconfig.json").exists() => {
-                owned(&["tsc", "--noEmit"])
+                Some(("tsc", "--noEmit".to_owned()))
             }
-            "js" | "mjs" | "cjs" => owned(&["node", "--check", changed]),
-            "py" => owned(&["python", "-m", "py_compile", changed]),
+            "js" | "mjs" | "cjs" => Some(("node", format!("--check {}", self.argument(changed)?))),
+            // `-I`: a `py_compile.py` in the project isn't what gets run.
+            "py" => {
+                let file = self.argument(changed)?;
+                Some(("python", format!("-I -m py_compile {file}")))
+            }
             _ => None,
         }
     }
 
     /// Runs the per-language check for `changed`. `Some(output)` = it reported
     /// errors; `None` = clean, not applicable, or the check itself failed
-    /// (spawn error / timeout) — diagnostics must never fail an edit.
-    pub async fn check(&self, changed: &str) -> Option<String> {
-        let argv = self.command_for(changed)?;
-        let run = tokio::process::Command::new(&argv[0])
-            .args(&argv[1..])
-            .current_dir(&self.workspace)
-            .kill_on_drop(true)
-            .output();
-        let output = match tokio::time::timeout(CHECK_TIMEOUT, run).await {
-            Ok(Ok(output)) => output,
-            Ok(Err(error)) => {
-                tracing::debug!(check = argv[0], %error, "diagnostics checker unavailable");
-                return None;
-            }
-            Err(_) => {
-                tracing::debug!(
-                    check = argv[0],
-                    file = changed,
-                    "diagnostics check timed out"
-                );
+    /// (no such program / no sandbox / timeout) — diagnostics must never fail
+    /// an edit.
+    pub async fn check(&self, changed: &str, ctx: &ToolContext) -> Option<String> {
+        let (program, args) = self.command_for(changed)?;
+        let checked = project_tool::run(
+            self.terminal.as_ref(),
+            ctx,
+            (&format!("{NOT_FROM_HERE}{program}"), &args),
+            &self.workspace,
+            CHECK_TIMEOUT,
+        )
+        .await;
+        let output = match checked {
+            Ok(output) if output.exit_code == Some(0) => return None,
+            Ok(output) => output,
+            Err(error) => {
+                tracing::debug!(check = program, file = changed, %error, "no diagnostics");
                 return None;
             }
         };
-        if output.status.success() {
-            return None;
-        }
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let lines: Vec<&str> = stderr
+        let lines: Vec<&str> = output
+            .stderr
             .lines()
-            .chain(stdout.lines())
+            .chain(output.stdout.lines())
             .filter(|l| !l.trim().is_empty())
             .take(MAX_LINES)
             .collect();
@@ -141,7 +161,7 @@ impl ToolExecutor for DiagnosticsWrap {
         if !value.is_object() || value.get("error").is_some() {
             return Ok(result);
         }
-        if let Some(output) = self.diagnostics.check(&path).await {
+        if let Some(output) = self.diagnostics.check(&path, ctx).await {
             value["diagnostics"] = json!({ "file": path, "output": output });
             return Ok(value.to_string());
         }
@@ -150,10 +170,14 @@ impl ToolExecutor for DiagnosticsWrap {
 }
 
 /// Wraps the editing tools of `catalog` with edit-time diagnostics for
-/// `workspace`. Applied to code-execute catalogs only (chat sessions are
-/// untouched); missing tools are silently skipped.
-pub fn wrap_diagnostics(catalog: &mut ToolCatalog, workspace: &Path) {
-    let diagnostics = Arc::new(Diagnostics::detect(workspace));
+/// `workspace`, run in `terminal`. Applied to code-execute catalogs only (chat
+/// sessions are untouched); missing tools are silently skipped.
+pub fn wrap_diagnostics(
+    catalog: &mut ToolCatalog,
+    workspace: &Path,
+    terminal: Arc<dyn TerminalBackend>,
+) {
+    let diagnostics = Arc::new(Diagnostics::detect(workspace, terminal));
     let wraps: [(&str, PathFrom); 3] = [
         ("file_edit", path_arg),
         ("write_file", path_arg),

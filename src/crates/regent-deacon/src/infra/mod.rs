@@ -1,6 +1,12 @@
+mod chat_commands;
+pub mod chatgpt;
 pub mod config_loader;
 pub mod config_offline;
 pub mod discord_interactions;
+pub mod env_file;
+pub mod gatekeeper_http;
+pub mod gatekeeper_ledger;
+pub mod gateway_process;
 pub mod http_listener;
 pub mod logging;
 pub mod speech_http;

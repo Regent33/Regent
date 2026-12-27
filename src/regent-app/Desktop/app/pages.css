@@ -1,0 +1,182 @@
+/* What lies on the dotted paper: words, cards, Regent's picture, and the small
+   drawings made of dots. The window and the paper itself are in app/paper.css. */
+
+/* Regent's glasses lie on a scrap of white paper, whatever the theme: they are black. */
+.regent-picture {
+  background: linear-gradient(125deg, #f4e4df, #f0eae0 34%, #e4f0dc 64%, #e2e4ee);
+}
+:root:not([data-theme="dark"]) .regent-picture {
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--stroke-secondary);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .regent-picture {
+    background: linear-gradient(125deg, #f4e4df, #f0eae0 34%, #e4f0dc 64%, #e2e4ee);
+    box-shadow: none;
+  }
+}
+
+/* ---- Words on dotted paper that scroll over it: the dots fade out toward them
+   a long way off. The patch of paper that does it lies under all else on the page. */
+.pop-page {
+  isolation: isolate;
+}
+@layer components {
+  .on-paper {
+    position: relative;
+  }
+}
+.on-paper::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px;
+  border-radius: 40px;
+  background: var(--paper);
+  box-shadow: 0 0 36px 20px var(--paper);
+}
+/* Alone on a page, where a larger patch would look like a box: round, and softer still. */
+.on-paper.alone::before {
+  inset: 10% 7%;
+  border-radius: 50%;
+  box-shadow: 0 0 110px 72px var(--paper);
+}
+/* A card on it: the paper, one shade deeper. */
+.card-paper {
+  background: color-mix(in srgb, var(--text-primary) 5%, var(--paper));
+}
+/* The black card, for the agent you talk to: black in both themes. */
+.card-night {
+  background: #171918;
+  color: #f4f4f1;
+}
+.card-night-fade {
+  background: linear-gradient(transparent, #171918 66%);
+}
+:root[data-theme="dark"] .card-night {
+  box-shadow: inset 0 0 0 1px var(--stroke-secondary);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .card-night {
+    box-shadow: inset 0 0 0 1px var(--stroke-secondary);
+  }
+}
+
+/* ---- Regent at work: a wave running through a patch of dots. */
+.wave {
+  display: grid;
+  grid-template-columns: repeat(7, 5px);
+  gap: 2px;
+}
+.wave i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  scale: 0.3;
+  animation: wave 1.25s ease-in-out infinite;
+  animation-delay: calc((var(--x) + var(--y) * 0.8) * 85ms);
+}
+@keyframes wave {
+  0%,
+  60%,
+  100% {
+    scale: 0.3;
+  }
+  25% {
+    scale: 1.1;
+  }
+}
+
+/* ---- The knowledge graph. The paper steps back behind the map, unless a call
+   lies over the page (features/graph). */
+.paper > canvas {
+  transition: opacity 0.5s;
+}
+.paper:has(> :not(.invisible) > .map-page, > .map-page) > canvas {
+  opacity: 0.42;
+}
+/* A row of dots joins what was learned on one day, from its first mark to its last. */
+.days ul:has(li + li) {
+  background: radial-gradient(circle, color-mix(in srgb, var(--text-secondary) 62%, transparent) 1px, transparent 1.45px)
+    15px 30px / 6px 6px repeat-y;
+}
+.days li:first-child {
+  background: linear-gradient(var(--paper), var(--paper)) 0 0 / 30px 10px no-repeat;
+}
+.days li:last-child {
+  background: linear-gradient(var(--paper), var(--paper)) 0 26px / 30px 100% no-repeat;
+}
+.day-mark {
+  border-radius: 99px;
+  background: var(--paper);
+  box-shadow: 0 0 0 3px var(--paper);
+}
+.days button:hover .day-mark {
+  background: none;
+  box-shadow: none;
+}
+
+/* ---- The theme choices in Settings, each in its own colours. */
+.look {
+  position: relative;
+  /* The picture inside lies under this outline, a layer down. */
+  isolation: isolate;
+  outline: 1px solid var(--stroke-secondary);
+  outline-offset: -1px;
+  transition: box-shadow 0.16s var(--ease-pop);
+}
+.look::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 16% 0 0 30%;
+  border-radius: 6px 0 0 0;
+}
+.look[data-look="light"] {
+  background: #e2e4e3;
+}
+.look[data-look="light"]::after {
+  background: radial-gradient(#171918 1px, transparent 1.3px) 0 0 / 9px 9px #fcfcfb;
+}
+.look[data-look="dark"] {
+  background: #2b2b29;
+}
+.look[data-look="dark"]::after {
+  background: radial-gradient(#ecebe6 1px, transparent 1.3px) 0 0 / 9px 9px #121211;
+}
+.look[data-look="system"] {
+  background: linear-gradient(115deg, #e2e4e3 50%, #2b2b29 50.3%);
+}
+.look[data-look="system"]::after {
+  background: radial-gradient(#7d7d79 1px, transparent 1.3px) 0 0 / 9px 9px,
+    linear-gradient(115deg, #fcfcfb 40%, #121211 40.4%);
+}
+/* What a call shows: his face (Bust, on top) or his voice. */
+.look:is([data-look="face"], [data-look="voice"]) {
+  color: var(--text-primary);
+  background: radial-gradient(var(--text-tertiary) 0.8px, transparent 1.1px) 50% 50% / 13px 13px var(--paper);
+}
+.look[data-look="face"]::after {
+  content: none;
+}
+.look[data-look="voice"]::after {
+  inset: 14px calc(50% - 90px);
+  border-radius: 0;
+  background: radial-gradient(var(--accent) 2.1px, transparent 2.5px) 50% 50% / 9px 8px var(--paper);
+  mask: radial-gradient(closest-side, #000 52%, transparent);
+}
+:checked + .look {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accent);
+}
+:focus-visible + .look {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave i {
+    animation: none;
+    scale: 0.7;
+  }
+}

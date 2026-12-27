@@ -1,23 +1,17 @@
-// Backend plumbing for the local speech server: locating the Rust binary /
-// Python fallback, and building the child environment that carries the
-// configured model + keys (the call's "brain").
-import { spawnSync } from "node:child_process";
+// Backend plumbing for the local voice server: finding its binary, and building
+// the child environment that carries the configured model + keys (the call's
+// "brain").
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { newestInTarget, regentHome } from "@shared/infrastructure/deacon/locate.ts";
 import YAML from "yaml";
 
-export const SCRIPT_REL = join("python-voice-server", "python_server.py");
 export const RUST_BIN =
   process.platform === "win32" ? "regent-voice-server.exe" : "regent-voice-server";
 
-// Real-time stack: faster-whisper (CTranslate2 int8) ASR + Kokoro-82M TTS (Piper
-// is the lighter fallback via REGENT_TTS_ENGINE=piper). For the GPU ASR path,
-// also install the CUDA torch build (see python-voice-server/README.md).
-export const INSTALL = ["pip install faster-whisper kokoro-onnx soundfile"];
-// find_spec, not import — checking presence without paying the import cost.
-export const DEP_CHECK =
-  "import importlib.util,sys;sys.exit(0 if all(importlib.util.find_spec(m) for m in ('soundfile','faster_whisper','kokoro_onnx')) else 1)";
+/** Shown wherever the voice server can't be found: the one thing to do. */
+export const NO_VOICE_SERVER =
+  "Regent's voice server isn't installed. Run the Regent installer again (from source: cargo build --release -p regent-voice-server).";
 
 export interface VoiceModelConfig {
   model?: { default?: string; base_url?: string };
@@ -77,39 +71,6 @@ export function findRustServer(profile = ""): { bin: string; cwd: string } | nul
       if (parent === dir) break;
       dir = parent;
     }
-  }
-  return null;
-}
-
-// Find the repo root (the dir holding python-voice-server/python_server.py) so
-// `regent voice serve` works from ANY directory — mirrors callServe/findWebDir
-// and the deacon's walk-up. Start points: REGENT_REPO_DIR, cwd, the running
-// binary's dir, this source file's dir; each walks up to a parent that has it.
-export function findRepoRoot(): string | null {
-  for (const start of [
-    process.env.REGENT_REPO_DIR,
-    process.cwd(),
-    dirname(process.execPath),
-    import.meta.dir,
-  ]) {
-    if (!start) continue;
-    let dir = start;
-    for (let i = 0; i < 12; i++) {
-      if (existsSync(join(dir, SCRIPT_REL))) return dir;
-      const parent = dirname(dir);
-      if (parent === dir) break; // filesystem root
-      dir = parent;
-    }
-  }
-  return null;
-}
-
-// Try `python`, then the Windows `py -3` launcher, then `python3`. Returns the
-// interpreter split as [binary, leading-args] (e.g. ["py", ["-3"]]).
-export function findPython(): [string, string[]] | null {
-  for (const [bin, ...rest] of [["python"], ["py", "-3"], ["python3"]] as const) {
-    if (spawnSync(bin, [...rest, "--version"], { stdio: "ignore" }).status === 0)
-      return [bin, [...rest]];
   }
   return null;
 }

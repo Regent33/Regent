@@ -14,6 +14,7 @@ use super::wechat_crypto;
 use crate::domain::contracts::{SendAuth, SendBody, SendRequest, WebhookAdapter, WebhookRequest};
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::domain::gate::sent_just_now;
 use serde_json::json;
 
 pub struct WeChatAdapter {
@@ -92,6 +93,9 @@ impl WebhookAdapter for WeChatAdapter {
         ) else {
             return false;
         };
+        if !sent_just_now(ts) {
+            return false;
+        }
         match &self.encoding_aes_key {
             Some(_) => {
                 let Some(sig) = Self::param(&query, "msg_signature") else {
@@ -138,7 +142,15 @@ impl WebhookAdapter for WeChatAdapter {
                 "wechat: undecryptable callback body".to_owned(),
             ));
         };
-        if wechat_crypto::xml_field(&xml, "MsgType") != Some("text") {
+        let kind = wechat_crypto::xml_field(&xml, "MsgType");
+        if let Some(what) = wechat_crypto::sent_instead(kind)
+            && let Some(user) = wechat_crypto::xml_field(&xml, "FromUserName")
+        {
+            return Ok(vec![MessageEvent::unreadable(
+                "wechat", user, user, what, "",
+            )]);
+        }
+        if kind != Some("text") {
             return Ok(Vec::new());
         }
         let (Some(user), Some(text)) = (
@@ -173,5 +185,10 @@ impl WebhookAdapter for WeChatAdapter {
     /// WeChat carries the signature in the query string, not a header.
     fn signature_header(&self) -> Option<&str> {
         None
+    }
+
+    /// 2048 bytes; a Chinese character is three.
+    fn max_text(&self) -> usize {
+        680
     }
 }

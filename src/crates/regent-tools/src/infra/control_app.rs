@@ -32,12 +32,11 @@ const DPI_AWARE: &str = "try { Add-Type -Name Dpi -Namespace RegentCtl -MemberDe
 pub fn definition() -> ToolDefinition {
     ToolDefinition {
         name: "control_app".into(),
-        description: "Automate or control a desktop app on this machine with an OS automation \
-                      script — PowerShell (incl. UI Automation / SendKeys) on Windows, AppleScript \
-                      on macOS, shell on Linux. Use to focus a window, send keystrokes, click menus, \
-                      or script an app. Every call asks the user for approval first, so explain the \
-                      intent in 'description'. (To merely launch an app or open a file/URL, use the \
-                      terminal launcher instead.)"
+        description: "Run an OS automation script on this machine for what computer_use can't do, \
+                      such as an app's own scripting: PowerShell on Windows, AppleScript on macOS, \
+                      shell on Linux. NOT for windows, tabs, keys, typing, clicks, volume or opening \
+                      an app: computer_use does those faster and sees what came of it. Every call \
+                      asks the user for approval first, so explain the intent in 'description'."
             .into(),
         parameters: json!({
             "type": "object",
@@ -81,6 +80,13 @@ impl ToolExecutor for ControlAppTool {
             .filter(|d| !d.trim().is_empty())
             .map_or_else(|| first_line(script), str::to_owned);
 
+        // A script would really do it: in practice nothing is touched.
+        if super::computer_use::practice() {
+            return Ok(tool_error_json(
+                "practice mode is on, so nothing was run: say what you would do. Only the owner \
+                 can turn practice off (Settings, Safety)",
+            ));
+        }
         // Privilege gate: powerful, so always ask. Non-response resolves to Deny.
         let decision = ctx
             .approval
@@ -148,11 +154,10 @@ async fn run_script(lang: &str, script: &str) -> String {
         }
     };
 
-    // CREATE_NO_WINDOW: otherwise every automation flashes a console window
-    // that ALSO steals focus from the app being driven, breaking the very
-    // keystroke being sent (`computer_use` learned this the same way).
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
+    // No console window: it would steal focus from the app being driven,
+    // breaking the very keystroke being sent (`computer_use` learned this the
+    // same way). And no keys: the model wrote this script.
+    crate::infra::child::prep_tokio(&mut command);
 
     let started = std::time::Instant::now();
     let result = tokio::time::timeout(Duration::from_secs(TIMEOUT_SECS), command.output()).await;

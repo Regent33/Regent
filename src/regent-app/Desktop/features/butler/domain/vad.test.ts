@@ -108,9 +108,11 @@ test('level-compressed sustained speech is never mistaken for a stationary noise
 });
 
 test('continuous media cannot hold capture on Listening indefinitely', () => {
-  expect(shouldEndUtterance(15, 279)).toBe(false);
+  expect(shouldEndUtterance(15, 649)).toBe(false);
   expect(shouldEndUtterance(16, 40)).toBe(true);
-  expect(shouldEndUtterance(0, 280)).toBe(true);
+  expect(shouldEndUtterance(0, 650)).toBe(true);
+  // A 20-second question (~470 frames) is still one turn.
+  expect(shouldEndUtterance(0, 470)).toBe(false);
 });
 
 test('a normal mid-sentence pause does not split one request into cancelling fragments', () => {
@@ -137,7 +139,7 @@ test('a complete sentence keeps the fast endpoint', () => {
 });
 
 test('the hard media ceiling still ends a short utterance', () => {
-  expect(shouldEndUtterance(0, 280, 3)).toBe(true);
+  expect(shouldEndUtterance(0, 650, 3)).toBe(true);
 });
 
 test('callers that omit the voiced count keep the original fast endpoint', () => {

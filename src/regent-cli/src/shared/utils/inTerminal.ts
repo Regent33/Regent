@@ -1,0 +1,27 @@
+// The engine writes one sentence for the App and the terminal alike, and names
+// the App's pages in it. In a terminal the way there is a command.
+
+const COMMAND: Record<string, string> = {
+  "API Keys": "regent keys set",
+  Model: "regent model set",
+  Security: "regent config set sandbox.enabled false",
+  Voice: "regent voice",
+  Memory: "regent memory",
+};
+const PAGE = `Settings → (${Object.keys(COMMAND).join("|")})`;
+
+export function inTerminal(text: string): string {
+  const command = (page: string) => `\`${COMMAND[page]}\``;
+  return text
+    .replace("In a terminal, `regent setup` does both", "`regent setup` does both")
+    .replace(
+      "Sign in again in Settings → API Keys",
+      "Sign in again with `regent providers login chatgpt`",
+    )
+    .replace(/(Check [^.]*?) in Settings → Model/g, "$1 with `regent doctor`")
+    .replace(new RegExp(`Open ${PAGE}`, "g"), (_, page: string) => `Use ${command(page)}`)
+    .replace(new RegExp(`in ${PAGE}`, "g"), (_, page: string) => `with ${command(page)}`)
+    .replace(new RegExp(PAGE, "g"), (_, page: string) => command(page))
+    .replace(/(?<![\\/\w-])(?:regent-)?deacon(?![\w./\\-])/g, "engine")
+    .replace(/ — /g, ": ");
+}

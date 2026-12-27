@@ -3,13 +3,13 @@ use crate::domain::errors::DeaconError;
 use crate::infra::http_listener::ChatReply;
 use async_trait::async_trait;
 use axum::http::Request;
-use regent_gateway::{AuthSnapshot, GatewayError, MessageEvent, QueueGate, RateLimiter};
+use regent_gateway::{AuthSnapshot, SendAuth, SendBody, SendRequest};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tower::ServiceExt;
 
 // Auth fixtures: `allow_all` runs turns for the happy-path tests; the default
-// snapshot is default-deny (the P0-001 gate). Persist target is a temp dir.
+// snapshot is default-deny (the P0-001 gate).
 fn allow_all_auth() -> Arc<AuthPolicy> {
     Arc::new(AuthPolicy::new(AuthSnapshot {
         allow_all: true,
@@ -19,14 +19,26 @@ fn allow_all_auth() -> Arc<AuthPolicy> {
 fn deny_auth() -> Arc<AuthPolicy> {
     Arc::new(AuthPolicy::new(AuthSnapshot::default()))
 }
-fn test_home() -> Arc<PathBuf> {
-    Arc::new(std::env::temp_dir())
-}
 fn test_rate() -> Arc<RateLimiter> {
     Arc::new(RateLimiter::per_minute(0)) // unlimited in tests
 }
 fn test_queue() -> Arc<QueueGate> {
     Arc::new(QueueGate::new(0)) // disabled in tests unless a test builds its own
+}
+
+/// A `ChatService` that answers with the conversation it was asked in.
+struct KeyChat;
+#[async_trait]
+impl ChatService for KeyChat {
+    async fn chat(&self, _s: Option<String>, _m: String) -> Result<ChatReply, DeaconError> {
+        unimplemented!("only chat_keyed is exercised here")
+    }
+    async fn chat_keyed(&self, key: &str, _message: String) -> Result<ChatReply, DeaconError> {
+        Ok(ChatReply {
+            session: "s".into(),
+            reply: key.to_owned(),
+        })
+    }
 }
 
 /// A `ChatService` that counts `chat_keyed` calls — proves whether a turn ran.
@@ -130,7 +142,6 @@ fn app() -> Router {
         reg,
         Arc::new(StubChat),
         allow_all_auth(),
-        test_home(),
         test_rate(),
         test_queue(),
     )
@@ -215,3 +226,6 @@ async fn get_handshake_echoes_or_rejects() {
 
 #[path = "tests_delivery.rs"]
 mod tests_delivery;
+
+#[path = "tests_commands.rs"]
+mod tests_commands;

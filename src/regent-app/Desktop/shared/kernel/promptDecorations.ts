@@ -1,5 +1,6 @@
 // The deacon DECORATES a submitted prompt before running it — one
-// `[attached file: <path>]` line per staged attachment, then a bracketed
+// `[attached file: <path>]` line per staged attachment (`folder` for a
+// pasted folder), then a bracketed
 // `[The user …]` note describing what the coding panel had open — and stores
 // the decorated text. Replaying a session therefore replays that plumbing as
 // prose inside the user's bubble, which is not what they typed.
@@ -17,7 +18,11 @@ export interface DecoratedPrompt {
   readonly context?: string;
 }
 
-const ATTACHMENT = /^\[attached file: (.+)\]$/;
+const ATTACHMENT = /^\[attached (?:file|folder): (.+)\]$/;
+/** News of background jobs, which goes in front of the words (`wrap_prompt` in
+ * background_task_tool.rs) and ends at the first of these. */
+const JOB_NEWS = '[System note — background job update';
+const JOB_NEWS_END = ']\n\n';
 /** Where the editor note begins. The deacon always appends it last, always
  * with this exact prefix (see `dispatcher::editor_context`). */
 const EDITOR_NOTE = '\n\n[The user ';
@@ -61,7 +66,8 @@ export function editorChipLabel(open: {
 export function splitPromptDecorations(raw: string): DecoratedPrompt {
   // The editor note goes on last and can span lines (a selection carries its
   // text), so cut it as a block before the per-line attachment pass.
-  let body = raw;
+  const news = raw.startsWith(JOB_NEWS) ? raw.indexOf(JOB_NEWS_END) : -1;
+  let body = news === -1 ? raw : raw.slice(news + JOB_NEWS_END.length);
   let context: string | undefined;
   const noteAt = body.indexOf(EDITOR_NOTE);
   if (noteAt !== -1 && body.trimEnd().endsWith(']')) {

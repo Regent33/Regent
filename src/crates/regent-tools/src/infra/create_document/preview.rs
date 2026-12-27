@@ -14,7 +14,7 @@
 
 use super::model::DocumentSpec;
 use super::theme::Theme;
-use super::{html, renderer};
+use super::{authored, html, renderer};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -40,8 +40,10 @@ async fn write_preview(document: &Path, png: &[u8]) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Screenshot the report HTML (headless Chromium) into a preview PNG.
-pub async fn preview_pdf(
+/// Screenshot the document's HTML (headless Chromium) into a preview PNG: the report
+/// template's, or the model's own for any format it designed (a deck comes out as one
+/// contact sheet of all its slides).
+pub async fn preview_html(
     document: &Path,
     spec: &DocumentSpec,
     theme: &Theme,
@@ -49,11 +51,12 @@ pub async fn preview_pdf(
     // Preview the SAME markup the PDF will use, authored or templated —
     // otherwise the vision QA loop would be checking a document that isn't the
     // one being produced.
-    let report_html = match spec.html.as_deref() {
-        Some(raw) => super::authored::as_document(super::authored::usable_html(raw)?),
-        None => html::report(spec, theme)?,
+    let job = if authored::is_authored(spec) {
+        authored::job("preview", spec, theme)
+    } else {
+        json!({ "kind": "preview", "html": html::report(spec, theme)? })
     };
-    let png = renderer::render(&json!({ "kind": "preview", "html": report_html })).await?;
+    let png = renderer::render(&job).await?;
     write_preview(document, &png).await
 }
 
@@ -150,7 +153,7 @@ async fn run_soffice(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let child = crate::infra::no_window::hide_tokio(&mut cmd)
+    let child = crate::infra::child::prep_tokio(&mut cmd)
         .spawn()
         .map_err(|error| format!("cannot launch LibreOffice: {error}"))?;
     let output = tokio::time::timeout(SOFFICE_TIMEOUT, child.wait_with_output())

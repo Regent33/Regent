@@ -27,9 +27,12 @@ const SHORT_ENDPOINT_SILENCE_FRAMES = 28;
 // ~14 × 43 ms ≈ 600 ms of actually-voiced audio: below this an utterance is a
 // fragment, not a delivered thought.
 const SHORT_UTTERANCE_VOICED_FRAMES = 14;
-// 280 × 2048 samples at Chromium's usual 48 kHz is ~11.9 s. This is a safety
-// boundary for music/TV that looks speech-like forever, not the normal endpoint.
-const MAX_UTTERANCE_FRAMES = 280;
+// 650 × 2048 samples at Chromium's usual 48 kHz is ~27.7 s: a safety boundary
+// for music/TV that looks speech-like forever, not the normal endpoint. It was
+// ~11.9 s, which cut a long question in two (the rest then arrived as an
+// interruption that cancelled the first half). Kept under Whisper's 30 s
+// window, so the local model still hears the whole turn in one pass.
+const MAX_UTTERANCE_FRAMES = 650;
 
 /** End on a natural pause, or fail-safe after a continuous media bed has held
  * capture open too long. Without the hard boundary, Butler looks permanently

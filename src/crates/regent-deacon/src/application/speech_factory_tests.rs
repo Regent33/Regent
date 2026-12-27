@@ -168,11 +168,12 @@ fn status_payload_reflects_config_and_availability() {
     assert_eq!(v["asr"]["available"], true);
     assert_eq!(v["tts"]["model"], "kokoro-en-v0_19");
     assert_eq!(v["tts"]["available"], false);
+    assert_eq!(v["vision"], json!({ "provider": "auto", "model": "" }));
     assert_eq!(v["call"]["fast_model"], "");
     // No REGENT_WHISPER_SIZE/REGENT_KOKORO_* in the test env ⇒ the
     // documented defaults.
     assert_eq!(v["whisper_size"], "small");
-    assert_eq!(v["kokoro_speaker"], "0");
+    assert_eq!(v["kokoro_speaker"], "6", "Michael");
     assert_eq!(v["kokoro_speed"], "1");
 }
 

@@ -52,7 +52,9 @@ pub fn parse_pcm16_mono(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
         return Err("WAV has no data chunk".into());
     };
     let samples = data
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])) / 32768.0)
         .collect();
     Ok((rate, samples))

@@ -4,6 +4,7 @@
 
 use super::Dispatcher;
 use crate::application::provider_registry::ProviderRegistry;
+use crate::domain::config::ProviderKind;
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
 use regent_kernel::{ChatMessage, ModelRef};
 use regent_providers::{ChatProvider, ChatRequest};
@@ -17,7 +18,7 @@ impl Dispatcher {
     /// and the curated model list. This is what the setup wizard's pickers
     /// render on a fresh install, when `providers.list` is empty.
     pub(super) fn providers_catalog(&self, req: RpcRequest) {
-        use crate::domain::config::ProviderKind;
+        use crate::domain::config::ProviderModels;
         let kinds: Vec<_> = ProviderKind::ALL
             .iter()
             .map(|k| {
@@ -45,9 +46,9 @@ impl Dispatcher {
             .providers
             .iter()
             .map(|(name, spec)| {
-                let key_present = std::env::var(&spec.api_key_env)
-                    .map(|v| !v.is_empty())
-                    .unwrap_or(false);
+                // A plan is only here while its owner is signed in.
+                let key_present = spec.kind == ProviderKind::ChatGpt
+                    || std::env::var(&spec.api_key_env).is_ok_and(|v| !v.is_empty());
                 // Hide blank model ids from the Settings editor — a poisoned
                 // `models: ['']` is never something the user typed, and a
                 // Settings save of the filtered list heals it out of config.
@@ -87,10 +88,10 @@ impl Dispatcher {
             self.send(err_response(req.id, -32000, "config not wired"));
             return;
         };
-        // A LOCAL Ollama provider's catalog is whatever the user has PULLED — not
-        // a static list — so fetch it live from the running server. When none are
-        // local ollama, answer synchronously (no network).
-        if !cfg.providers.values().any(is_local_ollama) {
+        // A server you run (local Ollama, llama.cpp, LM Studio…) offers whatever
+        // it has pulled or loaded — not a static list — so ask it live. When
+        // none is configured, answer synchronously (no network).
+        if !cfg.providers.values().any(is_local_server) {
             self.send(ok_response(
                 req.id,
                 providers_models_map(&cfg, &HashMap::new()),
@@ -99,13 +100,7 @@ impl Dispatcher {
         }
         let out_tx = self.out_tx.clone();
         tokio::spawn(async move {
-            let mut live: HashMap<String, Vec<String>> = HashMap::new();
-            for (name, spec) in &cfg.providers {
-                if is_local_ollama(spec) {
-                    let base = spec.base_url.as_deref().unwrap_or("http://localhost:11434");
-                    live.insert(name.clone(), fetch_ollama_models(base).await);
-                }
-            }
+            let live = live_local_models(&cfg).await;
             let payload = providers_models_map(&cfg, &live);
             if let Ok(line) = serde_json::to_string(&ok_response(req.id, payload)) {
                 out_tx.send(line).ok();
@@ -196,9 +191,15 @@ pub(super) fn explicit_provider(
         .map_err(|error| error.to_string())
 }
 
+pub(super) use local::{fetch_local_models, is_local_server, live_local_models};
+use support::providers_models_map;
 pub(super) use support::split_provider_model;
-use support::{fetch_ollama_models, is_local_ollama, providers_models_map};
 
+mod chatgpt;
+mod local;
+mod prices;
+mod remove;
+mod routes;
 mod support;
 
 #[cfg(test)]

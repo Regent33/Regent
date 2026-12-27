@@ -42,6 +42,25 @@ function cut(s: Composer, from: number, to: number): Composer {
   return { ...s, value: s.value.slice(0, a) + s.value.slice(b), pos: a };
 }
 
+const CHARACTERS = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// Not `containing(pos)`: Bun 1.3 joins two characters where they meet.
+function covering(v: string, pos: number) {
+  for (const one of CHARACTERS.segment(v)) {
+    if (pos < one.index + one.segment.length) return one;
+  }
+  return undefined;
+}
+
+/** The whole character at `pos`, "" at the end. An emoji is several places long:
+ *  cut in half, it can't be sent to anybody. */
+export const characterAt = (v: string, pos: number) => covering(v, pos)?.segment ?? "";
+
+/** Where the character that covers `pos` begins. */
+const startOf = (v: string, pos: number) => covering(v, pos)?.index ?? pos;
+const before = (v: string, pos: number) => (pos > 0 ? startOf(v, pos - 1) : 0);
+const after = (v: string, pos: number) => pos + characterAt(v, pos).length;
+
 const lineStart = (v: string, pos: number) => v.lastIndexOf("\n", pos - 1) + 1;
 const lineEnd = (v: string, pos: number) => {
   const i = v.indexOf("\n", pos);
@@ -70,12 +89,12 @@ function verticalMove(s: Composer, delta: -1 | 1): Composer | null {
   if (delta === -1) {
     if (start === 0) return null; // no line above — caller falls back to history
     const prevStart = lineStart(s.value, start - 1);
-    return { ...s, pos: Math.min(prevStart + column, start - 1) };
+    return { ...s, pos: startOf(s.value, Math.min(prevStart + column, start - 1)) };
   }
   const end = lineEnd(s.value, s.pos);
   if (end === s.value.length) return null; // no line below
   const nextEnd = lineEnd(s.value, end + 1);
-  return { ...s, pos: Math.min(end + 1 + column, nextEnd) };
+  return { ...s, pos: startOf(s.value, Math.min(end + 1 + column, nextEnd)) };
 }
 
 /** The subset of ink's key flags the composer reads. */
@@ -135,23 +154,17 @@ export function applyKey(s: Composer, input: string, key: KeyFlags): Edit {
   if (key.home) return { ...s, pos: lineStart(s.value, s.pos) };
   if (key.end) return { ...s, pos: lineEnd(s.value, s.pos) };
   if (key.leftArrow) {
-    return { ...s, pos: key.ctrl ? wordLeft(s.value, s.pos) : Math.max(0, s.pos - 1) };
+    return { ...s, pos: (key.ctrl ? wordLeft : before)(s.value, s.pos) };
   }
   if (key.rightArrow) {
-    return {
-      ...s,
-      pos: key.ctrl ? wordRight(s.value, s.pos) : Math.min(s.value.length, s.pos + 1),
-    };
+    return { ...s, pos: (key.ctrl ? wordRight : after)(s.value, s.pos) };
   }
   // Only move between lines when there ARE lines; otherwise up/down stay the
   // history keys they have always been.
   if (key.upArrow) return verticalMove(s, -1);
   if (key.downArrow) return verticalMove(s, 1);
-  // Terminals disagree on whether Backspace reports as `backspace` or `delete`,
-  // so both delete backwards (otherwise Backspace is a no-op at end of line).
-  if (key.backspace || key.delete) {
-    return s.pos > 0 ? cut(s, s.pos - 1, s.pos) : s;
-  }
+  if (key.backspace) return cut(s, before(s.value, s.pos), s.pos);
+  if (key.delete) return cut(s, s.pos, after(s.value, s.pos));
   if (input && !key.ctrl && !key.meta && !key.escape) return insert(s, input);
   return null;
 }
@@ -187,6 +200,8 @@ export const BINDINGS: ReadonlyArray<readonly [string, string]> = [
   ["ctrl+w", "delete the word before the cursor"],
   ["ctrl+u", "delete to start of line"],
   ["ctrl+k", "delete to end of line"],
-  ["/", "command picker — ↑↓ select · ⇥ complete · ↵ run"],
-  ["ctrl+c", "interrupt · twice to quit"],
+  ["/", "command picker: ↑↓ select · ⇥ complete · ↵ run"],
+  ["@", "a file, a folder or a page: ↑↓ select · ↵ choose"],
+  ["esc", "stop the answer"],
+  ["ctrl+c", "stop the answer · clear the box · twice when it is empty: leave"],
 ];

@@ -1,6 +1,8 @@
 //! Bundled skills: provenance, disk overrides, and the MRU-capped index.
 
 use crate::library;
+use regent_skills::SkillError;
+use regent_skills::infra::bundled::{BundledSkill, bundled_file};
 
 #[test]
 fn bundled_skills_list_view_and_yield_to_disk_overrides() {
@@ -29,14 +31,18 @@ fn bundled_skills_list_view_and_yield_to_disk_overrides() {
     assert_eq!(mine.len(), 1, "no duplicate listing");
     assert_eq!(mine[0].description, "My own ponytail variant.");
 
-    // A bundled-only skill has no disk directory to archive.
-    assert!(lib.archive("code-reviewer").is_err());
+    // Switched off, the person's own copy goes to the archive and the one that
+    // came with Regent does not step back in its place.
+    lib.archive("ponytail").unwrap();
+    assert!(!lib.list().unwrap().iter().any(|s| s.name == "ponytail"));
+    lib.unarchive("ponytail").unwrap();
+    assert_eq!(lib.view("ponytail").unwrap().body, "my body");
 }
 
-// SPL P4 (§3.4): past 24 skills the index renders only the most-recently-used
+// SPL P4 (§3.4): past 33 skills the index renders only the most-recently-used
 // lines plus a "…and K more" pointer; at or under the threshold it's complete.
 #[test]
-fn index_caps_at_mru_24_past_the_threshold() {
+fn index_caps_at_the_most_recently_used_past_the_threshold() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(dir.path());
     for i in 0..30 {
@@ -52,17 +58,17 @@ fn index_caps_at_mru_24_past_the_threshold() {
     // though creation order would place it last alphabetically.
     lib.view("skill-29").unwrap();
 
-    // 30 disk + 14 bundled = 44 total → 24 lines + the overflow pointer.
+    // 30 disk + 32 bundled = 62 total → 33 lines + the overflow pointer.
     let index = lib.render_index().unwrap();
     let lines = index.matches("\n- ").count();
-    assert_eq!(lines, 25, "24 skill lines + the overflow pointer: {index}");
+    assert_eq!(lines, 34, "33 skill lines + the overflow pointer: {index}");
     assert!(index.contains("- skill-29:"), "recently-used survives");
-    assert!(index.contains("…and 20 more — skills_list shows all."));
+    assert!(index.contains("…and 29 more — skills_list shows all."));
 
-    // Under the threshold (3 disk + 14 bundled), no cap and no pointer.
+    // At the threshold (1 disk + 32 bundled = 33), no cap and no pointer.
     let small = tempfile::tempdir().unwrap();
     let lib2 = library(small.path());
-    for i in 0..3 {
+    for i in 0..1 {
         lib2.create(
             &format!("s-{i}"),
             "Some fine description here.",
@@ -73,5 +79,84 @@ fn index_caps_at_mru_24_past_the_threshold() {
     }
     let idx = lib2.render_index().unwrap();
     assert!(!idx.contains("more — skills_list"));
-    assert_eq!(idx.matches("\n- ").count(), 17);
+    assert_eq!(idx.matches("\n- ").count(), 33);
+}
+
+// Bundled skills carry supporting files: `view` lists them, `view_file`
+// serves them from the binary, and a disk skill of the same name wins whole.
+const FIXTURE_SKILL: &str = "---\nname: fixture\ndescription: A fixture skill.\n---\nbody";
+const FIXTURE: &[BundledSkill] = &[(
+    "fixture",
+    FIXTURE_SKILL,
+    &[("references/a.md", "alpha"), ("b.md", "beta")],
+)];
+
+#[test]
+fn bundled_skill_files_are_listed_and_readable() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(dir.path()).with_bundled(FIXTURE);
+
+    assert_eq!(
+        lib.view("fixture").unwrap().files,
+        ["references/a.md", "b.md"]
+    );
+    assert_eq!(
+        lib.view_file("fixture", "references/a.md").unwrap(),
+        "alpha"
+    );
+    assert_eq!(bundled_file("ponytail", "nope.md"), None);
+}
+
+#[test]
+fn bundled_file_paths_never_escape_the_skill() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(dir.path()).with_bundled(FIXTURE);
+    for bad in [
+        "../ponytail/SKILL.md",
+        "/etc/passwd",
+        "references\\a.md",
+        "references/../b.md",
+        "./b.md",
+        "SKILL.md",
+    ] {
+        assert!(lib.view_file("fixture", bad).is_err(), "{bad} must fail");
+    }
+}
+
+#[test]
+fn a_disk_skill_hides_the_bundled_skills_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(dir.path()).with_bundled(FIXTURE);
+    lib.create("fixture", "My own fixture.", "mine", "user")
+        .unwrap();
+
+    assert!(matches!(
+        lib.view_file("fixture", "references/a.md"),
+        Err(SkillError::NotFound(_))
+    ));
+}
+
+// Every bundled skill is visible from day one: a fresh library (no usage)
+// lists all of them, using-superpowers included.
+#[test]
+fn a_fresh_library_shows_every_bundled_skill() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(dir.path());
+    let bundled = regent_skills::infra::bundled::bundled();
+    let visible = lib.index_visible_names().unwrap();
+    assert!(visible.contains("using-superpowers"));
+    for record in &bundled {
+        assert!(visible.contains(&record.meta.name), "{}", record.meta.name);
+    }
+    assert!(bundled.len() <= regent_skills::SKILLS_INDEX_MAX);
+}
+
+/// "Make me a promo video" can mean two things. The index line is all a model
+/// sees before it opens the skill, so it says to ask; the skill says how.
+#[test]
+fn the_create_line_says_to_ask_which_kind_of_video() {
+    let dir = tempfile::tempdir().unwrap();
+    let index = library(dir.path()).render_index().unwrap();
+    let line = index.lines().find(|l| l.starts_with("- create:")).unwrap();
+    assert!(line.contains("AI footage? Ask which."), "{line}");
 }

@@ -41,10 +41,8 @@ Verified against the repo 2026-07-06:
   admin/skills ops, and **`code.plan` / `code.start`** for the Code page. Streamed
   events (`RpcEvent::Delta/Reply/End`) **carry `session_id` — the client MUST filter
   by it** (regression fixed 2026-07-06; do not reintroduce).
-- **`regent-web` is NOT a backend.** It is a thin Next.js *client* of the voice server
-  (the call page). Nothing routes through it.
 - **Butler voice = `regent-voice-server` HTTP API** (`/call/token`, `/call/turn`,
-  `/call/frame` on localhost) — the same API `regent-web/hooks/localCall.ts` consumes.
+  `/call/frame` on localhost) — the same API the server's own `/call` page uses.
   The webview calls it directly (CORS already handled server-side). The desktop app
   **resolves the prebuilt binary** (like `voiceServe.ts`: prefer `target/release`, env
   override) — it never builds the voice server (needs LLVM/libclang).
@@ -189,8 +187,7 @@ pair: `M0 → M1`, `M1 → M2`, etc.
 ## GATE — confirmed 2026-07-06
 
 1. **Backend/IPC seam** — ✅ approved as §Backend-seam above (deacon stdio JSON-RPC via
-   Tauri Rust core; Butler voice = `regent-voice-server` HTTP from the webview;
-   `regent-web` is not a seam).
+   Tauri Rust core; Butler voice = `regent-voice-server` HTTP from the webview).
 2. **KONTES font** — provided at `C:\FONTS\Kontes Font\kontes-compressed-bold.ttf`.
    ⚠️ License readme says **personal use only** — fine for a personal build; commercial
    distribution needs the paid license. Wired via one `@font-face` swap point with a

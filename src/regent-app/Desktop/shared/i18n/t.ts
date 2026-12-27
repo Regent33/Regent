@@ -1,10 +1,56 @@
+// The words of the language in use. Which one that is, is settled before the
+// first paint (`loadWords`); picking another one loads the page again, so text
+// that was worked out once is never left in the old language.
 import { en } from './en';
+import { closest, LANGUAGES, LOADERS } from './languages';
+import { type Words, withEnglish } from './words';
 
-/**
- * Trivial typed accessor for the active locale's strings. Only one locale
- * exists today; when a second lands, this is where the selection plumbing
- * goes (no i18n library needed for a single locale).
- */
-export function t(): typeof en {
-  return en;
+const KEY = 'regent.language';
+let words: Words = en;
+let used = 'en';
+
+export const t = (): Words => words;
+/** For dates and numbers. */
+export const language = (): string => used;
+
+const known = (id: string | null): id is string => LANGUAGES.some((l) => l.id === id);
+
+/** What was picked; `system` follows this computer. */
+export function pickedLanguage(): string {
+  try {
+    const saved = window.localStorage.getItem(KEY);
+    return known(saved) ? saved : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+export async function loadWords(): Promise<void> {
+  const picked = pickedLanguage();
+  const wanted = picked === 'system' ? closest(navigator.languages) : picked;
+  if (wanted === 'en' || !known(wanted)) return;
+  try {
+    words = withEnglish(en, (await LOADERS[wanted]()).words);
+    used = wanted;
+    document.documentElement.lang = wanted;
+  } catch {
+    // The file is missing or damaged: the App opens in English.
+  }
+}
+
+export function pickLanguage(id: string): void {
+  try {
+    if (id === 'system') window.localStorage.removeItem(KEY);
+    else window.localStorage.setItem(KEY, id);
+  } catch {
+    return; // nothing would be left of it after the reload
+  }
+  window.location.reload();
+}
+
+/** The other windows (Regent anywhere) follow. */
+export function followLanguage(): void {
+  window.addEventListener('storage', (e) => {
+    if (Object.is(e['key'], KEY)) window.location.reload();
+  });
 }

@@ -38,6 +38,7 @@ export interface LoopState {
   onsetSpeechLike: boolean[];
   preRoll: Float32Array[];
   busy: boolean;
+  waitingForAnswer: boolean; // a finished hold must not be reinterpreted as a mid-sentence pause
   replyAudible: boolean; // has Regent's TTS begun this turn? gates barge-in vs. the thinking phase
   playQuiet: number; // busy frames since a clip last played; a long run re-arms the echo warmup
   interruptLevels: number[];
@@ -48,7 +49,9 @@ export interface LoopState {
   userLevel: number; // EMA of the caller's own voiced-frame RMS — how loud THEY sound at this mic
   // A suspected barge being captured while the reply plays on, ducked. The
   // server's ASR (not an energy heuristic) will decide if it was real.
-  verify: { buf: Float32Array[]; silence: number } | null;
+  // `continues`: caught while Regent was still thinking, so it finishes the
+  // caller's sentence rather than interrupting a reply.
+  verify: { buf: Float32Array[]; silence: number; continues?: boolean } | null;
   sustainLevels: number[];
   sustainSpeechLike: boolean[];
   voiced: number;
@@ -79,6 +82,7 @@ export function createLoopState(playbackFftSize: number): LoopState {
     preRoll: [],
     busy: false,
     replyAudible: false,
+    waitingForAnswer: false,
     playQuiet: 0,
     interruptLevels: [],
     interruptSpeechLike: [],

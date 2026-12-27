@@ -52,5 +52,5 @@ export function parseUpdateStatus(raw: unknown): UpdateStatus | null {
  */
 export function updateNotice(status: UpdateStatus | null, cliVersion: string): string | null {
   if (status === null || !status.available || status.latest === null) return null;
-  return `Regent ${status.latest} is available (this CLI is ${cliVersion}) — ${RELEASES_URL}`;
+  return `Regent ${status.latest} is available (this CLI is ${cliVersion}). Run \`regent update\`, or see ${RELEASES_URL}`;
 }

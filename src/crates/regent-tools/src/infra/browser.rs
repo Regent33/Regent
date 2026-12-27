@@ -2,7 +2,7 @@
 //! mechanism Claude Code uses). Enable it by pointing `REGENT_BROWSER_MCP_URL`
 //! at a running server, e.g.:
 //!
-//!   npx @playwright/mcp@latest --port 8931
+//!   npx @playwright/mcp@0.0.88 --port 8931
 //!   printf %s http://127.0.0.1:8931/sse | regent keys set REGENT_BROWSER_MCP_URL --stdin
 //!
 //! Read-only actions (navigate / snapshot / screenshot / read) run freely;

@@ -1,6 +1,6 @@
 [package]
 name = "regent-desktop"
-version = "0.1.6"
+version = "0.2.0"
 edition = "2021"
 description = "Regent Desktop — Tauri shell bridging the regent-deacon agent backend to the webview."
 license = "MIT"
@@ -31,3 +31,15 @@ tauri-plugin-opener = "2.5.4"
 # "no fs plugin" posture in capabilities/default.json is intact.
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2.3.3"
+# Checks Regent Setup before it opens (src/update). Already in the graph, for
+# the build scripts.
+sha2 = "0.10"
+
+# The main window's WebView2, to answer Regent's own mic/camera requests
+# (src/media_permissions.rs). Already in the graph via tauri-runtime-wry at
+# this version; keep the two in step when Tauri moves.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.38"
+
+[dev-dependencies]
+tempfile = "3"

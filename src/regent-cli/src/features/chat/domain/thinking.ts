@@ -37,3 +37,9 @@ export function splitThinking(text: string): { thinking: string; answer: string 
     .trim();
   return { thinking: thinking.trim(), answer };
 }
+
+/** How long it thought: "12s", "1m 5s". */
+export function thinkingTime(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}

@@ -19,16 +19,16 @@ const SECTIONS: ReadonlyArray<readonly [string, string]> = [
 const isSection = (s: string | undefined): boolean => SECTIONS.some(([slug]) => slug === s);
 
 const LABEL: Record<Kind, string> = {
-  soul: "soul (agent persona)",
-  about: "about-you (your profile)",
+  soul: "soul (character)",
+  about: "about you",
 };
 
 const HELP = (kind: Kind): string =>
   kind === "about"
-    ? 'facets: identity · preferences · habits · constraints · goals   —   regent about <facet> <set|add|edit|clear> "<text>"'
+    ? 'facets: identity · preferences · habits · constraints · goals. Like this: regent about <facet> <set|add|edit|clear> "<text>"'
     : 'verbs: regent soul <set|add|edit|clear> "<text>"';
 
-/** `regent persona` — view the whole persona (soul) + user profile (about). */
+/** `regent profile` — view the whole persona (soul) + user profile (about). */
 export async function personaShowAll(client: IRpcClient): Promise<number> {
   const soul = await getKey(client, "soul");
   if (soul === null) return 1;
@@ -37,6 +37,8 @@ export async function personaShowAll(client: IRpcClient): Promise<number> {
   out("");
   if ((await showProfile(client)) !== 0) return 1;
   out(style.grey(`\n${HELP("soul")}   (or /soul, /about in chat)`));
+  out(style.grey("This is the profile in use. All of them, as on the App's Profiles page:"));
+  out(style.grey("  regent profile list | create | switch | rename | delete | picture"));
   return 0;
 }
 
@@ -60,41 +62,26 @@ async function showProfile(client: IRpcClient): Promise<number> {
   return 0;
 }
 
-/** Persona-profile namespaces; distinct from install-home `regent profile`. */
-export async function personaProfiles(client: IRpcClient, args: string[]): Promise<number> {
-  const [sub, name] = args;
-  if (sub === "list") {
-    const res = await client.call<{ profiles: string[]; active: string }>(
-      "profile.list",
-      {},
-      15_000,
-    );
+/** All of it. Only the first part went, and the rest was still told to the model. */
+async function clearProfile(client: IRpcClient): Promise<number> {
+  const gone: string[] = [];
+  for (const [key, name] of [
+    ["about", "your note"],
+    ...SECTIONS.map(([slug, name]) => [`about.${slug}`, name.toLowerCase()]),
+  ] as const) {
+    const value = await getKey(client, key as string);
+    if (value === null) return 1;
+    if (!value.trim()) continue;
+    const res = await client.call("persona.set", { key, content: "" }, 15_000);
     if (!res.ok) {
       printError(res.error.message);
       return 1;
     }
-    for (const profile of res.value.profiles) {
-      out(
-        profile === res.value.active ? `${style.teal(profile)} ${style.grey("(active)")}` : profile,
-      );
-    }
-    return 0;
+    gone.push(name as string);
   }
-  if ((sub === "create" || sub === "switch") && name) {
-    const res = await client.call(`profile.${sub}`, { name }, 15_000);
-    if (!res.ok) {
-      printError(res.error.message);
-      return 1;
-    }
-    out(
-      sub === "create"
-        ? `created persona profile ${style.teal(name)}`
-        : `active persona profile: ${style.teal(name)}`,
-    );
-    return 0;
-  }
-  printError("usage: regent persona list | create <name> | switch <name>");
-  return 1;
+  if (gone.length === 0) out(style.grey("there was nothing about you"));
+  else out(`${style.pass("✓")} about you cleared: ${gone.join(", ")}. New chats start without it`);
+  return 0;
 }
 
 export async function personaCommand(
@@ -106,17 +93,18 @@ export async function personaCommand(
     if (isSection(args[0])) {
       const [slug, ...rest] = args;
       const heading = SECTIONS.find(([section]) => section === slug)?.[1] ?? slug;
-      return keyAction(client, `about.${slug}`, `about — ${heading}`, rest);
+      return keyAction(client, `about.${slug}`, `about: ${heading}`, rest);
     }
     if (args.length === 0 || args[0] === "show") {
       const code = await showProfile(client);
       if (code === 0) out(style.grey(`\n  ${HELP("about")}`));
       return code;
     }
-    if (["set", "clear", "delete", "edit"].includes(args[0] ?? "")) {
+    if (args[0] === "clear" || args[0] === "delete") return clearProfile(client);
+    if (["set", "edit"].includes(args[0] ?? "")) {
       return keyAction(client, "about", LABEL.about, args);
     }
-    printError(`unknown profile facet '${args[0]}'`);
+    printError(`unknown facet '${args[0]}'`);
     out(style.grey("  facets: identity · preferences · habits · constraints · goals"));
     return 1;
   }

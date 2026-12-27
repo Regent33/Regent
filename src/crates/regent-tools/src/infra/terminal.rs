@@ -103,8 +103,15 @@ impl ToolExecutor for TerminalTool {
                  in-chat `/<command>`) to run themselves.",
             ));
         }
+        // Not even with an approval: the owner types this one themselves.
+        if unlocks_the_keys(command) {
+            return Ok(tool_error_json(
+                "Only the owner unlocks Regent's keys: tell them to run \
+                 `regent keys unlock` in their own terminal.",
+            ));
+        }
         if let Some(reason) = detect_dangerous_command(command) {
-            let decision = ctx.approval.request("terminal", command, reason).await;
+            let decision = ctx.ask_final("terminal", command, reason).await;
             if decision.denied() {
                 let message = match decision.feedback() {
                     Some(feedback) => format!("command denied: {feedback}"),
@@ -127,22 +134,44 @@ impl ToolExecutor for TerminalTool {
             .min(MAX_TIMEOUT_SECS);
 
         let started = std::time::Instant::now();
-        match self
-            .backend
-            .run(command, &cwd, Duration::from_secs(timeout_secs))
-            .await
-        {
+        let timeout = Duration::from_secs(timeout_secs);
+        match self.backend.run_for(command, &cwd, timeout, ctx).await {
             Err(error) => Ok(tool_error_json(error.to_string())),
-            Ok(output) => Ok(json!({
-                "exit_code": output.exit_code,
-                "stdout": truncate_stream(&output.stdout),
-                "stderr": truncate_stream(&output.stderr),
-                "duration_ms": started.elapsed().as_millis() as u64,
-                "backend": self.backend.describe(),
-            })
-            .to_string()),
+            Ok(output) => {
+                let mut result = json!({
+                    "exit_code": output.exit_code,
+                    "stdout": truncate_stream(&output.stdout),
+                    "stderr": truncate_stream(&output.stderr),
+                    "duration_ms": started.elapsed().as_millis() as u64,
+                    "backend": self.backend.describe(),
+                });
+                // The model must know it ran sandboxed and what that means.
+                if let Some(note) = output.sandbox {
+                    result["sandbox"] = note.into();
+                }
+                Ok(result.to_string())
+            }
         }
     }
+}
+
+/// `regent keys unlock`, `regent-deacon config keys unlock`, in any shell, and
+/// the programs that print Regent's master key on Linux and macOS.
+fn unlocks_the_keys(command: &str) -> bool {
+    let words = command.to_lowercase().replace(['"', '\'', ',', '^'], " ");
+    let words: Vec<&str> = words.split_whitespace().collect();
+    let names = |any: [&str; 2]| {
+        words
+            .iter()
+            .any(|w| any.iter().any(|name| w.contains(name)))
+    };
+    // These two print every entry, without naming Regent.
+    if names(["dump-keychain", "kwallet-query"]) {
+        return true;
+    }
+    names(["regent", "key-file-master-key"])
+        && (words.windows(2).any(|w| w == ["keys", "unlock"])
+            || names(["secret-tool", "find-generic-password"]))
 }
 
 /// Whether `command` invokes the `regent` CLI — as the first word of the command
@@ -189,14 +218,14 @@ fn is_deacon_free_regent_command(command: &str) -> bool {
                 return true; // not a regent call at all
             }
             // Skip global flags to find the real subcommand — including the
-            // VALUE of `-p work`, which is not itself a subcommand.
+            // VALUE of `--space work`, which is not itself a subcommand.
             let mut skip_value = false;
             let sub = words.find(|w| {
                 if std::mem::take(&mut skip_value) {
                     return false;
                 }
                 if w.starts_with('-') {
-                    skip_value = matches!(*w, "-p" | "--profile");
+                    skip_value = matches!(*w, "-p" | "--profile" | "--space");
                     return false;
                 }
                 true

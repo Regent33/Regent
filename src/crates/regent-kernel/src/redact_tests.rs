@@ -161,3 +161,28 @@ fn credential_words_in_ordinary_prose_do_not_mask_the_next_word() {
         assert_eq!(redact_secrets(text), text, "over-masked: {text}");
     }
 }
+
+/// Tool output (a project's `.env`, `printenv`, a config dump) names its
+/// secrets the env way. The exact field list missed every one of them, so
+/// `cat .env` reached the model raw (blind audit 2026-10-17).
+#[test]
+fn env_style_secret_names_mask_their_values() {
+    for (raw, want) in [
+        ("DB_PASSWORD=hunter2", "DB_PASSWORD=***"),
+        ("STRIPE_SECRET_KEY=abc123xyz", "STRIPE_SECRET_KEY=***"),
+        (
+            "export SLACK_BOT_TOKEN=opaque-value",
+            "export SLACK_BOT_TOKEN=***",
+        ),
+        ("smtp_pass: correct-horse", "smtp_pass: ***"),
+    ] {
+        assert_eq!(redact_secrets(raw), want, "{raw}");
+    }
+    for text in [
+        "MAX_TOKENS=1000",
+        "PRIMARY_KEYBOARD=us",
+        "the KEY_ID column",
+    ] {
+        assert_eq!(redact_secrets(text), text, "over-masked: {text}");
+    }
+}

@@ -1,7 +1,16 @@
 import { expect, test } from 'bun:test';
 import { classifyVoiceHealth } from '@/features/shell/viewmodels/useVoiceHealth';
 
-const warm = { asr: true, tts: true, warm: true };
+import { CALL_PROTOCOL } from '@/shared/infrastructure/voice/protocol';
+
+const warm = { asr: true, tts: true, warm: true, call_protocol: CALL_PROTOCOL };
+
+// The status bar said "Voice ready" while no call and no hold-to-talk worked: an
+// installed voice server from before was running, and the App can't use that one.
+test('a voice server from another version is never ready', () => {
+  expect(classifyVoiceHealth({ ...warm, agent: 'ready', call_protocol: CALL_PROTOCOL - 1 })).toBe('old');
+  expect(classifyVoiceHealth({ asr: true, tts: true, warm: true })).toBe('old');
+});
 
 test('voice is ready only when engines and the Butler agent are ready', () => {
   expect(classifyVoiceHealth({ ...warm, agent: 'ready' })).toBe('ready');
@@ -15,7 +24,7 @@ test('a failed Butler agent prevents a false Voice ready state', () => {
 });
 
 test('cold engines remain warming even if the agent is ready', () => {
-  expect(classifyVoiceHealth({ asr: true, tts: false, warm: false, agent: 'ready' })).toBe(
+  expect(classifyVoiceHealth({ ...warm, tts: false, warm: false, agent: 'ready' })).toBe(
     'warming',
   );
 });

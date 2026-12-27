@@ -1,5 +1,6 @@
 # Contributing
 
-The full guide lives at [contributions/README.md](contributions/README.md) —
-setup, code style (domain/application/infra layering), the ADR process, and
-what goes where. Small, verified, atomic PRs merge fast.
+Thank you for helping. The full guide is [contributions/README.md](contributions/README.md): how to
+set up, where things go, and how to send a change.
+
+In short: keep each change small, test it, and say how you tested it.

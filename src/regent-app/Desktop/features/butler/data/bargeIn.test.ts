@@ -115,3 +115,37 @@ describe('echo warmup re-arm across playback gaps', () => {
     expect(calls.count).toBe(2); // re-armed exactly once for the resumed onset
   });
 });
+
+describe('the caller going on while Regent is still thinking', () => {
+  function tone(): Float32Array {
+    const d = new Float32Array(512);
+    for (let i = 0; i < d.length; i++) d[i] = 0.3 * Math.sin((2 * Math.PI * 200 * i) / 48000);
+    return d;
+  }
+
+  test('their words are kept and sent as a continuation, not thrown away', () => {
+    const s = makeState({ count: 0 });
+    s.busy = true;
+    s.playing.src = null; // nothing plays yet: still thinking
+    const sent: { frames: number; continues?: boolean }[] = [];
+    const d: BusyDeps = {
+      ...makeDeps(),
+      verifyTurn: (f, continues) => sent.push({ frames: f.length, continues }),
+    };
+    for (let i = 0; i < 8; i++) handleBusyFrame(s, tone(), 0.1, d);
+    expect(s.verify?.continues).toBe(true);
+    for (let i = 0; i < 20; i++) handleBusyFrame(s, FRAME, 0, d);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.continues).toBe(true);
+    expect(sent[0]?.frames).toBeGreaterThan(8);
+  });
+
+  test('a muted mic catches nothing', () => {
+    const s = makeState({ count: 0 });
+    s.busy = true;
+    s.micMuted = true;
+    s.playing.src = null;
+    for (let i = 0; i < 8; i++) handleBusyFrame(s, tone(), 0.1, deps);
+    expect(s.verify).toBeNull();
+  });
+});

@@ -10,6 +10,16 @@ use serde::{Deserialize, Serialize};
 #[serde(default, deny_unknown_fields)]
 pub struct ModelConfig {
     pub default: String,
+    pub effort: regent_providers::Effort,
+    /// Fast mode: the provider's quicker queue, at a higher price. Not written
+    /// while off, for the same reason as `thinking`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fast: bool,
+    /// Off = ask the model not to think, or for the least where it always does.
+    /// `effort` is kept for when it is on again. Not written while on: older
+    /// builds refuse unknown keys.
+    #[serde(skip_serializing_if = "Clone::clone")]
+    pub thinking: bool,
     /// Wire protocol: "anthropic" (native Messages API, prompt-cache
     /// breakpoints) or "openai" (any OpenAI-compatible endpoint).
     pub provider: ProviderKind,
@@ -27,10 +37,13 @@ pub struct ModelConfig {
 impl Default for ModelConfig {
     fn default() -> Self {
         Self {
-            default: "claude-sonnet-4-6".to_owned(),
+            default: "claude-sonnet-5-6".to_owned(),
             provider: ProviderKind::default(),
             base_url: None,
             review: None,
+            effort: regent_providers::Effort::default(),
+            thinking: true,
+            fast: false,
         }
     }
 }
@@ -53,11 +66,25 @@ pub struct ProviderSpec {
 
 /// Per-agent model defaults: the primary model and an ordered fallback chain
 /// applied to every named-agent provider built through the registry.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentsDefaults {
     pub primary: Option<ModelRef>,
     pub fallbacks: Vec<ModelRef>,
+    /// With no explicit `fallbacks`, try the user's other configured models
+    /// when the main one fails. On by default. Off skips ONLY that automatic
+    /// list: explicit `fallbacks` are written down by the user and still apply.
+    pub auto_fallback: bool,
+}
+
+impl Default for AgentsDefaults {
+    fn default() -> Self {
+        Self {
+            primary: None,
+            fallbacks: Vec::new(),
+            auto_fallback: true,
+        }
+    }
 }
 
 impl AgentsDefaults {
@@ -106,10 +133,8 @@ pub struct LimitsConfig {
 }
 
 /// The constitutional values layer (character + hard boundaries, shipped in
-/// `regent-agent`). **Always on and not disableable** — the loader forces
-/// `enabled = true` regardless of the file, so the deacon always seeds the
-/// `constitution` persona row on boot and every session's prompt renders it.
-/// The field is kept for schema/round-trip compatibility only.
+/// `regent-kernel`). **Always on and not disableable**: nothing reads this
+/// field. It is kept so a config file that has it still loads.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConstitutionConfig {
@@ -131,6 +156,7 @@ mod tests {
         let mut ad = AgentsDefaults {
             primary: Some(ModelRef::new("a", "m").with_key_slot(1)),
             fallbacks: vec![ModelRef::new("a", "m").with_key_slot(8)],
+            ..AgentsDefaults::default()
         };
         assert!(ad.validate().is_ok(), "1 and MAX are valid slots");
         ad.fallbacks.push(ModelRef::new("a", "m").with_key_slot(9));

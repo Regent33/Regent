@@ -26,6 +26,11 @@ describe('splitPromptDecorations', () => {
     });
   });
 
+  test('lifts a staged folder out the same way', () => {
+    const stored = 'read this\n\n[attached folder: C:\\h\\attachments\\s1\\k3-proj]';
+    expect(splitPromptDecorations(stored)).toEqual({ text: 'read this', attachments: ['k3-proj'] });
+  });
+
   test('does not eat prose that merely mentions the phrase', () => {
     const line = 'the log said [attached file: x] somewhere mid-sentence';
     expect(splitPromptDecorations(line).attachments).toEqual([]);

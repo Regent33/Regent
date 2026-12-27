@@ -71,14 +71,14 @@ export function OutputTab({ visible }: { visible: boolean }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b border-stroke-tertiary px-2 py-1">
-        <label className="text-[10px] uppercase tracking-wide text-text-tertiary" htmlFor="output-channel">
+      <div className="flex items-center gap-2 px-2 py-0.5 pl-3">
+        <label className="text-xs text-text-tertiary" htmlFor="output-channel">
           {s.channel}
         </label>
         <select
           id="output-channel"
           value={channel}
-          className="rounded-sm bg-transparent px-1 py-0.5 text-[11px] text-text-primary outline-none"
+          className="cursor-pointer rounded-md bg-well px-2 py-1 text-xs text-text-primary outline-none focus:shadow-[inset_0_0_0_1px_var(--accent)]"
           onChange={(e) => setChannel(e.target.value === 'log' ? 'log' : 'tools')}
         >
           <option value="tools">{s.channelTools}</option>

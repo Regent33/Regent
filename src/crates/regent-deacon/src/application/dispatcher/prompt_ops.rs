@@ -31,59 +31,25 @@ impl Dispatcher {
             self.send(err_response(req.id, -32602, "missing text"));
             return;
         };
-        let turn_provider = match with_model_prompt(&text) {
-            Ok(Some((model, prompt))) => {
-                let Some(cfg) = self.config_snapshot() else {
-                    self.send(err_response(
-                        req.id,
-                        -32602,
-                        "/with requires a configured providers map",
-                    ));
-                    return;
-                };
-                if super::providers_ops::split_provider_model(&cfg, &model).is_none() {
-                    self.send(err_response(
-                        req.id,
-                        -32602,
-                        format!(
-                            "unknown model route '{model}' — use /with <configured-provider>/<model> <task>"
-                        ),
-                    ));
-                    return;
-                }
-                let provider = match super::providers_ops::explicit_provider(&cfg, &model) {
-                    Ok(provider) => provider,
-                    Err(error) => {
-                        self.send(err_response(
-                            req.id,
-                            -32000,
-                            format!("cannot use explicit model route '{model}': {error}"),
-                        ));
-                        return;
-                    }
-                };
-                text = prompt;
-                Some(provider)
-            }
-            Ok(None) => None,
-            Err(message) => {
-                self.send(err_response(req.id, -32602, message));
-                return;
-            }
+        let turn_provider = match self.one_turn_provider(&mut text) {
+            Ok(provider) => provider,
+            Err((code, why)) => return self.send(err_response(req.id, code, why)),
         };
-        // The raw opening message drives first-turn title generation — captured
-        // before we decorate the prompt with attachment refs / job wrapping.
         let title_source = text.clone();
-        // `/learn` (advertised in commands.list, previously implemented
-        // nowhere): rewrite the message into the skill-authoring prompt. The
-        // live session does the work with its own tools — every surface that
-        // submits prompts gets the command for free.
-        if let Some(rest) = text
-            .trim_start()
-            .strip_prefix("/learn")
-            .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
-        {
-            text = learn_prompt(rest.trim());
+        // `/learn`, `/init`, `/create`: rewrite the message into the command's
+        // instruction. The live session does the work with its own tools, and
+        // the rewrite is shared with the gateway and the HTTP surfaces. This
+        // is the Desktop/CLI path, so it is trusted.
+        if let Some(prompt) = regent_agent::rewrite_command(&text, true) {
+            text = prompt;
+        }
+        let goal = regent_agent::goal_in(&text).map(str::to_owned);
+        if let Some(goal) = &goal {
+            if goal.is_empty() {
+                let usage = "usage: /goal <what should be true when it's done>";
+                return self.send(err_response(req.id, -32602, usage));
+            }
+            text = regent_agent::goal_prompt(goal);
         }
         let session_id = SessionId::from_string(sid_str.clone());
 
@@ -103,14 +69,13 @@ impl Dispatcher {
                     ));
                     return;
                 }
-                text.push_str(&format!("\n\n[attached file: {p}]"));
+                text.push_str(&super::attachment_ops::attachment_line(p));
             }
         }
 
-        // What the coding panel has open (and any highlighted lines) rides
-        // with the turn, so the agent works on the file the user is looking at
-        // instead of asking which one they meant.
-        if let Some(note) = super::editor_context::editor_note(&req.params) {
+        let editor_note = editor_context::editor_note(&req.params);
+        let editor_open = editor_note.is_some();
+        if let Some(note) = editor_note {
             text.push_str(&note);
         }
 
@@ -122,11 +87,24 @@ impl Dispatcher {
             self.sessions.prior_user_turns(&session_id),
         );
 
-        // W3 step 2: record what retrieval WOULD have injected for this turn.
-        // Before `wrap_prompt`, so the query is the user's actual words rather
-        // than the words plus a job-status preamble. Spawned and side-effect
-        // free — the turn neither waits for it nor is changed by it.
+        // Measure retrieval on the original query, before job wrapping.
         crate::application::memory_shadow::record_would_inject(self.sessions.graph(), &text);
+        // Gatekeeper turn setup (plan §15.1): Jev is asked how this turn
+        // should start. Never waited for, and acted on only while this token
+        // says the turn is still running.
+        let turn_started = regent_store::now_epoch();
+        let turn_over = tokio_util::sync::CancellationToken::new();
+        let mut decision = None;
+        if let (Some(runtime), None) = (&self.gatekeeper, &turn_provider) {
+            let has_attachment = req.params.get("attachments").and_then(|v| v.as_array());
+            let facts = crate::application::session_manager::TurnFacts {
+                text: title_source.clone(),
+                has_attachment: has_attachment.is_some_and(|a| !a.is_empty()),
+                editor_open,
+                turn_over: turn_over.clone(),
+            };
+            decision = Some(self.sessions.spawn_turn_setup(runtime, &session_id, facts));
+        }
 
         // Deliver background-task results/status with the user's turn — only
         // real client turns pass through here, never detached job sessions.
@@ -147,10 +125,28 @@ impl Dispatcher {
                     out_tx.send(line).ok();
                 }
             };
-            match sessions
-                .run_turn_with_provider(&session_id, &text, turn_provider)
-                .await
-            {
+            // The rest of `text` is Regent's wording, not the person's.
+            sessions.owner_says(&session_id, &title_source).await;
+            sessions.begin_turn_files(&session_id).await;
+            if !pending_jobs.is_empty() {
+                sessions.heard(&session_id, "a background job", &text).await;
+            }
+            // Scope the notice to this RPC only. Detached workers and
+            // unrelated voice sessions must never receive each other's notices.
+            let tx = out_tx.clone();
+            let result = regent_providers::with_credit_notice(
+                move |text| {
+                    let params = json!({"session_id": sid_str, "text": text});
+                    let note = RpcNotification::new("model.credit", params);
+                    if let Ok(line) = serde_json::to_string(&note) {
+                        tx.send(line).ok();
+                    }
+                },
+                sessions.run_to_goal(&session_id, &text, turn_provider, goal.as_deref()),
+            )
+            .await;
+            turn_over.cancel();
+            match result {
                 Ok(reply) => {
                     // The turn ran and the user has the reply, so any job report
                     // it carried has now actually been delivered. Only here —
@@ -159,61 +155,15 @@ impl Dispatcher {
                     if !pending_jobs.is_empty() {
                         sessions.jobs().mark_delivered(&pending_jobs);
                     }
+                    if let Some(row) = decision {
+                        sessions.label_turn_setup(&session_id, turn_started, row);
+                    }
                     notify(
                         "message.complete",
                         json!({"session_id": session_id.to_string(), "reply": reply}),
                     );
-                    // Additive (desktop status-bar ctx meter): the just-finished
-                    // turn's token spend + context budget. The desktop populates
-                    // the meter only when ALL THREE are present, so attach them
-                    // to the SUCCESS turn.complete. Best-effort: an unknown
-                    // session simply omits them (payload stays back-compatible).
-                    let mut complete = json!({"session_id": session_id.to_string()});
-                    if let Some((
-                        input_tokens,
-                        output_tokens,
-                        context_max,
-                        cache_read,
-                        cache_write,
-                        usage_complete,
-                        last_request_input_tokens,
-                    )) = sessions.last_turn_usage(&session_id).await
-                        && let Some(obj) = complete.as_object_mut()
-                    {
-                        obj.insert("input_tokens".into(), json!(input_tokens));
-                        obj.insert("output_tokens".into(), json!(output_tokens));
-                        obj.insert("context_max".into(), json!(context_max));
-                        obj.insert("usage_complete".into(), json!(usage_complete));
-                        if let Some(last_input) = last_request_input_tokens {
-                            obj.insert("last_request_input_tokens".into(), json!(last_input));
-                        }
-                        // Additive (SPL §3.3): the cached/fresh split, present
-                        // only when the provider reported prompt-cache usage.
-                        if let Some(read) = cache_read {
-                            obj.insert("cache_read_tokens".into(), json!(read));
-                        }
-                        if let Some(write) = cache_write {
-                            obj.insert("cache_write_tokens".into(), json!(write));
-                        }
-                    }
-                    // Additive (SPL §3.1): why this turn was full-price, when
-                    // known — omitted entirely when the prefix carried over.
-                    if let Some(reason) = sessions.last_turn_cache_reset(&session_id).await
-                        && let Some(obj) = complete.as_object_mut()
-                    {
-                        obj.insert("cache_reset".into(), json!(reason));
-                    }
-                    // Additive (SPL §3.3): build-time stable-prefix tier hashes
-                    // so clients can watch Tier 0/1 stability across turns. The
-                    // call also runs the fail-open cache_bust check. Best-effort
-                    // like the usage fields — omitted for an unknown session.
-                    if let Some((tier0_hash, tier1_hash)) =
-                        sessions.turn_prefix_hashes(&session_id).await
-                        && let Some(obj) = complete.as_object_mut()
-                    {
-                        obj.insert("tier0_hash".into(), json!(tier0_hash));
-                        obj.insert("tier1_hash".into(), json!(tier1_hash));
-                    }
+                    let complete =
+                        delivery::turn_complete(&sessions, &session_id, turn_started).await;
                     notify("turn.complete", complete);
                     // First-turn title generation (M8): a cheap aux model call
                     // names the session, then emits `session.titled` so the rail
@@ -245,19 +195,17 @@ impl Dispatcher {
                     // Interruptions are internal control flow; every other turn
                     // failure is shown/spoken to the user, so make it a clear,
                     // actionable sentence instead of a raw provider dump.
-                    let message = if interrupted {
-                        error.to_string()
+                    let mut told = json!({ "session_id": session_id.to_string() });
+                    let (event, message) = if interrupted {
+                        ("turn.interrupted", error.to_string())
                     } else {
-                        humanize_turn_error(&error.to_string())
+                        let failed = explain(&error.to_string());
+                        told["why"] = json!(failed.why);
+                        told["about"] = json!(failed.about);
+                        ("turn.complete", failed.words)
                     };
-                    notify(
-                        if interrupted {
-                            "turn.interrupted"
-                        } else {
-                            "turn.complete"
-                        },
-                        json!({"session_id": session_id.to_string(), "error": message}),
-                    );
+                    told["error"] = json!(message);
+                    notify(event, told);
                     let resp = err_response(id, -32000, message);
                     if let Ok(line) = serde_json::to_string(&resp) {
                         send(line);
@@ -268,85 +216,12 @@ impl Dispatcher {
     }
 }
 
-use turn_errors::humanize_turn_error;
+use turn_errors::explain;
+pub(crate) use turn_errors::humanize_turn_error;
 
 mod turn_errors;
 
-fn with_model_prompt(text: &str) -> Result<Option<(String, String)>, String> {
-    let trimmed = text.trim_start();
-    let Some(rest) = trimmed
-        .strip_prefix("/with")
-        .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
-    else {
-        return Ok(None);
-    };
-    let rest = rest.trim_start();
-    let Some((model, prompt)) = rest.split_once(char::is_whitespace) else {
-        return Err("usage: /with <provider>/<model> <task>".to_owned());
-    };
-    let prompt = prompt.trim();
-    if !model.contains('/') || prompt.is_empty() {
-        return Err("usage: /with <provider>/<model> <task>".to_owned());
-    }
-    Ok(Some((model.to_owned(), prompt.to_owned())))
-}
+mod delivery;
 
-/// The `/learn` prompt: one instruction block that turns whatever the user
-/// described — a directory, a URL, this very conversation, pasted notes —
-/// into a durable skill via `skill_manage`. The naming/description standards
-/// are ENFORCED by the tool itself (`regent_skills::library` rejects
-/// violations with actionable errors), so the prompt teaches the shape and
-/// the boundary guarantees it — a sloppy model cannot ship a malformed skill.
-fn learn_prompt(topic: &str) -> String {
-    let source = if topic.is_empty() {
-        "what we did together in THIS conversation (read it back — the workflow, \
-         corrections, and fixes above are the source material)"
-            .to_owned()
-    } else {
-        format!("the following, as the user described it: {topic}")
-    };
-    format!(
-        "Learn a durable skill from {source}.\n\n\
-         1. GATHER with the tools you have: read_file/search_files for paths, \
-         web_fetch for URLs, session history for \"what we just did\", the text \
-         itself for pasted notes. If skill tools aren't loaded, load_tools first.\n\
-         2. Check skills_list FIRST — patch an existing skill (skill_manage \
-         action 'patch') when one covers this ground; create is the last \
-         resort and must be class-level (\"debug flaky CI\", never \
-         \"fix Tuesday's pipeline\").\n\
-         3. AUTHOR via skill_manage. Standards (the tool REJECTS violations — \
-         on an error, fix exactly what it names and retry):\n\
-         - name: lowercase-hyphenated, no spaces.\n\
-         - description: ONE sentence, ≤60 chars, ends with a period; states \
-         the capability, never the implementation; no marketing words \
-         (powerful, comprehensive, seamless, robust).\n\
-         - body, in order: when to use (concrete trigger phrases) → \
-         prerequisites (exact env vars, credentials) → procedure (numbered, \
-         copy-paste-exact commands framed through YOUR tools: say read_file \
-         not cat, search_files not grep, terminal for scripts) → pitfalls \
-         (limits, things that look broken but aren't) → one verification \
-         check that proves the skill worked.\n\
-         - never write host-derived identity (usernames, paths with the \
-         user's name) into a skill — skills get shared.\n\
-         4. Reply with the skill name and one line on what it now covers. If \
-         there is genuinely nothing durable to learn, say so and save nothing."
-    )
-}
-
-#[cfg(test)]
-mod with_model_tests {
-    use super::with_model_prompt;
-
-    #[test]
-    fn parses_a_one_turn_model_route_without_rewriting_plain_chat() {
-        assert_eq!(
-            with_model_prompt("/with nvidia/nvidia/nemotron review this").unwrap(),
-            Some((
-                "nvidia/nvidia/nemotron".to_owned(),
-                "review this".to_owned()
-            ))
-        );
-        assert_eq!(with_model_prompt("ordinary chat").unwrap(), None);
-        assert!(with_model_prompt("/with nvidia/model").is_err());
-    }
-}
+#[path = "editor_context.rs"]
+mod editor_context;

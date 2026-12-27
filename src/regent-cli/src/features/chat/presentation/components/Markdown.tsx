@@ -1,8 +1,11 @@
+import { type Block, listItem, parseBlocks } from "@features/chat/domain/markdownBlocks.ts";
 import { spaceEmoji } from "@features/chat/domain/thinking.ts";
+import { linkPaths } from "@features/files/data/localPaths.ts";
 import { palette } from "@shared/ui/tokens/theme.ts";
 // Lightweight markdown rendering for assistant output: inline **bold**,
-// *italic*, `code`; headings (#…), bullet/numbered lists; and GitHub-style
-// tables (aligned + ruled). Keeps raw markup from leaking into the terminal.
+// *italic*, `code`; headings (#…), bullet/numbered lists; fenced code; and
+// GitHub-style tables (aligned + ruled). Keeps raw markup from leaking into the terminal.
+// Existing file paths become OSC 8 links where the terminal supports them.
 import { Box, Text } from "ink";
 
 // ── inline spans ─────────────────────────────────────────────────────────────
@@ -13,8 +16,11 @@ interface Span {
   readonly code?: boolean;
 }
 
-function parseInline(text: string): Span[] {
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g;
+// `_` emphasis never starts or ends inside a word (CommonMark): otherwise
+// `C:\my_dir\a_b.txt` lost its underscores and split into unlinkable pieces.
+export function parseInline(text: string): Span[] {
+  const re =
+    /(`[^`]+`|\*\*[^*]+\*\*|(?<![\w\\/.])__[^_]+__(?![\w\\/.])|\*[^*\s][^*]*\*|(?<![\w\\/.])_[^_\s][^_]*_(?![\w\\/.]))/g;
   const spans: Span[] = [];
   let last = 0;
   let m: RegExpExecArray | null = re.exec(text);
@@ -45,7 +51,7 @@ function spans(text: string, color: string) {
       italic={Boolean(s.italic)}
       color={s.code ? palette.teal : color}
     >
-      {s.text}
+      {linkPaths(s.text, Boolean(s.code))}
     </Text>
   ));
 }
@@ -60,12 +66,12 @@ function TextLine({ line: raw }: { readonly line: string }) {
       </Text>
     );
   }
-  const list = /^(\s*)(?:[-*+]|\d+\.)\s+(.*)$/.exec(line);
+  const list = listItem(line);
   if (list) {
     return (
       <Text color={palette.white}>
-        {`${list[1] ?? ""}  • `}
-        {spans(list[2] ?? "", palette.white)}
+        {`${list.indent}  ${list.mark} `}
+        {spans(list.text, palette.white)}
       </Text>
     );
   }
@@ -73,10 +79,18 @@ function TextLine({ line: raw }: { readonly line: string }) {
   return <Text color={palette.white}>{spans(line, palette.white)}</Text>;
 }
 
-// ── tables ───────────────────────────────────────────────────────────────────
-const isRow = (l: string): boolean => /^\s*\|.*\|\s*$/.test(l);
-const isSep = (l: string): boolean => /^\s*\|?[\s:|-]+\|?\s*$/.test(l) && l.includes("-");
+// ── fenced code ──────────────────────────────────────────────────────────────
+// Set in from the text, with no frame: copied from the terminal, it is only code.
+function Code({ block }: { readonly block: Block }) {
+  return (
+    <Box flexDirection="column" paddingLeft={4}>
+      {block.lang ? <Text color={palette.grey}>{block.lang}</Text> : null}
+      <Text color={palette.teal}>{block.lines.join("\n") || " "}</Text>
+    </Box>
+  );
+}
 
+// ── tables ───────────────────────────────────────────────────────────────────
 function cells(row: string): string[] {
   return row
     .trim()
@@ -107,50 +121,18 @@ function Table({ lines }: { readonly lines: string[] }) {
   );
 }
 
-// ── blocks ───────────────────────────────────────────────────────────────────
-interface Block {
-  readonly key: string;
-  readonly kind: "text" | "table";
-  readonly lines: string[];
-}
-
-function parseBlocks(text: string): Block[] {
-  const lines = text.split("\n");
-  const blocks: Block[] = [];
-  let i = 0;
-  const startsTable = (n: number): boolean =>
-    isRow(lines[n] ?? "") && n + 1 < lines.length && isSep(lines[n + 1] ?? "");
-  while (i < lines.length) {
-    if (startsTable(i)) {
-      const tbl = [lines[i] ?? "", lines[i + 1] ?? ""];
-      i += 2;
-      while (i < lines.length && isRow(lines[i] ?? "")) {
-        tbl.push(lines[i] ?? "");
-        i += 1;
-      }
-      blocks.push({ key: `t${blocks.length}`, kind: "table", lines: tbl });
-      continue;
-    }
-    const txt: string[] = [];
-    while (i < lines.length && !startsTable(i)) {
-      txt.push(lines[i] ?? "");
-      i += 1;
-    }
-    blocks.push({ key: `x${blocks.length}`, kind: "text", lines: txt });
-  }
-  return blocks;
-}
-
 export function MarkdownText({ text }: { readonly text: string }) {
   return (
     <Box flexDirection="column">
-      {parseBlocks(text).map((b) =>
+      {parseBlocks(text).map((b, n) =>
         b.kind === "table" ? (
-          <Table key={b.key} lines={b.lines} />
+          <Table key={n} lines={b.lines} />
+        ) : b.kind === "code" ? (
+          <Code key={n} block={b} />
         ) : (
-          <Box key={b.key} flexDirection="column">
+          <Box key={n} flexDirection="column">
             {b.lines.map((l, i) => (
-              <TextLine key={`${b.key}-${i}`} line={l} />
+              <TextLine key={i} line={l} />
             ))}
           </Box>
         ),
