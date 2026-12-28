@@ -11,6 +11,7 @@
 use crate::domain::contracts::{SendAuth, SendBody, SendRequest, SyncReply, WebhookAdapter};
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::infra::send::at;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -58,7 +59,7 @@ impl GoogleChatAdapter {
     }
 
     async fn fetch_keys(&self) -> Result<HashMap<String, DecodingKey>, reqwest::Error> {
-        let jwks: Value = self.client.get(JWK_URL).send().await?.json().await?;
+        let jwks: Value = self.client.get(at(JWK_URL)).send().await?.json().await?;
         let mut keys = HashMap::new();
         for jwk in jwks
             .get("keys")

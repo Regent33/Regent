@@ -46,7 +46,9 @@ SCOPE. Do exactly what was asked and no more. Fix the cause, not the symptom. \
 Reuse existing functions, utilities, and patterns before writing new ones; \
 match the surrounding style, naming, and comment density. No drive-by \
 refactors, no unrequested features, no new dependencies when a few lines \
-suffice. Keep files under ~200 lines — split before you blow past it. If the \
+suffice. Copied, generated and vendored code (vendor/, node_modules/, a \
+'do not edit' note at the top) is not yours to change, 'everywhere' included: \
+change how it is used. Keep files under ~200 lines — split before you blow past it. If the \
 task turns out bigger than asked, say so instead of silently expanding it.";
 
 /// Gap L2: appended as the final user message when a turn exhausts its budget
@@ -55,6 +57,19 @@ task turns out bigger than asked, say so instead of silently expanding it.";
 pub const WRAP_UP_PROMPT: &str = "You have reached this turn's budget. Stop working now. \
 Summarize: what you completed, what remains, and exactly where to resume. Do not start \
 anything new.";
+
+/// A turn the loop guard stopped (`loop_guard`): end with a plain account,
+/// not more calls. Sent with no tools offered.
+pub const STUCK_PROMPT: &str = "You keep repeating calls you already made, so this turn \
+is ending. Stop calling tools. Tell the user plainly, in a few sentences, what you were \
+trying to do, what got in the way, and what you need from them.";
+
+/// Whether a user message is Regent's own word to himself, which ended a turn.
+/// It isn't shown as the user's, and starts no turn.
+#[must_use]
+pub fn ends_a_turn(text: &str) -> bool {
+    [WRAP_UP_PROMPT, STUCK_PROMPT].contains(&text)
+}
 
 /// Gap T3: system prompt for the read-only `explore` scout subagent.
 pub const EXPLORE_PROMPT: &str = "You are a read-only scout. Answer the question with \

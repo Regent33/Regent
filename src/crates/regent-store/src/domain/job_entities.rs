@@ -37,6 +37,29 @@ pub struct JobRow {
     pub delivered_at: Option<f64>,
     pub created_at: f64,
     pub updated_at: f64,
+    /// The chat that started the job: where its card belongs.
+    pub parent_session_id: Option<String>,
+    /// The folder the job works in (its parent's), `None` = the deacon's cwd.
+    pub workspace: Option<String>,
+    /// Tool calls the job has made so far.
+    pub step: i64,
+    /// Its latest tool call, e.g. `write_file src/play.tsx`.
+    pub last_activity: Option<String>,
+    pub last_activity_at: Option<f64>,
+    /// Someone asked it to pause; it does after the step it is on.
+    pub pause_requested: bool,
+    /// Since when it holds still. Its time limit doesn't run meanwhile.
+    pub paused_at: Option<f64>,
+}
+
+/// Something said to a running worker.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobMessage {
+    pub text: String,
+    /// The owner typed it; otherwise a chat's model passed it on.
+    pub by_owner: bool,
+    /// Where passed-on words may have come from: "a web page" (ADR-051).
+    pub source: Option<String>,
 }
 
 /// One try at a job. Separate from [`JobRow`] so a retry never overwrites the

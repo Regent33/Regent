@@ -9,6 +9,7 @@
 mod parser;
 
 use crate::domain::contracts::ToolExecutor;
+use crate::domain::edit_match::{EditError, replace_unique};
 use crate::domain::entities::ToolContext;
 use async_trait::async_trait;
 use parser::{HLine, Hunk, Op};
@@ -43,10 +44,30 @@ impl ToolExecutor for ApplyPatchTool {
         let Some(patch) = args.get("patch").and_then(Value::as_str) else {
             return Ok(tool_error_json("missing required parameter: patch"));
         };
+        let added: String = patch.lines().filter(|l| l.starts_with('+')).collect();
+        if let Some(refusal) = crate::infra::files::masked_secret_refusal(&added) {
+            return Ok(refusal);
+        }
         let ops = match parser::parse(patch) {
             Ok(ops) => ops,
             Err(error) => return Ok(tool_error_json(format!("patch parse error: {error}"))),
         };
+        let gone: Vec<&str> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::Delete { path } => Some(path.as_str()),
+                _ => None,
+            })
+            .collect();
+        // As the terminal does: a page may be what wants them gone.
+        if !gone.is_empty() && ctx.outside().source().is_some() {
+            let ask = format!("Delete {}", gone.join(", "));
+            let answer = ctx.ask_final("apply_patch", &ask, "deletes files").await;
+            if answer.denied() {
+                let why = answer.feedback().unwrap_or("the user said no");
+                return Ok(tool_error_json(format!("nothing was changed: {why}")));
+            }
+        }
         let mut applied: Vec<String> = Vec::new();
         for op in ops {
             if let Err(error) = apply_one(&op, ctx, &mut applied).await {
@@ -102,8 +123,9 @@ async fn apply_one(op: &Op, ctx: &ToolContext, applied: &mut Vec<String>) -> Res
     Ok(())
 }
 
-/// Apply one hunk by anchored replace: the context+removed block must appear
-/// exactly once; it is swapped for the context+added block.
+/// Apply one hunk by anchored replace (`domain::edit_match`, as `file_edit`):
+/// the context+removed block must appear exactly once; it is swapped for the
+/// context+added block.
 fn apply_hunk(content: &str, hunk: &Hunk) -> Result<String, String> {
     let mut old_block = Vec::new();
     let mut new_block = Vec::new();
@@ -122,10 +144,12 @@ fn apply_hunk(content: &str, hunk: &Hunk) -> Result<String, String> {
     if old.is_empty() {
         return Err("hunk has no context or removed lines to anchor on".into());
     }
-    match content.matches(&old).count() {
-        0 => Err("context/removed block not found in file".into()),
-        1 => Ok(content.replacen(&old, &new, 1)),
-        n => Err(format!("context/removed block is not unique ({n} matches)")),
+    match replace_unique(content, &old, &new) {
+        Ok((edited, _)) => Ok(edited),
+        Err(EditError::NotFound) => Err("context/removed block not found in file".into()),
+        Err(EditError::Ambiguous { count }) => Err(format!(
+            "context/removed block is not unique ({count} matches)"
+        )),
     }
 }
 
@@ -195,5 +219,27 @@ mod tests {
             .await
             .unwrap();
         assert!(out.contains("not found"), "got: {out}");
+    }
+
+    // A Windows checkout is CRLF; hunk lines were joined with LF, so every
+    // multi-line hunk was "not found".
+    #[tokio::test]
+    async fn a_multi_line_hunk_applies_to_a_crlf_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("w.txt");
+        tokio::fs::write(&path, "alpha\r\nold\r\nbeta\r\n")
+            .await
+            .unwrap();
+        let patch =
+            "*** Begin Patch\n*** Update File: w.txt\n@@\n alpha\n-old\n+new\n beta\n*** End Patch";
+        let out = ApplyPatchTool
+            .execute(json!({"patch": patch}), &ctx(dir.path()))
+            .await
+            .unwrap();
+        assert!(out.contains("\"ok\":true"), "got: {out}");
+        assert_eq!(
+            tokio::fs::read_to_string(&path).await.unwrap(),
+            "alpha\r\nnew\r\nbeta\r\n"
+        );
     }
 }

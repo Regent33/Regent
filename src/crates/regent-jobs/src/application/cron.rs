@@ -1,8 +1,7 @@
 //! Cron executions on the job ledger (W1 / W7).
 //!
-//! A decorator, not a second ledger. `AgentJobRunner` lives in `regent-agent`,
-//! which cannot see this crate, so the recording is composed in at the
-//! composition root instead of reaching down the dependency graph.
+//! A decorator, not a second ledger: the runner knows nothing of it, and the
+//! recording is composed in at the composition root.
 //!
 //! What cron gains: a durable row per execution, attempt history, the same
 //! four completion facts as every other job, and the guarantee that a tick
@@ -27,10 +26,9 @@ const HEARTBEAT_SECS: u64 = 15;
 /// shorter than its work.
 const DEFAULT_BUDGET_SECS: u64 = 30 * 60;
 
-/// What one cron execution gets. Unchanged from the deadline that governed
-/// before — the scheduler's `hard_timeout_secs` default — because this fixes
-/// *who records the outcome*, not how long a job may run.
-pub const CRON_BUDGET_SECS: u64 = 180;
+/// What one cron execution gets: as long as a background job, since it may be
+/// the same work. It was 3 minutes while one job held up all the others.
+pub const CRON_BUDGET_SECS: u64 = 45 * 60;
 
 /// The scheduler's watchdog, which must sit **strictly above** the budget.
 ///
@@ -57,7 +55,7 @@ const _: () = assert!(CRON_WATCHDOG_SECS > CRON_BUDGET_SECS);
 /// so the run's own timeout wins and records `TimedOut` with the reason known.
 /// What is left for this guard is genuine outside cancellation: shutdown, or a
 /// caller that wraps the runner in a shorter timeout of its own.
-struct OpenAttempt {
+pub struct OpenAttempt {
     ledger: Arc<JobLedger>,
     id: String,
     attempt: i64,
@@ -65,6 +63,16 @@ struct OpenAttempt {
 }
 
 impl OpenAttempt {
+    #[must_use]
+    pub fn new(ledger: Arc<JobLedger>, id: String, attempt: i64) -> Self {
+        Self {
+            ledger,
+            id,
+            attempt,
+            settled: false,
+        }
+    }
+
     /// Disarms the guard, and **only** after the durable write is on disk.
     ///
     /// Ordering is the whole point: disarming first would mean `settled` read
@@ -73,7 +81,7 @@ impl OpenAttempt {
     /// Closing twice is safe to fall back on: `finish_job` matches on
     /// `state = 'running' AND attempts = ?`, so the second write is refused and
     /// logged rather than clobbering a newer attempt.
-    fn settled(&mut self, close: impl FnOnce()) {
+    pub fn settled(&mut self, close: impl FnOnce()) {
         close();
         self.settled = true;
     }
@@ -176,12 +184,7 @@ impl JobRunner for LedgerCronRunner {
                 "job {id} could not be started"
             )));
         };
-        let mut open = OpenAttempt {
-            ledger: Arc::clone(&self.ledger),
-            id: id.clone(),
-            attempt,
-            settled: false,
-        };
+        let mut open = OpenAttempt::new(Arc::clone(&self.ledger), id.clone(), attempt);
 
         // The deadline is enforced here AND stored, from one number, so the
         // `deadline_at` a reader sees is the one that actually governs.

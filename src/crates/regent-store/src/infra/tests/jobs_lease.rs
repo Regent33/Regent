@@ -19,6 +19,8 @@ fn claim_with(s: &Store, id: &str, key: &str, max_attempts: i64) -> (String, boo
         key,
         max_attempts,
         None,
+        None,
+        None,
     )
     .unwrap()
 }

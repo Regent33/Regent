@@ -1,7 +1,6 @@
 //! Boot helpers for the deacon binary: home-dir resolution, legacy-skill
 //! retirement, and the cron scheduler loop. Split from main.rs (file-size rule).
 
-use regent_agent::{AgentConfig, AgentJobRunner, CompressionConfig};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -52,53 +51,33 @@ pub(crate) fn retire_legacy_skills(skills: &regent_skills::SkillLibrary) {
 /// the run's own deadline is the one that fires and the ledger records why.
 pub(crate) fn spawn_cron(
     cron_repo: &Arc<regent_cron::FsJobRepository>,
-    cron_runner: Arc<AgentJobRunner>,
-    jobs: Arc<regent_jobs::JobLedger>,
-    tick_secs: u64,
+    sessions: Arc<regent_deacon::SessionManager>,
+    mut config: tokio::sync::watch::Receiver<Arc<regent_deacon::DeaconConfig>>,
 ) {
     let cron_repo_for_scheduler = Arc::clone(cron_repo);
+    let jobs = Arc::new(regent_deacon::ScheduledJobs(Arc::clone(&sessions)));
     let runner = Arc::new(
-        regent_jobs::LedgerCronRunner::new(cron_runner, jobs)
+        regent_jobs::LedgerCronRunner::new(jobs, sessions.jobs())
             .with_budget(regent_jobs::CRON_BUDGET_SECS),
     );
     tokio::spawn(async move {
-        let scheduler = regent_cron::Scheduler::new(
+        let scheduler = Arc::new(regent_cron::Scheduler::new(
             cron_repo_for_scheduler,
             runner,
             regent_cron::SchedulerConfig {
                 hard_timeout_secs: regent_jobs::CRON_WATCHDOG_SECS,
                 ..regent_cron::SchedulerConfig::default()
             },
-        );
+        ));
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(tick_secs)).await;
-            match scheduler.tick(regent_store::now_epoch()).await {
-                Ok(outcomes) => {
-                    for o in outcomes {
-                        tracing::info!(job = o.job_name, status = ?o.status, summary = o.summary, "cron tick");
-                    }
-                }
-                Err(e) => tracing::warn!(error = %e, "cron tick failed"),
+            crate::live::next_tick(&mut config).await;
+            // Saved by the App or a terminal while this one runs by itself.
+            sessions.follow_config();
+            if let Err(e) = scheduler.start_due(regent_store::now_epoch()) {
+                tracing::warn!(error = %e, "cron tick failed");
             }
         }
     });
-}
-
-/// config.yaml is the single behavior source: context settings flow into
-/// every session's AgentConfig through this template.
-pub(crate) fn agent_template_from(cfg: &regent_deacon::DeaconConfig) -> AgentConfig {
-    AgentConfig {
-        max_context_tokens: cfg.context.max_tokens,
-        context_windows: cfg.context.windows.clone(),
-        max_turn_tokens: cfg.limits.max_turn_tokens,
-        compression: CompressionConfig {
-            trigger_fraction: cfg.context.trigger_fraction,
-            protect_last_n: cfg.context.protect_last_n,
-            prune_after_turns: cfg.context.prune_after_turns,
-            ..CompressionConfig::default()
-        },
-        ..AgentConfig::default()
-    }
 }
 
 /// `--keepalive` / REGENT_KEEPALIVE=1: run without a connected client so the
@@ -112,30 +91,25 @@ pub(crate) fn keepalive_requested() -> bool {
 pub(crate) async fn spawn_services(
     cfg: &regent_deacon::DeaconConfig,
     store: &Arc<regent_store::Store>,
-    provider: &Arc<dyn regent_providers::ChatProvider>,
+    live: &crate::live::Live,
     graph: &Arc<regent_graph::GraphMemory>,
     skills: &Arc<regent_skills::SkillLibrary>,
     sessions: &Arc<regent_deacon::SessionManager>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // ── Board dispatcher loop (opt-in; off by default) ──────────────────────
+    // ── Agents on the board (opt-in; off by default) ────────────────────────
     // Autonomous task execution + its token spend is never enabled silently.
-    if cfg.board.enabled {
-        // Provider registry for per-agent models (ADR-026); empty providers map
-        // ⇒ the resolver no-ops and workers run on the shared provider.
-        let registry = Arc::new(regent_deacon::ProviderRegistry::from_config(&cfg.providers));
-        regent_deacon::spawn_board_dispatcher(
-            Arc::clone(store),
-            Arc::clone(provider),
-            std::env::current_dir()?,
-            &cfg.board,
-            registry,
-            cfg.agents_defaults.clone(),
-        );
-        tracing::info!(
-            tick_secs = cfg.board.tick_interval_secs,
-            "board dispatcher loop enabled"
-        );
-    }
+    // `regent status` and the like start an engine for one command.
+    let one_command = std::env::var_os("REGENT_ONE_COMMAND").is_some() && !keepalive_requested();
+    regent_deacon::spawn_board_dispatcher(
+        Arc::clone(store),
+        Arc::clone(sessions),
+        std::env::current_dir()?,
+        live.config(),
+        match one_command {
+            true => regent_deacon::Takes::ItsOwn,
+            false => regent_deacon::Takes::Due,
+        },
+    );
 
     // ── HTTP listener (opt-in REST ingress; off by default) ──────────────────
     if cfg.http.enabled
@@ -155,8 +129,25 @@ pub(crate) async fn spawn_services(
     regent_deacon::spawn_curator(Arc::clone(skills));
     // SPL P5: the Distiller watches persona-store fill and stages human-gated
     // consolidation proposals (memory.pending) before budgets fail-closed.
-    regent_deacon::spawn_distiller(Arc::clone(store), Arc::clone(provider));
+    regent_deacon::spawn_distiller(Arc::clone(store), Arc::clone(sessions));
     Ok(())
+}
+
+/// The Gatekeeper layer (ADR-047): off by default. Built at boot so the App and
+/// CLI can configure, test and bench it; it holds the only HTTP adapter it uses.
+pub fn gatekeeper(
+    cfg: &regent_deacon::DeaconConfig,
+    store: &Arc<regent_store::Store>,
+    home: &std::path::Path,
+) -> Arc<regent_deacon::application::gatekeeper_runtime::GatekeeperRuntime> {
+    Arc::new(
+        regent_deacon::application::gatekeeper_runtime::GatekeeperRuntime::new(
+            &cfg.gatekeeper,
+            Arc::clone(store),
+            Arc::new(regent_deacon::infra::gatekeeper_http::ReqwestJsonHttp::new()),
+        )
+        .with_config_file(home.join("config.yaml")),
+    )
 }
 
 #[cfg(test)]

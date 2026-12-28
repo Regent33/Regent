@@ -16,11 +16,11 @@ fn sign(secret: &str, ts: &str, body: &[u8]) -> String {
 fn verifies_fresh_signature_and_rejects_stale_or_wrong() {
     let adapter = SlackAdapter::new("sign-secret", "tok");
     let body = br#"{"type":"event_callback"}"#;
-    let now = now_secs().to_string();
+    let now = chrono::Utc::now().timestamp();
+    let (now, old) = (now.to_string(), (now - 10_000).to_string());
     assert!(adapter.verify(body, Some(&sign("sign-secret", &now, body)), Some(&now)));
 
     // Correct signature but a stale timestamp → rejected by the replay window.
-    let old = (now_secs() - 10_000).to_string();
     assert!(!adapter.verify(body, Some(&sign("sign-secret", &old, body)), Some(&old)));
 
     // Wrong key / missing parts.

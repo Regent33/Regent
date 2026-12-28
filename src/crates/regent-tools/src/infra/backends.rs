@@ -6,6 +6,7 @@ use crate::domain::contracts::{CommandOutput, TerminalBackend};
 use async_trait::async_trait;
 use regent_kernel::RegentError;
 use std::path::Path;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -158,7 +159,7 @@ pub(crate) async fn run_argv(
     run_command(process, cwd, timeout).await
 }
 
-/// Run a fully-built command: strip credential env, set cwd, enforce the
+/// Run a fully-built command: strip Regent's keys, set cwd, enforce the
 /// timeout (killing the child), and capture stdout/stderr.
 pub(crate) async fn run_command(
     mut process: tokio::process::Command,
@@ -173,17 +174,18 @@ pub(crate) async fn run_command(
         // and reported the project missing. Reported 2026-07-30.
         process.current_dir(regent_kernel::paths::spawn_cwd(dir));
     }
-    // Strip credentials from the child's environment so a tool command (or a
-    // prompt injection driving one) can't exfiltrate secrets through the shell.
-    for (key, _) in std::env::vars() {
-        if crate::infra::sandbox::is_secret_env_var(&key) {
-            process.env_remove(&key);
-        }
-    }
     process.kill_on_drop(true);
-    // No flashing console window for any command Regent runs (Windows).
-    crate::infra::no_window::hide_tokio(&mut process);
-    let result = tokio::time::timeout(timeout, process.output())
+    // No keys for it to leak, and no console window (Windows).
+    crate::infra::child::prep_tokio(&mut process);
+    process.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let child = process.spawn().map_err(|io| RegentError::Tool {
+        tool: "terminal".into(),
+        message: format!("spawn: {io}"),
+    })?;
+    // What it starts ends with it on a timeout or on Stop (this future dropped).
+    #[cfg(windows)]
+    let started = regent_sandbox::KillTree::of(&child);
+    let result = tokio::time::timeout(timeout, child.wait_with_output())
         .await
         .map_err(|_| RegentError::Tool {
             tool: "terminal".into(),
@@ -194,12 +196,15 @@ pub(crate) async fn run_command(
         })?
         .map_err(|io| RegentError::Tool {
             tool: "terminal".into(),
-            message: format!("spawn: {io}"),
+            message: format!("wait: {io}"),
         })?;
+    #[cfg(windows)]
+    started.leave();
     Ok(CommandOutput {
         exit_code: result.status.code(),
         stdout: String::from_utf8_lossy(&result.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&result.stderr).into_owned(),
+        sandbox: None,
     })
 }
 

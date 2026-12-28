@@ -73,7 +73,7 @@ Wait-Process -Id $env:REGENT_SETUP_PID
 Start-Process -FilePath $exe -ArgumentList '/S' -Wait
 "#;
 
-    match std::process::Command::new("powershell")
+    match std::process::Command::new(crate::launch::windows_program("powershell.exe"))
         .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
         // Somewhere else to stand. A child inherits our working directory —
         // the Setup directory it is here to delete — and nothing can remove its

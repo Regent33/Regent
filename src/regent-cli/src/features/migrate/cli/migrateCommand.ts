@@ -30,7 +30,7 @@ export function migrateCommand(profile: string, args: string[]): number {
       );
     default:
       printError("usage: regent migrate <hermes|openclaw> [--home <path>] [--apply]");
-      out(style.grey("  dry-run by default — shows the plan; --apply performs the import."));
+      out(style.grey("  dry-run by default: shows the plan; --apply performs the import."));
       return 1;
   }
 }
@@ -70,7 +70,7 @@ function migrateHermes(hermesHome: string, home: string, apply: boolean): number
   const fresh = skills.filter((s) => !existsSync(join(targetSkills, s.name)));
   const skipped = skills.length - fresh.length;
   out(
-    `  skills: ${style.teal(String(fresh.length))} to import → ${targetSkills}${skipped ? style.grey(`  (${skipped} already exist — kept, not overwritten)`) : ""}`,
+    `  skills: ${style.teal(String(fresh.length))} to import → ${targetSkills}${skipped ? style.grey(`  (${skipped} already here, so they stay as they are)`) : ""}`,
   );
 
   // What this importer does NOT cover yet — say so instead of half-doing it.
@@ -81,12 +81,12 @@ function migrateHermes(hermesHome: string, home: string, apply: boolean): number
     ["config", join(hermesHome, "config.yaml")],
   ] as const) {
     if (existsSync(file))
-      out(style.grey(`  ${what}: found but not imported yet — say the word and I'll add it`));
+      out(style.grey(`  ${what}: found but not imported yet. Say the word and I'll add it`));
   }
 
   if (!apply) {
     out(
-      `\n${style.grey("dry run — re-run with")} ${style.teal("--apply")} ${style.grey("to import.")}`,
+      `\n${style.grey("dry run. Re-run with")} ${style.teal("--apply")} ${style.grey("to import.")}`,
     );
     return 0;
   }
@@ -100,7 +100,7 @@ function migrateHermes(hermesHome: string, home: string, apply: boolean): number
     }
   }
   out(
-    `\n${style.pass("✓")} imported ${copied}/${fresh.length} skills — restart the deacon (or \`regent status\`) to pick them up.`,
+    `\n${style.pass("✓")} imported ${copied}/${fresh.length} skills. Regent knows them from the next command on.`,
   );
   return copied === fresh.length ? 0 : 1;
 }
@@ -116,7 +116,7 @@ function migrateOpenclaw(openclawHome: string): number {
   out(`${style.heading("Migrate from OpenClaw")} ${style.grey(openclawHome)}\n`);
   for (const name of readdirSync(openclawHome).slice(0, 20)) out(`  found: ${name}`);
   out(
-    `\n${style.warn("⚠")} the OpenClaw importer isn't implemented yet — this listing is what it would map. Ask and I'll build it against your data.`,
+    `\n${style.warn("⚠")} the OpenClaw importer isn't implemented yet: this listing is what it would map. Ask and I'll build it against your data.`,
   );
   return 1;
 }

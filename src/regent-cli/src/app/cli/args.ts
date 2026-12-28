@@ -3,13 +3,12 @@
 
 /**
  * True when a token is an option rather than a positional. A leading `-` is not
- * enough on its own: `-` means stdin, `--` ends option parsing, and `-3` is a
- * negative number. Getting this wrong is how "unknown option" ends up reported
- * as "unknown command".
+ * enough on its own: `-` means stdin, `--` ends option parsing, `-3` is a
+ * negative number and `- buy milk` is somebody's words. Getting this wrong is
+ * how "unknown option" ends up reported as "unknown command".
  */
 export function looksLikeOption(token: string): boolean {
-  if (!token.startsWith("-") || token === "-" || token === "--") return false;
-  return !/^-\d/.test(token);
+  return /^--?[A-Za-z][\w-]*(=|$)/.test(token);
 }
 
 export interface GlobalArgs {
@@ -26,8 +25,23 @@ export interface GlobalArgs {
   readonly error: string | null;
 }
 
-/** Pull the global -p/--profile flag out of argv, returning it and the rest. */
-export function extractProfile(argv: readonly string[]): GlobalArgs {
+/**
+ * A profile is one folder under ~/.regent-profiles, so its name is one folder
+ * name. `..`, a slash or a drive letter would point somewhere else, and
+ * `profile delete .. --force` would have emptied the user's own home folder.
+ * Windows drops a trailing dot or space, so those are refused too.
+ */
+export function validName(name: string): boolean {
+  return !/[\\/:*?"<>|]|[. ]$/.test(name) && !name.includes("\0");
+}
+
+export const BAD_NAME = "is not a profile name: use letters, numbers, - and _";
+
+/** Which separate Regent a command is for. The last two are its older names. */
+const SPACE_FLAGS = ["--space", "--profile", "-p"];
+
+/** Pull the global --space flag out of argv, returning it and the rest. */
+export function extractSpace(argv: readonly string[]): GlobalArgs {
   const rest: string[] = [];
   let profile = "";
   let afterTerminator = false;
@@ -52,20 +66,21 @@ export function extractProfile(argv: readonly string[]): GlobalArgs {
       if (rest.length === 0) commandIsLiteral = true;
       continue;
     }
-    if (a === "-p" || a === "--profile") {
-      // Swallowing the next token blindly turned `regent --profile --help`
-      // into a profile named "--help" and opened chat instead of printing help.
+    if (SPACE_FLAGS.includes(a)) {
+      // Swallowing the next token blindly turned `regent --space --help` into a
+      // space named "--help" and opened chat instead of printing help.
       const value = argv[i + 1];
-      if (value === undefined || looksLikeOption(value)) {
-        return fail(`${a} requires a profile name`);
-      }
+      if (value === undefined || looksLikeOption(value)) return fail(`${a} needs a name`);
+      if (!validName(value)) return fail(`"${value}" ${BAD_NAME}`);
       profile = value;
       i++;
       continue;
     }
-    if (a.startsWith("--profile=")) {
-      const value = a.slice("--profile=".length);
-      if (value === "") return fail("--profile= requires a profile name");
+    const inline = SPACE_FLAGS.find((flag) => flag.startsWith("--") && a.startsWith(`${flag}=`));
+    if (inline) {
+      const value = a.slice(inline.length + 1);
+      if (value === "") return fail(`${inline}= needs a name`);
+      if (!validName(value)) return fail(`"${value}" ${BAD_NAME}`);
       profile = value;
       continue;
     }
@@ -103,6 +118,25 @@ export function unknownFlags(args: readonly string[], spec: Record<string, FlagS
   return unknown;
 }
 
+/** The option in `args` whose value was forgotten: it ends the line, or another
+ * of the command's options follows. Ignored, it did half of what was asked. */
+export function withoutValue(
+  args: readonly string[],
+  spec: Record<string, FlagSpec>,
+): string | undefined {
+  const all = Object.entries(spec);
+  const known = (token: string) =>
+    all.find(([name, { alias }]) => token === `--${name}` || (alias && token === `-${alias}`))?.[1];
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i] ?? "";
+    if (token === "--") return undefined;
+    if (known(token)?.type !== "string") continue;
+    const value = args[++i];
+    if (value === undefined || known(value)) return token;
+  }
+  return undefined;
+}
+
 export interface FlagSpec {
   readonly type: "string" | "boolean";
   readonly alias?: string;
@@ -121,6 +155,10 @@ export function parseFlags(
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === undefined) continue;
+    if (a === "--") {
+      positionals.push(...args.slice(i + 1));
+      break;
+    }
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
       const name = eq >= 0 ? a.slice(2, eq) : a.slice(2);

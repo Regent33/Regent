@@ -14,19 +14,30 @@ regent-embed    = { path = "../regent-embed" }
 regent-skills   = { path = "../regent-skills" }
 regent-cron     = { path = "../regent-cron" }
 regent-jobs     = { path = "../regent-jobs" }
+regent-import   = { path = "../regent-import" }
 regent-providers = { path = "../regent-providers" }
-regent-speech   = { path = "../regent-speech" }
+regent-speech   = { path = "../regent-speech", features = ["riva"] }
 regent-tools    = { path = "../regent-tools" }
+regent-media    = { path = "../regent-media" }
 regent-agent    = { path = "../regent-agent" }
 regent-code     = { path = "../regent-code" }
 regent-gateway  = { path = "../regent-gateway" }
+regent-gatekeeper = { path = "../regent-gatekeeper" }
+regent-sandbox  = { path = "../regent-sandbox" }
 async-trait.workspace = true
 axum.workspace = true
 base64.workspace = true
 portable-pty.workspace = true
 ed25519-dalek.workspace = true
 hex.workspace = true
+# image.get re-encodes oversized/non-web previews. Same crate and default
+# features regent-tools already builds, so no new code enters the lockfile.
+image.workspace = true
 reqwest.workspace = true
+# The ID token and the proof of a ChatGPT sign-in. Both already ship with the
+# messaging apps.
+jsonwebtoken.workspace = true
+sha2.workspace = true
 serde           = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 chrono.workspace = true
@@ -40,6 +51,14 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# The messaging apps played on this computer: their signatures (the crates the
+# adapters check them with) and Discord's web socket.
+axum = { workspace = true, features = ["ws"] }
+futures-util.workspace = true
+hmac.workspace = true
+rand_core = { version = "0.6", features = ["getrandom"] }
+rsa.workspace = true
+sha1.workspace = true
 # The PTY integration test decodes what the reader pump emits.
 base64.workspace = true
 or-core.workspace = true
@@ -53,3 +72,8 @@ tower.workspace = true
 [[bin]]
 name = "regent-deacon"
 path = "src/bin/regent-deacon/main.rs"
+
+# The same engine, answering in the messaging apps.
+[[bin]]
+name = "regent-gateway"
+path = "src/bin/regent-gateway/main.rs"

@@ -1,8 +1,8 @@
 // ANSI styling for one-shot (non-Ink) command output, derived from the palette.
 // Disabled when stdout isn't a TTY or NO_COLOR is set, so piped output is clean.
-import { palette } from "@shared/ui/tokens/theme.ts";
+import { palette, plain } from "@shared/ui/tokens/theme.ts";
 
-const enabled = process.stdout.isTTY === true && !process.env.NO_COLOR;
+const enabled = process.stdout.isTTY === true && !plain;
 
 function rgb(hex: string): string {
   const h = hex.replace("#", "");

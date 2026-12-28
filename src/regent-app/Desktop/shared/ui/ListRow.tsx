@@ -25,16 +25,17 @@ export function ListRow({
   return (
     <button
       type="button"
-      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-2.5 text-left transition-colors duration-100 ${
+      aria-current={active ? true : undefined}
+      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left transition-colors duration-100 ${
         dense ? 'py-1' : 'py-1.5'
       } ${
-        active ? 'bg-hover text-text-primary' : 'text-text-secondary hover:bg-hover hover:text-text-primary'
+        active ? 'bg-sel font-[550] text-text-primary shadow-[inset_0_1px_0_var(--edge)]' : 'text-text-secondary hover:bg-hover hover:text-text-primary'
       } ${className}`}
       {...props}
     >
       {icon !== undefined && <span className="shrink-0 text-text-tertiary">{icon}</span>}
       <span className="min-w-0 flex-1">
-        <span className={`block truncate ${dense ? 'text-[13px]' : 'text-sm'}`}>
+        <span className={`block truncate ${dense ? 'text-[13px]' : 'text-[13.5px]'}`}>
           {label}
         </span>
         {description !== undefined && (

@@ -1,12 +1,15 @@
 //! Sentence-boundary streaming: the reply arrives token-by-token, and TTS
-//! starts on sentence 1 while the model is still writing. Port of the
-//! `[.!?…](\s|$)` loop in web_call.py's `/call/turn` emitter.
+//! starts on sentence 1 while the model is still writing. A sentence ends at
+//! `[.!?…](\s|$)`.
+
+use super::opening::first_pause;
 
 /// Accumulates streamed text deltas and yields complete sentences as they
 /// close. `flush()` returns any trailing partial sentence at end-of-turn.
 #[derive(Default)]
 pub struct SentenceSplitter {
     pending: String,
+    begun: bool,
 }
 
 impl SentenceSplitter {
@@ -24,7 +27,19 @@ impl SentenceSplitter {
             let rest = self.pending.split_off(end);
             out.push(std::mem::replace(&mut self.pending, rest));
         }
+        self.begun |= !out.is_empty();
         out
+    }
+
+    /// The first words of the answer, up to a pause, while its first sentence
+    /// is still being written. Once.
+    pub fn opening(&mut self) -> Option<String> {
+        if self.begun {
+            return None;
+        }
+        let rest = self.pending.split_off(first_pause(&self.pending)?);
+        self.begun = true;
+        Some(std::mem::replace(&mut self.pending, rest))
     }
 
     /// The trailing partial sentence (no closing punctuation), if any.
@@ -71,6 +86,19 @@ mod tests {
         let out = s.push("One. Two! Three… tail");
         assert_eq!(out.as_slice(), ["One. ", "Two! ", "Three… "]);
         assert_eq!(s.flush().as_deref(), Some("tail"));
+    }
+
+    #[test]
+    fn only_the_first_sentence_can_start_before_it_is_written() {
+        let mut s = SentenceSplitter::new();
+        assert!(s.push("It closes at six on Fridays, so").is_empty());
+        assert_eq!(s.opening(), None, "too early to tell");
+        assert!(s.push(" you still have").is_empty());
+        let first = s.opening().unwrap();
+        assert_eq!(first, "It closes at six on Fridays,");
+        assert_eq!(s.push(" time. Bring the card, or").len(), 1);
+        assert!(s.push(" they won't let you in").is_empty());
+        assert_eq!(s.opening(), None, "once");
     }
 
     #[test]

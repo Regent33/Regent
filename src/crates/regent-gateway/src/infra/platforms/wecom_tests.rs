@@ -47,26 +47,24 @@ fn verify_request_accepts_valid_and_rejects_tampering() {
                  <MsgType><![CDATA[text]]></MsgType><Content><![CDATA[hi]]></Content></xml>";
     let blob = wechat_crypto::encrypt(&key, inner.as_bytes(), "corpid");
     let body = format!("<xml><Encrypt><![CDATA[{blob}]]></Encrypt></xml>");
-    let sig = wechat_crypto::signature(&["tok", "1700000000", "n1", &blob]);
-    let url = format!("https://x/webhook/wecom?msg_signature={sig}&timestamp=1700000000&nonce=n1");
-    let ok = WebhookRequest {
-        url: &url,
-        body: body.as_bytes(),
-        signature: None,
-        timestamp: None,
-        nonce: None,
+    let now = chrono::Utc::now().timestamp().to_string();
+    let url = |sig: &str, ts: &str| {
+        format!("https://x/webhook/wecom?msg_signature={sig}&timestamp={ts}&nonce=n1")
     };
-    assert!(adapter.verify_request(&ok));
-
-    let bad_url = "https://x/webhook/wecom?msg_signature=deadbeef&timestamp=1700000000&nonce=n1";
-    let bad = WebhookRequest {
-        url: bad_url,
-        body: body.as_bytes(),
-        signature: None,
-        timestamp: None,
-        nonce: None,
+    let sign = |ts: &str| wechat_crypto::signature(&["tok", ts, "n1", &blob]);
+    let accepts = |url: String| {
+        adapter.verify_request(&WebhookRequest {
+            url: &url,
+            body: body.as_bytes(),
+            signature: None,
+            timestamp: None,
+            nonce: None,
+        })
     };
-    assert!(!adapter.verify_request(&bad));
+    assert!(accepts(url(&sign(&now), &now)));
+    assert!(!accepts(url("deadbeef", &now)));
+    let old = "1700000000";
+    assert!(!accepts(url(&sign(old), old)), "recorded and sent again");
 }
 
 #[test]
@@ -86,14 +84,15 @@ fn parse_webhook_decrypts_text_message() {
 }
 
 #[test]
-fn parse_webhook_skips_non_text_and_errors_on_undecryptable() {
+fn a_picture_is_said_to_be_one_and_nonsense_is_an_error() {
     let key = aes_key();
     let adapter = adapter();
     let inner = "<xml><FromUserName><![CDATA[u]]></FromUserName>\
                  <MsgType><![CDATA[image]]></MsgType></xml>";
     let blob = wechat_crypto::encrypt(&key, inner.as_bytes(), "corpid");
     let body = format!("<xml><Encrypt><![CDATA[{blob}]]></Encrypt></xml>");
-    assert!(adapter.parse_webhook(body.as_bytes()).unwrap().is_empty());
+    let events = adapter.parse_webhook(body.as_bytes()).unwrap();
+    assert!(events[0].text.contains("sent a picture"), "{events:?}");
 
     // No <Encrypt> at all → empty (not a WeCom message envelope).
     assert!(adapter.parse_webhook(b"<xml/>").unwrap().is_empty());

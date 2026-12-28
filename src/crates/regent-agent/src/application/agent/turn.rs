@@ -2,20 +2,30 @@
 //! tools → observe → check stop conditions. Stop conditions (budget,
 //! interrupt) are checked here, never left to the model. Compression runs as a
 //! child-session split, never by mutating history.
-//! Split across: model_call.rs (request + usage), output_check.rs (repair
+//! Split across: model_call.rs (request + usage), ask_model.rs (the round
+//! trip), output_check.rs (repair
 //! retries), dispatch.rs (doom-loop guard + tool execution).
 
 use super::telemetry::elapsed_ms;
 use super::{Agent, TurnTimings};
-use output_check::{OutputCheck, RetryState};
+use crate::application::delegation::share::Spent;
+use crate::domain::prompts::{STUCK_PROMPT, WRAP_UP_PROMPT};
+use goes_on::on_the_way;
+use output_check::{GO_ON, OutputCheck, RetryState};
 use regent_kernel::{ChatMessage, RegentError};
 use std::time::Instant;
 
+mod ask_model;
 mod dispatch;
+pub(crate) mod early_steps;
+mod goes_on;
+mod loop_guard;
 mod model_call;
 mod output_check;
 mod promise_check;
+mod spoken_point;
 mod turn_support;
+mod ultra;
 mod wrap_up;
 
 /// The interrupt flavour of `NO_REPLY`: says WHO stopped it, so the model
@@ -28,6 +38,16 @@ impl Agent {
     /// background review fork (if configured) is spawned, fire-and-forget,
     /// never blocking the reply.
     pub async fn run_turn(&mut self, user_text: &str) -> Result<String, RegentError> {
+        self.run_turn_within(user_text, Spent::default()).await
+    }
+
+    /// The same for an agent of a turn: what it uses is counted with that turn.
+    pub(crate) async fn run_turn_within(
+        &mut self,
+        user_text: &str,
+        spent: Spent,
+    ) -> Result<String, RegentError> {
+        self.spent = spent;
         // A single message no window can hold fails HERE, with an actionable
         // message, instead of burning a provider call on a guaranteed 400 —
         // compaction can't shrink one message it must protect. Same chars/4
@@ -54,6 +74,7 @@ impl Agent {
         self.timings = TurnTimings::default();
         let clock = Instant::now();
         let result = self.run_turn_inner(user_text).await;
+        self.context_notes.show(None);
         // A successful turn is always review-worthy. A failed/interrupted turn is
         // only worth reviewing if it left a *partial tool exchange* (settling
         // pending tools produced rows) — a turn that reverted to pre-turn state
@@ -77,12 +98,21 @@ impl Agent {
             for msg in settled {
                 let _ = self.persist(msg, None, None).await;
             }
-            let note = if matches!(&result, Err(RegentError::Interrupted)) {
+            let by_user = matches!(&result, Err(RegentError::Interrupted));
+            let note = if by_user {
                 INTERRUPTED_NOTE
             } else {
                 regent_kernel::NO_REPLY
             };
-            if let Some(msg) = self.transcript.close_trailing_user(note) {
+            // They read these words, so they stay: reopened, a stopped chat
+            // said only that it was stopped (2026-12-27).
+            let half = std::mem::take(self.half_said.get_mut().unwrap_or_else(|e| e.into_inner()));
+            let closed = if half.trim().is_empty() {
+                self.transcript.close_trailing_user(note)
+            } else {
+                self.transcript.close_half_said(&half, by_user)
+            };
+            if let Some(msg) = closed {
                 let _ = self.persist(msg, None, None).await;
             }
         }
@@ -102,6 +132,7 @@ impl Agent {
         let user = ChatMessage::user(user_text);
         self.transcript.push(user.clone())?;
         self.persist(user, None, None).await?;
+        self.attach_prefetched(user_text).await?;
 
         // Built once per turn from the same catalog — byte-stable ordering.
         // `mut` only so the reasoning-only recovery can rebuild it after
@@ -110,9 +141,6 @@ impl Agent {
         let mut definitions = self.catalog.definitions();
         self.turn_api_calls = 0;
         self.last_turn_budget_exhausted = false;
-        self.last_turn_input_tokens = 0;
-        self.last_turn_output_tokens = 0;
-        self.last_turn_usage_complete = true;
         self.last_request_input_tokens = None;
         self.last_turn_cache_read = None;
         self.last_turn_cache_write = None;
@@ -124,11 +152,8 @@ impl Agent {
         // Model the current provider answers as, captured before the loop: a
         // change mid-turn means the fallback chain failed over (SPL §3.2).
         let start_model = self.provider.model().to_owned();
-        // Per-turn token spend, summed across model calls (W2.4 cost ceiling).
-        let mut turn_tokens: u64 = 0;
-        // Gap L1: the last two batches' shapes ((name, args) per call) —
-        // enough to spot the third identical single-call in a row.
-        let mut recent_batches: Vec<Vec<(String, String)>> = Vec::new();
+        // Gap L1, widened: repeated calls this turn (see `loop_guard`).
+        let mut guard = loop_guard::LoopGuard::default();
         let mut retry = RetryState::new();
 
         loop {
@@ -136,21 +161,21 @@ impl Agent {
                 return Err(RegentError::Interrupted);
             }
             if self.turn_api_calls >= self.config.max_iterations {
-                return self.budget_wrap_up().await;
+                return self.budget_wrap_up(WRAP_UP_PROMPT).await;
             }
             // Per-turn token ceiling: halt before spending past the cap (the
             // call that crosses it completes; the next iteration stops here).
-            if let Some(ceiling) = self.config.max_turn_tokens
-                && turn_tokens >= u64::from(ceiling)
-            {
+            if self.spent.reaches(self.config.max_turn_tokens) {
                 tracing::warn!(
-                    turn_tokens,
-                    ceiling,
+                    ceiling = self.config.max_turn_tokens,
                     api_calls = self.turn_api_calls,
                     "per-turn token ceiling reached — wrapping up turn"
                 );
-                return self.budget_wrap_up().await;
+                return self.budget_wrap_up(WRAP_UP_PROMPT).await;
             }
+            // A model switch since the last call (a long job) lands now, before
+            // compaction sizes against the window of whoever answers next.
+            self.refresh_provider();
             // History-side levers in tier order (§3.8 + gap C3): stub stale
             // tool results, then collapse older exchanges' fat arguments —
             // both push the compaction trigger below out further.
@@ -165,15 +190,17 @@ impl Agent {
                 .compact_ms
                 .saturating_add(elapsed_ms(compaction));
 
-            let response = self.call_model(&definitions, &retry, &start_model).await?;
-            turn_tokens += u64::from(response.usage.prompt_tokens)
-                + u64::from(response.usage.completion_tokens);
+            let response = self
+                .call_model(&mut definitions, &retry, &start_model)
+                .await?;
 
-            let assistant = response.message;
+            let mut assistant = response.message;
+            let goes_on = on_the_way(&mut assistant);
             match self.check_model_output(&assistant, &mut definitions, &mut retry)? {
                 OutputCheck::Retry => continue,
                 OutputCheck::Proceed => {}
             }
+            retry.go_on = goes_on.then_some(GO_ON);
             let completion_tokens = i64::from(response.usage.completion_tokens);
             self.transcript.push(assistant.clone())?;
             self.persist(
@@ -184,16 +211,30 @@ impl Agent {
             .await?;
 
             if assistant.tool_calls.is_empty() {
+                // Said while this answer was written: the turn goes on.
+                if self.between_steps().await? {
+                    continue;
+                }
                 return Ok(assistant.content.unwrap_or_default());
             }
 
-            self.dispatch_tools(
-                &assistant,
-                &mut recent_batches,
-                &mut definitions,
-                &mut retry,
-            )
-            .await?;
+            self.say_meanwhile(&assistant, &mut retry);
+            self.dispatch_tools(&assistant, &mut guard, &mut definitions, &mut retry)
+                .await?;
+            if let Some(spoken) = self.said_while_showing(&assistant) {
+                if !self.only_began(&assistant, &spoken) {
+                    return self.finish_spoken(&assistant, spoken).await;
+                }
+                self.say_ahead(&assistant, &spoken, &mut retry);
+            }
+            if guard.stuck() {
+                tracing::warn!(
+                    api_calls = self.turn_api_calls,
+                    "turn stuck repeating lookups — wrapping up"
+                );
+                return self.budget_wrap_up(STUCK_PROMPT).await;
+            }
+            self.between_steps().await?;
         }
     }
 }

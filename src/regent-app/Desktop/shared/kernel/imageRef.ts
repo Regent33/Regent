@@ -1,7 +1,7 @@
 // What kind of image reference a `src` is, so the renderer knows whether the
 // webview can load it directly or has to ask the deacon for the bytes.
 //
-// The Tauri CSP allows `img-src 'self' data: blob: https:` and carries NO
+// The Tauri CSP allows `img-src 'self' data: blob:` plus `PICTURE_SITES`, and no
 // `asset:` scheme, and the webview has no filesystem access — so a local path
 // (`C:\…\shot.png`, `/home/me/.regent/artifacts/…`, a bare `shot.png` chip on
 // a staged attachment) can only render once `image.get` has inlined it as a
@@ -10,16 +10,35 @@
 export type ImageKind =
   /** Already carries its own bytes — render as-is (`data:`, `blob:`). */
   | "inline"
-  /** A remote URL the CSP permits — render as-is. */
+  /** On one of `PICTURE_SITES` — render as-is. */
   | "remote"
+  /** On any other site: never asked for without the person's click. */
+  | "elsewhere"
   /** A filesystem path — needs `image.get` before it can be shown. */
   | "local";
 
 export interface ImageRef {
   readonly kind: ImageKind;
   /** The reference with any `file://` wrapper unwound — what `image.get`
-   * takes as its `path`. Unchanged for `inline`/`remote`. */
+   * takes as its `path`. Unchanged for every other kind. */
   readonly path: string;
+}
+
+/** The only sites a picture loads from by itself: where `show_media` and the
+ * topic pictures come from, and YouTube's thumbnails. A picture's address can
+ * carry words to whoever owns the site, and a web page can talk the model into
+ * writing one, so everywhere else waits for a click. The CSP's `img-src` holds
+ * the same list, which covers diagrams and anything else that draws. */
+export const PICTURE_SITES = ["*.wikimedia.org", "i.ytimg.com"] as const;
+
+/** Whether the picture at `url` may load without a click. */
+export function loadsByItself(url: string): boolean {
+  if (!URL.canParse(url)) return false;
+  const { protocol, hostname } = new URL(url);
+  return (
+    protocol === "https:" &&
+    PICTURE_SITES.some((site) => (site.startsWith("*") ? hostname.endsWith(site.slice(1)) : hostname === site))
+  );
 }
 
 /** `scheme:` at the very start, lowercased ("" when there is none). A Windows
@@ -48,7 +67,7 @@ export function classifyImageSrc(src: string): ImageRef {
   if (scheme === "data" || scheme === "blob") return { kind: "inline", path };
   // `https:` only. `http:` is blocked by the CSP anyway, so calling it remote
   // would render a permanent broken image instead of the error card.
-  if (scheme === "https") return { kind: "remote", path };
+  if (scheme === "https") return { kind: loadsByItself(path) ? "remote" : "elsewhere", path };
   if (scheme === "file") return { kind: "local", path: fromFileUrl(path) };
   // Every other scheme (`http:`, `asset:`, `javascript:`, …) is something the
   // page must not load; the deacon then refuses it as an unreadable path.
@@ -61,7 +80,15 @@ export function classifyImageSrc(src: string): ImageRef {
 
 /** Extensions the deacon's `image.get` will inline (its `classify_kind`
  * image bucket) — the test for "should this attachment show as a picture?". */
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|tiff?|avif)$/i;
 
 /** True when a file name reads as an image the app can show inline. */
 export const isImageName = (name: string): boolean => IMAGE_EXT.test(name.trim());
+
+/** The same reference, written in a file of `folder` (`notes/`): a bare name
+ * lies beside the file, and no site is asked for a picture without a click. */
+export function inFile(ref: ImageRef, folder: string): ImageRef {
+  if (ref.kind === "remote") return { kind: "elsewhere", path: ref.path };
+  const bare = ref.kind === "local" && !/^([a-z]:)?[\\/~]/i.test(ref.path);
+  return bare ? { kind: "local", path: folder + ref.path.replace(/^\.\//, "") } : ref;
+}

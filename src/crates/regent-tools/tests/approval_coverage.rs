@@ -62,50 +62,9 @@ impl TerminalBackend for RecordingBackend {
     }
 }
 
-/// Every tool `core_catalog()` registers, classified by whether it consults the
-/// approval gate. A tool added or renamed without a decision fails this test —
-/// that is the entire point. `false` is not an accusation; it records that the
-/// tool runs unprompted, which is a choice someone has to have made on purpose.
-const GATED: &[&str] = &[
-    "terminal",     // only when detect_dangerous_command matches
-    "control_app",  // every action
-    "computer_use", // mutating actions (registered only with REGENT_COMPUTER_USE=1)
-];
-
-const UNGATED: &[&str] = &[
-    // Read-only.
-    "read_file",
-    "read_document",
-    "search_files",
-    "glob",
-    "ls",
-    "current_time",
-    "web_search",
-    "web_fetch",
-    "vision_analyze",
-    "video_analyze",
-    "camera_capture",
-    // Everyday toolset — pure computation or a read-only third-party lookup.
-    "calc",
-    "convert",
-    "date_calc",
-    "dictionary",
-    "qr_code",
-    "random_gen",
-    "reminder",
-    "sun_moon",
-    "weather",
-    "world_time",
-    // MUTATING AND UNGATED. Each of these writes to the workspace or acts
-    // outward without ever reaching the approval handler.
-    "write_file",
-    "file_edit",
-    "apply_patch",
-    "create_document",
-    "image_generation",
-    "open_url",
-    "play",
-];
+#[path = "approval_coverage/postures.rs"]
+mod postures;
+use postures::{GATED, UNGATED};
 
 #[test]
 fn every_registered_core_tool_has_a_recorded_approval_posture() {

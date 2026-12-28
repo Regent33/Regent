@@ -3,6 +3,7 @@
 //! user automatically. Best-effort and fire-and-forget: a failure here never
 //! affects the tool that produced the file. Off with `REGENT_REVEAL_FILES=0`.
 
+use crate::infra::child::prep_std;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
@@ -51,32 +52,35 @@ fn spawn_reveal(path: &Path) -> std::io::Result<()> {
         use std::os::windows::process::CommandExt;
         let mut command = Command::new("explorer");
         command.raw_arg(format!("/select,\"{}\"", path.display()));
-        command.spawn().map(|_| ())
+        prep_std(&mut command).spawn().map(|_| ())
     }
     #[cfg(target_os = "macos")]
     {
-        Command::new("open").arg("-R").arg(path).spawn().map(|_| ())
+        prep_std(Command::new("open").arg("-R").arg(path))
+            .spawn()
+            .map(|_| ())
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         // Prefer the FreeDesktop "show items" (selects the file in the active file
         // manager); fall back to opening the parent folder with xdg-open.
         let uri = format!("file://{}", path.display());
-        let shown = Command::new("dbus-send")
-            .args([
-                "--dest=org.freedesktop.FileManager1",
-                "--type=method_call",
-                "/org/freedesktop/FileManager1",
-                "org.freedesktop.FileManager1.ShowItems",
-                &format!("array:string:{uri}"),
-                "string:",
-            ])
-            .spawn();
+        let shown = prep_std(Command::new("dbus-send").args([
+            "--dest=org.freedesktop.FileManager1",
+            "--type=method_call",
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1.ShowItems",
+            &format!("array:string:{uri}"),
+            "string:",
+        ]))
+        .spawn();
         if shown.is_ok() {
             return Ok(());
         }
         let dir = path.parent().unwrap_or(path);
-        Command::new("xdg-open").arg(dir).spawn().map(|_| ())
+        prep_std(Command::new("xdg-open").arg(dir))
+            .spawn()
+            .map(|_| ())
     }
 }
 

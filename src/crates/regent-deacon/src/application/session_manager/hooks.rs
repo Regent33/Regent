@@ -6,166 +6,17 @@ use crate::domain::entities::RpcNotification;
 use async_trait::async_trait;
 use regent_agent::Agent;
 use regent_kernel::RegentError;
-use regent_kernel::contracts::questionnaire::{Questionnaire, QuestionnaireAnswer, render_text};
-use regent_tools::{
-    ApprovalDecision, ApprovalHandler, DeliverySink, DispatchHook, text_decision_to_answer,
-};
+use regent_tools::{DeliverySink, DispatchHook};
 use serde_json::json;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
-use tokio::sync::{Mutex, oneshot};
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
-
-/// What resolves a parked request. One slot serves both because only one thing
-/// can be in front of the human at a time — a questionnaire carries ALL its
-/// questions, so "1 of 3" is a stepper inside one request, not three of them.
-#[derive(Debug)]
-pub(super) enum ApprovalReply {
-    /// `approval.respond` — the verdict plus optional free text: deny-feedback
-    /// for a tool gate (gap S6), or the answer to a plain `ask_user` (gap T4).
-    Verdict {
-        approved: bool,
-        feedback: Option<String>,
-    },
-    /// `question.respond` — a typed answer to a structured questionnaire.
-    Question(Box<QuestionnaireAnswer>),
-}
-
-pub(super) type ApprovalTx = oneshot::Sender<ApprovalReply>;
-
-/// Bridges a tool approval request to the client over JSON-RPC: emits
-/// `approval.request`, then blocks on a oneshot resolved by `approval.respond`
-/// (deny on timeout — never proceed without an explicit yes).
-pub(super) struct RpcApprovalHandler {
-    /// Filled after `Agent::new` returns (the agent generates the id).
-    pub(super) session_id: Arc<OnceLock<String>>,
-    pub(super) out_tx: OutboundTx,
-    pub(super) pending: Arc<Mutex<Option<ApprovalTx>>>,
-    /// The connected client declared `capabilities: ["questions"]` on
-    /// `session.create`. False → a structured question is rendered as numbered
-    /// text down the existing `approval.request` path, so a shipped CLI or app
-    /// keeps working unchanged against a new deacon.
-    pub(super) supports_questions: Arc<AtomicBool>,
-}
-
-impl RpcApprovalHandler {
-    /// Park a oneshot in the session's single pending slot and emit `notif`.
-    async fn park_and_emit(
-        &self,
-        method: &str,
-        params: serde_json::Value,
-    ) -> oneshot::Receiver<ApprovalReply> {
-        let (tx, rx) = oneshot::channel();
-        *self.pending.lock().await = Some(tx);
-        if let Ok(line) = serde_json::to_string(&RpcNotification::new(method, params)) {
-            self.out_tx.send(line).ok();
-        }
-        rx
-    }
-
-    /// Whether the connected client declared it can render a question card.
-    pub(super) fn supports_questions(&self) -> bool {
-        self.supports_questions.load(Ordering::Acquire)
-    }
-
-    fn sid(&self) -> String {
-        self.session_id.get().cloned().unwrap_or_default()
-    }
-}
-
-#[async_trait]
-impl ApprovalHandler for RpcApprovalHandler {
-    async fn request(&self, tool: &str, action: &str, reason: &str) -> ApprovalDecision {
-        let sid = self.sid();
-        let rx = self
-            .park_and_emit(
-                "approval.request",
-                json!({ "session_id": sid, "tool": tool, "action": action, "reason": reason }),
-            )
-            .await;
-
-        match tokio::time::timeout(APPROVAL_TIMEOUT, rx).await {
-            Ok(Ok(ApprovalReply::Verdict { approved: true, .. })) => ApprovalDecision::Approve,
-            // A denial carrying text steers the model (gap S6) — and doubles
-            // as the free-text answer channel for `ask_user`.
-            Ok(Ok(ApprovalReply::Verdict {
-                feedback: Some(feedback),
-                ..
-            })) if !feedback.trim().is_empty() => ApprovalDecision::DenyWithFeedback(feedback),
-            Ok(Ok(ApprovalReply::Verdict { .. })) => ApprovalDecision::Deny,
-            // A card answer arriving at a plain gate: any answer at all means
-            // the human acted, so treat it as the text they gave rather than
-            // stalling the turn to a timeout.
-            Ok(Ok(ApprovalReply::Question(answer))) => {
-                if answer.cancelled {
-                    ApprovalDecision::Deny
-                } else {
-                    ApprovalDecision::Approve
-                }
-            }
-            _ => {
-                *self.pending.lock().await = None;
-                ApprovalDecision::Deny
-            }
-        }
-    }
-
-    async fn request_structured(&self, questionnaire: &Questionnaire) -> QuestionnaireAnswer {
-        // An old client never learned `question.request`; sending it one would
-        // stall the turn for the full timeout with nothing on screen.
-        if !self.supports_questions.load(Ordering::Acquire) {
-            let decision = self
-                .request("ask_user", &render_text(questionnaire), "")
-                .await;
-            return text_decision_to_answer(questionnaire, &decision);
-        }
-
-        let sid = self.sid();
-        let rx = self
-            .park_and_emit(
-                "question.request",
-                json!({ "session_id": sid, "questionnaire": questionnaire }),
-            )
-            .await;
-
-        let cancelled = || QuestionnaireAnswer {
-            questionnaire_id: questionnaire.id.clone(),
-            answers: Vec::new(),
-            cancelled: true,
-        };
-        match tokio::time::timeout(APPROVAL_TIMEOUT, rx).await {
-            // A stale card answering a newer question would put the wrong
-            // words in the user's mouth — drop it and let the turn proceed
-            // on "no answer".
-            Ok(Ok(ApprovalReply::Question(answer)))
-                if answer.questionnaire_id == questionnaire.id =>
-            {
-                *answer
-            }
-            // A client that only knows approvals still resolves the turn.
-            Ok(Ok(ApprovalReply::Verdict { approved, feedback })) => text_decision_to_answer(
-                questionnaire,
-                &match (approved, feedback) {
-                    (true, _) => ApprovalDecision::Approve,
-                    (false, Some(text)) if !text.trim().is_empty() => {
-                        ApprovalDecision::DenyWithFeedback(text)
-                    }
-                    (false, _) => ApprovalDecision::Deny,
-                },
-            ),
-            Ok(Ok(ApprovalReply::Question(_))) => cancelled(),
-            _ => {
-                *self.pending.lock().await = None;
-                cancelled()
-            }
-        }
-    }
-}
+mod approval;
+mod spelled;
+pub(super) use approval::{ApprovalReply, ApprovalTx, RpcApprovalHandler};
 
 /// Emits `tool.start` / `tool.complete` around every dispatch (the ADR-011
 /// event surface; the CLI renders these as activity lines).
@@ -233,12 +84,23 @@ pub(crate) fn code_detail(tool: &str, args: &serde_json::Value) -> Option<serde_
     }
 }
 
+/// How many agents this call starts, for the row that shows it.
+fn agents_started(tool: &str, args: &serde_json::Value) -> Option<usize> {
+    let tasks = args.get("tasks").and_then(serde_json::Value::as_array);
+    (tool == "delegate_task").then(|| tasks.map_or(1, Vec::len))
+}
+
 impl DispatchHook for RpcToolHook {
     fn before_dispatch(&self, tool: &str, args: &serde_json::Value) {
         let sid = self.session_id.get().cloned().unwrap_or_default();
         // `args_summary` (additive): the serialized tool input, truncated — so
         // the CLI can disclose *what* a tool was called with, not just its name.
-        let args_summary = summarize(&args.to_string());
+        let mut shown = args.clone();
+        if let Some(shown) = shown.as_object_mut() {
+            // Regent's own wish, not the model's.
+            shown.remove("attach");
+        }
+        let args_summary = summarize(&shown.to_string());
         self.emit(
             "tool.start",
             json!({
@@ -246,6 +108,7 @@ impl DispatchHook for RpcToolHook {
                 "tool": tool,
                 "args_summary": args_summary,
                 "args_detail": code_detail(tool, args),
+                "agents": agents_started(tool, args),
             }),
         );
     }
@@ -329,6 +192,11 @@ pub(super) struct SessionEntry {
     /// block never gains a post-freeze entry, so without this the same memory
     /// is re-prepended on every later turn that recalls it [co-audit].
     pub(super) canary_seen: Arc<std::sync::Mutex<HashSet<String>>>,
+    /// Part B: where Jev's `using-superpowers` note is delivered. A clone of
+    /// the agent's handle, so it works while a turn holds the agent's lock.
+    pub(super) context_notes: regent_agent::ContextNotes,
+    /// Where the tools Jev says a turn needs are offered. A clone, like the above.
+    pub(super) early_tools: regent_agent::EarlyTools,
 }
 
 /// Deacon-native delivery sink for `send_message`: the connected surface *is*

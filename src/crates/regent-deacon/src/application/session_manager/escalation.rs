@@ -23,9 +23,9 @@ impl SessionManager {
     ) -> Result<(), DeaconError> {
         let sid_cell = Arc::new(OnceLock::new());
         let _ = sid_cell.set(session_id.to_string());
-        let provider = self.provider();
+        let provider = self.provider_for(conversation_key);
         let (mut catalog, _review, mut ledger) = self
-            .make_catalogs_and_prompt(&provider, &sid_cell, conversation_key, None, false)
+            .make_catalogs_and_prompt(&provider, &sid_cell, conversation_key, None, false, false)
             .await?;
         // Only a light session escalates, and only plain chat is ever born
         // light (ADR-038 P1) — so the kind here is Chat by construction. The
@@ -34,6 +34,8 @@ impl SessionManager {
         // dropped at the moment of escalation.
         super::session_ctx::register_ask_user_if_askable(
             super::lifecycle::SessionKind::Chat,
+            conversation_key,
+            self.chat_approver(conversation_key).is_some(),
             &mut catalog,
         )?;
         ledger.seal(&serde_json::to_string(&catalog.definitions()).unwrap_or_default());

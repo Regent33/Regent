@@ -66,7 +66,7 @@ echo "  REGENT_DEACON_PATH → $DEACON  (added to $PROFILE)"
 # 2) Desktop bundle — bun install, then Tauri build (frontend + native bundle).
 DESKTOP="$ROOT/src/regent-app/Desktop"
 echo "→ building the desktop app (this takes a few minutes)…"
-( cd "$DESKTOP" && bun install && bun run tauri build )
+( cd "$DESKTOP" && bun install --frozen-lockfile && bun run tauri build )
 
 # 3) Point the user at what Tauri produced.
 BUNDLE="$DESKTOP/src-tauri/target/release/bundle"

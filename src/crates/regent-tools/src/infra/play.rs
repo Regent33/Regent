@@ -28,7 +28,8 @@ pub fn definition() -> ToolDefinition {
                 "query": {
                     "type": "string",
                     "description": "What to play, e.g. 'AC/DC Thunderstruck'."
-                }
+                },
+                "say": {"type": "string", "description": "Your whole answer, if this is all they asked."}
             },
             "required": ["query"]
         }),
@@ -48,7 +49,7 @@ impl ToolExecutor for PlayTool {
         else {
             return Ok(tool_error_json("missing required parameter: query"));
         };
-        if let Some((id, title)) = resolve_video(query).await {
+        if let Ok(Some((id, title))) = resolve_video(query).await {
             let url = format!("https://www.youtube.com/watch?v={id}&autoplay=1");
             crate::infra::open_url::open(&url);
             Ok(json!({ "playing": title, "url": url }).to_string())
@@ -83,7 +84,7 @@ fn url_encode(s: &str) -> String {
 
 #[cfg(test)]
 use resolve::pick_best;
-use resolve::resolve_video;
+pub(crate) use resolve::resolve_video;
 
 mod resolve;
 mod youtube;

@@ -41,27 +41,35 @@ export function ensureHome(home: string): Result<null> {
     mkdirSync(home, { recursive: true });
     return ok(null);
   } catch (cause) {
-    return err(failure("deacon-spawn", `create REGENT_HOME ${home}`, cause));
+    return err(failure("deacon-spawn", `Regent's folder can't be made: ${home}`, cause));
   }
 }
 
 /**
  * Spawn one deacon binary and wire an RpcClient to its stdio. Does NOT health-
  * probe — the caller does that and closes the returned client if it fails.
+ * `extra` goes on top of the normal environment.
  */
-export function spawnDeaconChild(deaconPath: string, home: string): Result<SpawnedDeacon> {
+export function spawnDeaconChild(
+  deaconPath: string,
+  home: string,
+  extra: Readonly<Record<string, string>> = {},
+): Result<SpawnedDeacon> {
   let child: ChildProcess;
   try {
     // stderr piped (not "inherit"/"ignore"): we drain it ourselves so the pipe
     // never blocks the child, keep a bounded snapshot for diagnostics, and keep
     // it off the terminal so Ink's frame erase stays in sync.
-    child = spawn(deaconPath, [], { stdio: ["pipe", "pipe", "pipe"], env: buildEnv(home) });
+    child = spawn(deaconPath, [], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...buildEnv(home), ...extra },
+    });
   } catch (cause) {
-    return err(failure("deacon-spawn", `spawn deacon ${deaconPath}`, cause));
+    return err(failure("deacon-spawn", `the engine can't be started: ${deaconPath}`, cause));
   }
   if (!child.stdout || !child.stdin || !child.stderr) {
     child.kill();
-    return err(failure("deacon-spawn", "deacon stdio pipes were not created"));
+    return err(failure("deacon-spawn", "the engine started without its pipes"));
   }
 
   let captured = "";
@@ -76,6 +84,9 @@ export function spawnDeaconChild(deaconPath: string, home: string): Result<Spawn
   });
   // A force-killed child's stderr pipe can emit EPIPE; swallow it (we're done).
   child.stderr.on("error", () => {});
+  // An engine that can't start closes its stdin before the first question. The
+  // write reports that itself; without a listener Bun also prints our source.
+  child.stdin.on("error", () => {});
   // A bogus/non-executable candidate fails to launch AFTER spawn() returns, via
   // an async 'error' event. Without a listener that event throws (uncaught);
   // handle it, record why, and destroy stdout so a pending health probe rejects

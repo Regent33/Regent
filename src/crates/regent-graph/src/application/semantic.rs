@@ -10,7 +10,7 @@ impl GraphMemory {
     /// Generates and persists a node's embedding. Best-effort: a transient
     /// embedder error never loses a memory write.
     pub(super) fn embed_and_store(&self, node_id: &str, content: &str) {
-        let Some(embedder) = self.embedder.get() else {
+        let Some(embedder) = self.embedder() else {
             return;
         };
         match embedder.embed(&[content.to_owned()]) {
@@ -34,7 +34,7 @@ impl GraphMemory {
     /// embedder was attached (or while it was failing). Returns how many were
     /// embedded.
     pub fn backfill_embeddings(&self, batch: u32) -> Result<usize, GraphError> {
-        let Some(embedder) = self.embedder.get() else {
+        let Some(embedder) = self.embedder() else {
             return Ok(0);
         };
         let pending = self

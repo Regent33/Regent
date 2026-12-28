@@ -13,10 +13,10 @@ use regent_deacon::{
     Validation, describe_config, set_config_paths, unset_config_path, validate_config,
 };
 use serde_json::{Value, json};
+use std::io::Read;
 use std::path::Path;
 
-const USAGE: &str =
-    "usage: regent-deacon config <describe|validate|set <key> <json-value>...|unset <key>>";
+const USAGE: &str = "usage: regent-deacon config <describe|validate|set <key> <json-value>...|unset <key>|keys <lock|unlock|seal <NAME>|check <NAME>>>";
 
 /// Runs an offline config op. `args` excludes argv[0] and the `config` verb.
 pub fn run(home: &Path, args: &[String]) -> i32 {
@@ -47,7 +47,9 @@ pub fn run(home: &Path, args: &[String]) -> i32 {
             // Values arrive as JSON so a list stays a list and a number stays a
             // number; a bare string is accepted for convenience.
             let edits: Vec<(String, Value)> = pairs
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|kv| {
                     let raw = &kv[1];
                     let value =
@@ -76,7 +78,47 @@ pub fn run(home: &Path, args: &[String]) -> i32 {
             }
             None => usage(),
         },
+        Some("keys") => keys(home, &args[1..]),
         _ => usage(),
+    }
+}
+
+/// `keys lock | unlock` rewrites the key file; `keys seal <NAME>` takes a value
+/// on stdin and answers what the CLI should save for it (null: as it is), and
+/// `keys check <NAME>` whether the locked value on stdin opens here. It
+/// sits under `config` because an engine from before it answers a usage error
+/// there, where a bare `keys` would have started that engine.
+fn keys(home: &Path, args: &[String]) -> i32 {
+    let file = home.join(".env");
+    let names: Vec<&str> = args.iter().map(String::as_str).collect();
+    let done = match names[..] {
+        ["lock"] => regent_tools::lock_key_file(&file),
+        ["unlock"] => regent_tools::unlock_key_file(&file),
+        [what @ ("seal" | "check"), name] => {
+            let mut value = String::new();
+            if std::io::stdin().read_to_string(&mut value).is_err() {
+                return fail("failed", "could not read the value");
+            }
+            let done = if what == "check" {
+                regent_kernel::key_lock::open(name, &value).map(|_| None)
+            } else {
+                regent_tools::locked_for_saving(&file, name, &value)
+            };
+            return match done {
+                Ok(value) => emit(&json!({ "status": "ok", "value": value })),
+                Err(detail) => fail("failed", &detail),
+            };
+        }
+        _ => return usage(),
+    };
+    match done {
+        Ok(done) => emit(&json!({
+            "status": "ok",
+            "keys": done.keys,
+            "settings": done.settings,
+            "commented": done.commented,
+        })),
+        Err(detail) => fail("failed", &detail),
     }
 }
 

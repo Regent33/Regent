@@ -57,7 +57,7 @@ pub fn init_logging(logs_dir: &Path) -> Option<WorkerGuard> {
 }
 
 fn log_filter() -> EnvFilter {
-    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,ort=warn"))
 }
 
 fn local_timer() -> fmt::time::ChronoLocal {

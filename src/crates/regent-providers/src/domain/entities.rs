@@ -1,5 +1,5 @@
 use or_core::TokenUsage;
-use regent_kernel::{ChatMessage, ToolDefinition};
+use regent_kernel::{ChatMessage, Picture, ToolDefinition};
 
 /// Explicit prompt-cache TTL for providers that offer it (Anthropic). The
 /// cadence study (`docs/audits/2026-07-10-cadence-study.md`) picks per surface:
@@ -34,18 +34,54 @@ pub struct ChatRequest {
     pub tools: Vec<ToolDefinition>,
     pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
+    pub effort: crate::Effort,
+    /// Fast mode: the provider's quicker queue, where it has one.
+    pub fast: bool,
     /// Extended-thinking budget in tokens. `Some(n)` enables thinking (the
     /// model reasons before answering, up to `n` tokens); `None` disables it.
     /// Providers that don't support it ignore this.
     pub thinking_budget: Option<u32>,
+    /// Hears the thinking as it streams. `None` (default): nobody does.
+    pub on_thinking: Option<crate::ThinkingSink>,
+    /// Hears the answer's first tool call while it is written. Not sent.
+    pub on_call: Option<crate::CallSink>,
     /// Optional prompt-cache policy (SPL P2). `None` (default) = no explicit
     /// cache breakpoints, today's behavior. `Some(_)` opts the request into
     /// Anthropic `cache_control` breakpoints at the chosen TTL; other providers
     /// ignore it.
     pub cache: Option<CachePolicy>,
+    /// What the user is showing, for this turn only. `None` = today's request,
+    /// byte for byte. See [`ChatRequest::for_model`].
+    pub picture: Option<Picture>,
 }
 
+/// Ends the instructions; the model's name follows.
+const MODEL_LINE: &str = "\n\nThe model you run on right now: ";
+
 impl ChatRequest {
+    /// What a model is told, and which one it is: the owner can pick another in
+    /// the middle of a chat.
+    #[must_use]
+    pub fn instructions(told: &str, model: &str) -> String {
+        format!("{told}{MODEL_LINE}{model}")
+    }
+
+    /// The same request for the model that gets it. A stand-in was told that it
+    /// is the one that just failed.
+    #[must_use]
+    pub(crate) fn named(&self, model: &str) -> std::borrow::Cow<'_, Self> {
+        match self.system.rsplit_once(MODEL_LINE) {
+            Some((told, name)) if name != model => {
+                let system = Self::instructions(told, model);
+                std::borrow::Cow::Owned(Self {
+                    system,
+                    ..self.clone()
+                })
+            }
+            _ => std::borrow::Cow::Borrowed(self),
+        }
+    }
+
     #[must_use]
     pub fn new(system: impl Into<String>, messages: Vec<ChatMessage>) -> Self {
         Self {
@@ -55,7 +91,12 @@ impl ChatRequest {
             temperature: None,
             max_tokens: None,
             thinking_budget: None,
+            effort: crate::Effort::default(),
+            fast: false,
+            on_thinking: None,
+            on_call: None,
             cache: None,
+            picture: None,
         }
     }
 
