@@ -28,6 +28,14 @@ test("auto-approve is unsafe from either source, and names which one", () => {
   });
 });
 
+test("asking before what can't be undone is said, with Auto mode and without", () => {
+  const note = (cfg: Record<string, unknown>) => find(posture(cfg, OFF), "approvals").note;
+  const careful = { "tools.ask_before_final": true };
+  expect(note({ ...careful, "tools.auto_approve": true })).toContain("ask only before");
+  expect(note(careful)).toContain("ask first; on the screen, only");
+  expect(note({})).not.toContain("undone");
+});
+
 // The refinement the review insisted on: one boolean cannot express this.
 test("the HTTP listener is judged in context, not by a single boolean", () => {
   const off = find(posture({ "http.enabled": false }, OFF), "http listener");
@@ -79,6 +87,31 @@ test("REGENT_SANDBOX is reported without pretending it covers everything", () =>
   expect(
     find(posture({}, { REGENT_UNSAFE_NO_SANDBOX: "1" }), "REGENT_UNSAFE_NO_SANDBOX"),
   ).toMatchObject({ status: "unsafe" });
+});
+
+test("the command sandbox is on unless the config turns it off", () => {
+  expect(find(posture({}, OFF), "command sandbox")).toMatchObject({
+    value: "on",
+    status: "default",
+  });
+  const off = find(posture({ "sandbox.enabled": false }, OFF), "command sandbox");
+  expect(off).toMatchObject({ value: "off", status: "unsafe", origin: "config.yaml" });
+  expect(find(posture({}, OFF), "REGENT_SANDBOX").note).not.toContain("on the host");
+});
+
+test("Auto mode is not described as never asking", () => {
+  const note = find(posture({ "tools.auto_approve": true }, OFF), "approvals").note;
+  expect(note).toContain("money");
+  expect(note).not.toContain("every tool");
+});
+
+test("the mouse and keyboard are on unless they were turned off, as the terminal starts them", () => {
+  const hands = (env: Record<string, string>, cfg = {}) =>
+    find(posture(cfg, env), "REGENT_COMPUTER_USE");
+  expect(hands({})).toMatchObject({ value: "on", origin: "default", status: "default" });
+  expect(hands({}).note).toContain("asks you");
+  expect(hands({}, { "tools.auto_approve": true }).note).toContain("without asking");
+  expect(hands({ REGENT_COMPUTER_USE: "0" })).toMatchObject({ value: "off", status: "default" });
 });
 
 test("worst() picks the most serious status present", () => {

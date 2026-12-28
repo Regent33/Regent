@@ -18,9 +18,10 @@ impl Store {
             let mut stmt = conn.prepare(
                 "SELECT m.id, m.session_id, m.role,
                         snippet(messages_fts, 0, '>>>', '<<<', '…', 16),
-                        m.timestamp
+                        m.timestamp, s.source
                  FROM messages_fts
                  JOIN messages m ON m.id = messages_fts.rowid
+                 JOIN sessions s ON s.id = m.session_id
                  WHERE messages_fts MATCH ?1
                  ORDER BY rank
                  LIMIT ?2",
@@ -32,6 +33,7 @@ impl Store {
                     role: row.get(2)?,
                     snippet: row.get(3)?,
                     timestamp: row.get(4)?,
+                    source: row.get(5)?,
                 })
             })?;
             rows.collect()

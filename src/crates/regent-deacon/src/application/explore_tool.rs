@@ -45,7 +45,7 @@ impl ExploreTool {
 
 #[async_trait]
 impl ToolExecutor for ExploreTool {
-    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, RegentError> {
+    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
         let Some(question) = args.get("question").and_then(Value::as_str) else {
             return Ok(tool_error_json("missing required parameter: question"));
         };
@@ -53,7 +53,7 @@ impl ToolExecutor for ExploreTool {
         let Some(sessions) = self.sessions.upgrade() else {
             return Ok(tool_error_json("deacon is shutting down"));
         };
-        match sessions.run_explore(question, context).await {
+        match sessions.run_explore(question, context, ctx).await {
             Ok(answer) => Ok(json!({ "answer": answer }).to_string()),
             Err(error) => Ok(tool_error_json(format!("explore failed: {error}"))),
         }

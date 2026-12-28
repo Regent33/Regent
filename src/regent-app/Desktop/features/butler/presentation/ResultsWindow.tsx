@@ -4,6 +4,7 @@
 // browser. Cards are REAL reply content, never fabricated.
 import { t } from '@/shared/i18n/t';
 import { openExternal } from '@/shared/infrastructure/opener';
+import { loadsByItself } from '@/shared/kernel/imageRef';
 import type { LinkCard } from '@/features/butler/domain/phase';
 
 export function ResultsWindow({ links }: { links: readonly LinkCard[] }) {
@@ -26,12 +27,12 @@ export function ResultsWindow({ links }: { links: readonly LinkCard[] }) {
               alt=""
               className="aspect-video w-full object-cover"
             />
-          ) : link.isImage ? (
+          ) : link.isImage && loadsByItself(link.url) ? (
             <img src={link.url} alt="" className="aspect-video w-full object-cover" />
           ) : null}
           <div className="px-2 py-1.5">
             <p className="truncate text-xs text-text-primary">{link.title}</p>
-            <p className="truncate text-[10px] text-text-tertiary">{link.host}</p>
+            <p className="truncate text-[11px] text-text-tertiary">{link.host}</p>
           </div>
         </button>
       ))}

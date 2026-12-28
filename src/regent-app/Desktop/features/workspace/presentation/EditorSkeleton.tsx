@@ -31,9 +31,9 @@ export function EditorSkeleton({ path, label }: { path: string; label: string })
   return (
     // `role="status"` + the visible label: a screen reader is told the file is
     // loading, which a purely decorative pulse would never announce.
-    <div role="status" aria-live="polite" className="flex min-w-0 flex-1 flex-col">
-      <div className="flex items-center gap-1.5 border-b border-stroke-tertiary px-2 py-1">
-        <span className="truncate text-[12px] text-text-tertiary">
+    <div role="status" aria-live="polite" className="wait-in flex min-w-0 flex-1 flex-col">
+      <div className="flex items-center gap-1.5 px-3 py-2.5">
+        <span className="truncate text-xs text-text-tertiary">
           {label} {name}…
         </span>
       </div>
@@ -55,11 +55,10 @@ export function EditorSkeleton({ path, label }: { path: string; label: string })
           aria-hidden
           className="pointer-events-none absolute inset-0 flex items-center justify-center"
         >
-          {/* `bg-surface` behind it, or the pulsing rows read straight through
-              the dots and both look like noise. */}
-          <span className="flex items-center gap-2 rounded-lg bg-surface/90 px-3 py-2 text-[11px] text-text-tertiary shadow-sm">
+          {/* Paper behind it, or the pulsing rows read straight through the dots
+              and both look like noise. */}
+          <span className="rounded-full bg-surface p-2">
             <Loader />
-            <span className="truncate">{label}…</span>
           </span>
         </div>
       </div>

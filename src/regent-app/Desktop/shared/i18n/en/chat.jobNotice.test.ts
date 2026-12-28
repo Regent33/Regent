@@ -8,7 +8,7 @@ import { t } from '@/shared/i18n/t';
 test('a finished job is announced and points at where the detail is', () => {
   const line = t().chat.transcript.jobFinished('serve the site', 'finished');
   expect(line).toContain('serve the site');
-  expect(line).toContain('send a message');
+  expect(line).toContain('Send a message');
 });
 
 // Reporting a timed-out or cancelled job as "finished" is the exact laundering

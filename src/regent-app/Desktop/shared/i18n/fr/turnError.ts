@@ -1,0 +1,22 @@
+export const turnError = {
+  turnError: {
+    anotherModel: 'Choisir un autre modèle',
+    keys: 'Clés API',
+    no_key: (name: string): string => `Regent n’a pas encore de clé pour ${name} et ne peut donc pas répondre.`,
+    locked_key: (why: string): string => `La clé de ce modèle est verrouillée. ${why}`,
+    bad_key: 'Le fournisseur d’IA n’a pas accepté la clé. Vérifiez-la ou utilisez-en une autre.',
+    no_credit: 'Le fournisseur d’IA indique que votre compte n’a plus de crédit. Rechargez-le là-bas, puis réessayez.',
+    credit_busy: 'Votre crédit est retenu par des demandes encore en cours. Attendez quelques secondes et réessayez.',
+    key_limit: 'Cette clé a atteint sa propre limite de dépenses. Relevez-la chez le fournisseur ou utilisez une autre clé.',
+    plan_limit: 'Vous avez utilisé ce que votre abonnement ChatGPT offre pour l’instant. Choisissez un autre modèle en attendant.',
+    too_many: 'Le fournisseur d’IA reçoit trop de demandes. Attendez quelques secondes et réessayez.',
+    privacy: 'Les réglages de confidentialité d’OpenRouter bloquent ce modèle : les modèles gratuits apprennent de ce que vous écrivez. Autorisez-le sur openrouter.ai/settings/privacy ou choisissez la version payante.',
+    not_for_you: 'Le fournisseur d’IA indique que ce modèle n’est pas disponible pour votre compte. Activez-le là-bas ou choisissez-en un autre.',
+    no_such_model: 'Le fournisseur d’IA ne connaît pas ce modèle. Son nom ou l’adresse du fournisseur est peut-être faux.',
+    too_slow: 'Le fournisseur d’IA a mis trop de temps à répondre. Réessayez ou choisissez un modèle plus rapide.',
+    server_off: 'Le serveur de modèles de cet ordinateur ne tourne pas. Démarrez-le et réessayez.',
+    offline: 'Regent n’arrive pas à joindre le fournisseur d’IA. Vérifiez votre connexion internet et réessayez.',
+    their_trouble: (code: string): string => `Le fournisseur d’IA a lui-même un problème (erreur ${code}). Réessayez dans un instant ou choisissez un autre modèle.`,
+    other: (what: string): string => `Le modèle n’a pas répondu. ${what}`,
+  },
+};

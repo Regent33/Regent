@@ -22,10 +22,10 @@ fn signed_mode_accepts_valid_and_rejects_invalid() {
 }
 
 #[test]
-fn unsigned_mode_accepts_anything() {
+fn without_a_secret_nothing_is_let_in() {
     let adapter = JiraAdapter::new(None, "e", "t", "https://x");
-    assert!(adapter.verify(b"{}", None, None));
-    assert!(adapter.verify(b"{}", Some("sha256=whatever"), None));
+    assert!(!adapter.verify(b"{}", None, None));
+    assert!(!adapter.verify(b"{}", Some("sha256=whatever"), None));
 }
 
 #[test]

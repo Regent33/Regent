@@ -38,7 +38,7 @@ impl Dispatcher {
                 "enabled": false,
                 // localhost, NOT 127.0.0.1: the Playwright MCP server binds
                 // IPv6 loopback, so the v4 literal never reaches it.
-                "hint": "browser control is off — run `npx @playwright/mcp@latest --port 8931`, \
+                "hint": "browser control is off — run `npx @playwright/mcp@0.0.88 --port 8931`, \
                          then pipe that URL to `regent keys set REGENT_BROWSER_MCP_URL --stdin`",
             }),
         };
@@ -47,6 +47,7 @@ impl Dispatcher {
             json!({
                 "model": model,
                 "active_sessions": active_sessions,
+                "home": self.config_home(),
                 "cron": cron,
                 "browser": browser,
             }),
@@ -77,7 +78,17 @@ impl Dispatcher {
     pub(super) fn config_get(&self, req: RpcRequest) {
         match self.config_snapshot() {
             Some(cfg) => match serde_json::to_value(cfg) {
-                Ok(v) => self.send(ok_response(req.id, v)),
+                Ok(mut v) => {
+                    // The HTTP bearer token is a credential living in config;
+                    // the agent's copy would ride into the transcript.
+                    if self.caller.is_agent()
+                        && let Some(token) = v.pointer_mut("/http/token")
+                        && token.as_str().is_some_and(|t| !t.is_empty())
+                    {
+                        *token = serde_json::Value::from("****");
+                    }
+                    self.send(ok_response(req.id, v));
+                }
                 Err(e) => self.send(err_response(req.id, -32000, e.to_string())),
             },
             None => self.send(err_response(req.id, -32000, "config not wired")),
@@ -85,12 +96,17 @@ impl Dispatcher {
     }
 
     /// Lists the core tool catalog with each tool's enabled state (a tool is
-    /// disabled when its name is in config `tools.disabled`).
+    /// disabled when its name is in config `tools.disabled`). With `for:
+    /// "agents"`, only what an agent on the board can be given.
     pub(super) async fn tools_list(&self, req: RpcRequest) {
         // The FULL session catalog (core + memory/skills/kanban/persona/keys/
         // delegate/message/regent/browser/…), not just the bare core set — so
         // `regent tools list` and the welcome panel show everything the agent has.
-        let defs = match self.sessions.list_tool_definitions().await {
+        let listed = match req.params["for"] == "agents" {
+            true => Ok(regent_tools::application::registry::core_catalog().definitions()),
+            false => self.sessions.list_tool_definitions().await,
+        };
+        let defs = match listed {
             Ok(defs) => defs,
             Err(e) => {
                 self.send(err_response(req.id, -32000, e.to_string()));

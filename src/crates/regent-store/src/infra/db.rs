@@ -59,6 +59,9 @@ impl Store {
         conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
         conn.execute_batch(SCHEMA_SQL)?;
         conn.execute_batch(crate::infra::schema_jobs::JOBS_SCHEMA_SQL)?;
+        conn.execute_batch(crate::infra::schema_board::BOARD_SCHEMA_SQL)?;
+        conn.execute_batch(crate::infra::schema_gatekeeper::GATEKEEPER_SCHEMA_SQL)?;
+        conn.execute_batch(crate::infra::schema_imports::IMPORTS_SCHEMA_SQL)?;
         reconcile_columns(&conn)?;
         let version: Option<i64> = conn
             .query_row("SELECT version FROM schema_version LIMIT 1", [], |r| {
@@ -155,7 +158,9 @@ impl Store {
 /// Adds any column listed in `RECONCILE_COLUMNS` that the live table lacks.
 /// Idempotent — runs on every open.
 fn reconcile_columns(conn: &Connection) -> Result<(), StoreError> {
-    for (table, column, declaration) in RECONCILE_COLUMNS {
+    let jobs = crate::infra::schema_jobs::JOBS_RECONCILE_COLUMNS;
+    let board = crate::infra::schema_board::BOARD_RECONCILE_COLUMNS;
+    for (table, column, declaration) in RECONCILE_COLUMNS.iter().chain(jobs).chain(board) {
         let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
         let existing: Vec<String> = stmt
             .query_map([], |row| row.get::<_, String>(1))?
@@ -164,7 +169,8 @@ fn reconcile_columns(conn: &Connection) -> Result<(), StoreError> {
             conn.execute_batch(&format!(
                 "ALTER TABLE {table} ADD COLUMN {column} {declaration}"
             ))?;
-            tracing::info!(table, column, "reconciled missing column");
+            // A new store gets some twenty of these: nothing to read in the logs.
+            tracing::debug!(table, column, "reconciled missing column");
         }
     }
     Ok(())

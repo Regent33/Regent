@@ -38,7 +38,7 @@ export async function momCommand(profile: string, args: string[]): Promise<numbe
     default:
       printError(`unknown mom subcommand: ${sub}`);
       out(
-        'usage: agents mom [list | create <name> --proposers a,b,c --aggregator d [--max n] | run <name> "<brief>" | remove <name>]',
+        'usage: regent mom [list | create <name> --proposers a,b,c --aggregator d [--max n] | run <name> "<brief>" | remove <name>]',
       );
       return 1;
   }
@@ -48,7 +48,7 @@ async function run(profile: string, rest: string[]): Promise<number> {
   const [name, ...briefParts] = rest;
   const brief = briefParts.join(" ").trim();
   if (!name || !brief) {
-    printError('usage: agents mom run <name> "<brief>"');
+    printError('usage: regent mom run <name> "<brief>"');
     return 1;
   }
   return withClient(profile, async (client) => {
@@ -82,7 +82,7 @@ function create(profile: string, rest: string[]): number {
     .filter(Boolean);
   const aggregator = str(values.aggregator);
   if (!name) {
-    printError("usage: agents mom create <name> --proposers a,b,c --aggregator d [--max n]");
+    printError("usage: regent mom create <name> --proposers a,b,c --aggregator d [--max n]");
     return 1;
   }
   if (proposers.length === 0) {
@@ -99,8 +99,14 @@ function create(profile: string, rest: string[]): number {
     return 1;
   }
   const group: MomGroup = { proposers, aggregator };
-  const max = Number.parseInt(str(values.max), 10);
-  if (Number.isFinite(max) && max > 0) group.max_proposers = max;
+  if (values.max !== undefined) {
+    const max = Number(values.max);
+    if (!Number.isInteger(max) || max < 1) {
+      printError("--max takes a whole number of proposers, 1 or more");
+      return 1;
+    }
+    group.max_proposers = max;
+  }
 
   const r = setConfigKeys(regentHome(profile), [[`mom.${name}`, group]]);
   if (r.status !== "ok") {
@@ -108,7 +114,7 @@ function create(profile: string, rest: string[]): number {
     return 1;
   }
   out(`${style.pass("✓")} created mom group ${style.teal(name)} (${proposers.length} proposers)`);
-  out(style.grey("(applies on the next `regent` command — the deacon reloads config each run)"));
+  out(style.grey("(from the next `regent` command on)"));
   return 0;
 }
 
@@ -117,22 +123,22 @@ function list(profile: string): number {
   if (mom === null) return 1;
   const names = Object.keys(mom);
   if (names.length === 0) {
-    out(style.grey("no mom groups — agents mom create <name> --proposers a,b,c --aggregator d"));
+    out(style.grey("no mom groups yet: regent mom create <name> --proposers a,b,c --aggregator d"));
     return 0;
   }
-  out(style.heading(`MoM groups — ${names.length}`));
+  out(style.heading(`MoM groups: ${names.length}`));
   for (const name of names.sort()) {
     const g = mom[name] ?? {};
     out(`${style.teal(name)}`);
-    out(`  ${style.grey("proposers ")} ${(g.proposers ?? []).join(", ") || "—"}`);
-    out(`  ${style.grey("aggregator")} ${g.aggregator ?? "—"}`);
+    out(`  ${style.grey("proposers ")} ${(g.proposers ?? []).join(", ") || "-"}`);
+    out(`  ${style.grey("aggregator")} ${g.aggregator ?? "-"}`);
   }
   return 0;
 }
 
 function remove(profile: string, name: string | undefined): number {
   if (!name) {
-    printError("usage: agents mom remove <name>");
+    printError("usage: regent mom remove <name>");
     return 1;
   }
   // Without this, `mom remove panel.proposers` unsets a FIELD of the panel
@@ -143,8 +149,8 @@ function remove(profile: string, name: string | undefined): number {
   }
   const r = runDeaconConfig(profile, ["unset", `mom.${name}`]);
   if (r.status === "not_set") {
-    out(style.grey(`no mom group '${name}'`));
-    return 0;
+    printError(`no mom group '${name}'`);
+    return 1;
   }
   if (r.status !== "ok") {
     printError(explainConfigFailure(r));

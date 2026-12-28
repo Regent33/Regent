@@ -5,11 +5,15 @@
 import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from 'react';
 import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
 import { closeButler, useButlerOpen } from '@/shared/state/butler';
-import { prewarmVoiceServer } from '@/shared/infrastructure/voice/ensure';
+import { startVoiceServer } from '@/shared/infrastructure/voice/ensure';
+import { appearance } from '@/shared/state/appearance';
+import { initGlass } from '@/shared/state/glass';
+import { railOnCall } from '@/shared/state/rail';
 import { initTheme } from '@/shared/state/theme';
 import { BootSplash } from '@/app/presentation/BootSplash';
 import { Shell } from '@/features/shell/presentation/Shell';
 import { refreshSessions } from '@/features/shell/viewmodels/useSessions';
+import { useAutoOpenCreate } from '@/features/regent-create/viewmodels/useAutoOpenCreate';
 
 // Lazy so Butler's heavier deps (globe.gl/three.js, maplibre-gl, mermaid) stay out of the
 // boot chunk — the fetch starts on first toggle, exactly when the view mounts.
@@ -24,6 +28,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const butlerOpen = useButlerOpen();
   const [booted, setBooted] = useState(false);
   const butlerWasOpen = useRef(false);
+  // A chat turn that makes a Create project opens it in the Create page.
+  useAutoOpenCreate();
 
   // Butler's voice calls land sessions in the shared store on disk through
   // the voice server — no notification reaches this webview. Refetch on EVERY
@@ -38,17 +44,24 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [butlerOpen]);
 
+  // A call gets the room of the menu, unless Settings, Appearance says not to.
+  useEffect(() => {
+    if (!butlerOpen) return undefined;
+    railOnCall(appearance().foldOnCalls);
+    return () => railOnCall();
+  }, [butlerOpen]);
+
   // Align the theme store with the choice the inline head script already
   // stamped onto <html>, so the Appearance selector reflects the live mode.
   useEffect(() => {
     initTheme();
+    return initGlass();
   }, []);
 
-  // Warm the voice engines (ASR + TTS) at launch so the first Butler call or
-  // chat dictation is instant instead of paying model-load + warmup on first
-  // use. Fire-and-forget; it probes /health and only spawns if one isn't up.
+  // The voice server is there from the start, so a held key is heard at once.
+  // Fire-and-forget; it probes /health and only spawns if one isn't up.
   useEffect(() => {
-    if (isTauri()) void prewarmVoiceServer();
+    if (isTauri()) void startVoiceServer();
   }, []);
 
   // Splash until the deacon answers (or the deadline passes — never trap the
@@ -85,13 +98,18 @@ export function AppShell({ children }: { children: ReactNode }) {
           booted ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        <Shell>{children}</Shell>
+        <Shell
+          call={
+            butlerOpen ? (
+              <Suspense fallback={null}>
+                <ButlerView onClose={closeButler} />
+              </Suspense>
+            ) : undefined
+          }
+        >
+          {children}
+        </Shell>
       </div>
-      {butlerOpen && (
-        <Suspense fallback={null}>
-          <ButlerView onClose={closeButler} />
-        </Suspense>
-      )}
       <BootSplash done={booted} />
     </>
   );

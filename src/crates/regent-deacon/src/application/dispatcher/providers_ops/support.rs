@@ -1,50 +1,10 @@
 //! Helpers for the providers.* handlers. Split for the file-size rule.
 
-use crate::domain::config::{DeaconConfig, ProviderKind, ProviderSpec};
+use crate::domain::config::DeaconConfig;
 use serde_json::json;
 use std::collections::HashMap;
-use std::time::Duration;
 
-/// A LOCAL Ollama provider (kind ollama, NOT pointed at ollama.com): its
-/// catalog is whatever the user has pulled, fetched live rather than curated.
-pub(super) fn is_local_ollama(spec: &ProviderSpec) -> bool {
-    spec.kind == ProviderKind::Ollama
-        && !spec
-            .base_url
-            .as_deref()
-            .is_some_and(|u| u.contains("ollama.com"))
-}
-
-/// Pulled model names from a running Ollama server (`GET /api/tags`). Empty on
-/// ANY failure (server down / bad response) — the picker then falls back to the
-/// configured list or free-text, never surfacing an error. Short timeouts so a
-/// stopped ollama doesn't stall the settings load.
-pub(super) async fn fetch_ollama_models(base_url: &str) -> Vec<String> {
-    let url = format!("{}/api/tags", base_url.trim_end_matches('/'));
-    let Ok(client) = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(2))
-        .timeout(Duration::from_secs(4))
-        .build()
-    else {
-        return Vec::new();
-    };
-    let Ok(resp) = client.get(&url).send().await else {
-        return Vec::new();
-    };
-    let Ok(body) = resp.json::<serde_json::Value>().await else {
-        return Vec::new();
-    };
-    body.get("models")
-        .and_then(serde_json::Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|m| m.get("name").and_then(|n| n.as_str()).map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Build the `{ provider: [models] }` catalog: live pulled models (local ollama)
+/// Build the `{ provider: [models] }` catalog: live models (servers you run)
 /// lead, then the provider's configured `models:`, then the kind's curated
 /// defaults — deduped, preserving that order.
 pub(super) fn providers_models_map(
@@ -84,10 +44,13 @@ pub(crate) fn split_provider_model(
     cfg: &crate::domain::config::DeaconConfig,
     model: &str,
 ) -> Option<(String, String)> {
-    cfg.providers.keys().find_map(|name| {
-        model
+    cfg.providers.iter().find_map(|(name, spec)| {
+        let rest = model
             .strip_prefix(&format!("{name}/"))
-            .filter(|rest| !rest.is_empty())
-            .map(|rest| (name.clone(), rest.to_owned()))
+            .filter(|rest| !rest.is_empty())?;
+        // The App shows `nvidia/nemotron-x` for NVIDIA's own `nvidia/nemotron-x`
+        // (the provider named once). That label typed back means the offered
+        // id that starts with the provider's name, curated or listed.
+        Some((name.clone(), spec.id_for(name, rest)))
     })
 }

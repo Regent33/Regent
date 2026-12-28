@@ -1,60 +1,127 @@
 //! Discord Gateway (WebSocket) adapter — real chat, not slash-command
-//! interactions. A background task holds the gateway connection (HELLO →
-//! IDENTIFY → heartbeat loop) and pushes each `MESSAGE_CREATE` onto a channel
-//! that `next_event` drains; replies post to the REST API with `Bot` auth.
-//! Reconnects on any disconnect. The protocol payloads/parse are pure (unit-
-//! tested); the live connection needs a real bot token to validate end to end.
+//! interactions. [`socket`] holds the connection and pushes each message onto a
+//! channel that `next_event` drains; replies post to the REST API with `Bot`
+//! auth. Needs nothing but a bot token: no public address.
 //!
-//! `MESSAGE_CONTENT` is a privileged intent — enable it for the bot in the
-//! Discord developer portal or `content` arrives empty.
+//! `MESSAGE_CONTENT` is a privileged intent — the owner enables it for the bot
+//! in the Discord developer portal, and Discord closes the connection until
+//! they do.
 
+mod socket;
+
+use crate::application::split::split_message;
+use crate::domain::auth::{AuthPolicy, Role};
 use crate::domain::contracts::PlatformAdapter;
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::infra::platforms::inbox;
 use crate::infra::platforms::reaction_names::percent_encode_path;
+use crate::infra::platforms::telegram::Watch;
+use crate::infra::send::{accepted, at, send};
 use async_trait::async_trait;
-use futures_util::{SinkExt, StreamExt};
-use serde_json::{Value, json};
+use reqwest::{Method, RequestBuilder};
+use serde_json::json;
+use socket::Heard;
 use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Mutex as SyncMutex;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as SyncMutex};
 use tokio::sync::{Mutex, mpsc};
-use tokio_tungstenite::tungstenite::Message;
 
-const GATEWAY_URL: &str = "wss://gateway.discord.gg/?v=10&encoding=json";
-/// GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT.
-const INTENTS: u64 = (1 << 9) | (1 << 12) | (1 << 15);
-const DEFAULT_HEARTBEAT_MS: u64 = 41_250;
+const API: &str = "https://discord.com/api/v10";
+/// Discord asks every bot to say what it is.
+const WHO: &str = "DiscordBot (https://github.com/Regent33/Regent, 1)";
+const LONGEST_MESSAGE: usize = 2000;
+/// The largest file Regent fetches from a chat.
+const LARGEST_FILE: u64 = 25 * 1024 * 1024;
 
 pub struct DiscordGateway {
     token: String,
     client: reqwest::Client,
-    /// The message id rides beside the event rather than inside it: adding it
-    /// to `MessageEvent` would touch every construction site across the whole
-    /// gateway to serve the adapters with a reaction API.
-    rx: Mutex<mpsc::UnboundedReceiver<(MessageEvent, String)>>,
+    rx: Mutex<mpsc::UnboundedReceiver<Heard>>,
+    /// Who may have a file fetched, and the Regent home files go to.
+    people: Option<(Arc<AuthPolicy>, PathBuf)>,
     /// Newest inbound message id per channel, so `react` with no explicit id
     /// can target "the message that started this turn".
-    // ponytail: last-seen only, same ceiling as the Telegram adapter's — an
-    // ARBITRARY older message needs the id plumbed through the event.
+    // ponytail: last-seen only, same ceiling as the Telegram adapter's.
     last_message: SyncMutex<HashMap<String, String>>,
 }
 
 impl DiscordGateway {
-    /// Spawns the gateway connection loop. Must be called within a Tokio
-    /// runtime (the gateway binary is `#[tokio::main]`).
+    /// Spawns the connection loop. Must be called within a Tokio runtime.
+    /// `watch` hears whether Discord could be reached.
     #[must_use]
-    pub fn new(token: impl Into<String>) -> Self {
+    pub fn new(token: impl Into<String>, watch: Option<Watch>) -> Self {
         let token = token.into();
         let (tx, rx) = mpsc::unbounded_channel();
-        tokio::spawn(run_gateway(token.clone(), tx));
+        tokio::spawn(socket::run(token.clone(), tx, watch));
         Self {
             token,
             client: reqwest::Client::new(),
             rx: Mutex::new(rx),
+            people: None,
             last_message: SyncMutex::new(HashMap::new()),
         }
+    }
+
+    /// Fetch files for the people `auth` knows, into `home`.
+    #[must_use]
+    pub fn with_auth(mut self, auth: Arc<AuthPolicy>, home: PathBuf) -> Self {
+        self.people = Some((auth, home));
+        self
+    }
+
+    fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        self.client
+            .request(method, at(&format!("{API}{path}")))
+            .header(reqwest::header::USER_AGENT, WHO)
+            .header(
+                reqwest::header::AUTHORIZATION,
+                format!("Bot {}", self.token),
+            )
+    }
+
+    /// The turn `heard` starts. Its files are fetched for people Regent knows;
+    /// a stranger's are left alone, and only their words are passed on.
+    async fn event_of(&self, heard: Heard) -> MessageEvent {
+        let mut event = heard.event;
+        let known = self.people.as_ref().and_then(|(auth, home)| {
+            let role = auth.role(&event.user_key())?;
+            Some((role, home))
+        });
+        let Some((role, home)) = known else {
+            return event;
+        };
+        for file in heard.files {
+            let kept = self.keep(&event.chat_id, role, home, &file).await;
+            event.text = inbox::described(kept, Some(&file.name), &event.text);
+        }
+        event
+    }
+
+    async fn keep(
+        &self,
+        chat: &str,
+        role: Role,
+        home: &Path,
+        file: &socket::File,
+    ) -> Result<PathBuf, GatewayError> {
+        if file.size > LARGEST_FILE {
+            let why = format!("it is larger than {} MB", LARGEST_FILE >> 20);
+            return Err(GatewayError::Transport(why));
+        }
+        let answer = self.client.get(at(&file.url)).send().await?;
+        if !answer.status().is_success() {
+            let why = format!("Discord answered {}", answer.status().as_u16());
+            return Err(GatewayError::Transport(why));
+        }
+        let bytes = answer.bytes().await?;
+        inbox::keep(
+            home,
+            ("discord", chat, role),
+            (Some(&file.name), &file.id),
+            &bytes,
+        )
+        .await
     }
 }
 
@@ -64,101 +131,60 @@ impl PlatformAdapter for DiscordGateway {
         "discord"
     }
 
+    fn markdown(&self) -> bool {
+        true
+    }
+
     async fn next_event(&self) -> Result<MessageEvent, GatewayError> {
-        let (event, message_id) = self
-            .rx
-            .lock()
-            .await
-            .recv()
-            .await
-            .ok_or_else(|| GatewayError::Transport("discord gateway closed".to_owned()))?;
-        // Remembered here rather than in the gateway task so the map is only
-        // ever touched from the adapter that reads it.
+        let heard = self.rx.lock().await.recv().await;
+        let heard = heard.ok_or_else(|| GatewayError::Refused("Discord closed for good".into()))?;
         self.last_message
             .lock()
             .expect("last_message poisoned")
-            .insert(event.chat_id.clone(), message_id);
-        Ok(event)
+            .insert(heard.event.chat_id.clone(), heard.message_id.clone());
+        Ok(self.event_of(heard).await)
     }
 
-    /// `PUT /channels/{id}/messages/{id}/reactions/{emoji}/@me` — the REST
-    /// call, so unlike Discord's message components this needs no interactions
-    /// webhook. The emoji goes into a URL PATH, so it is percent-encoded; the
-    /// tool has already refused anything that is not a single emoji.
+    /// `PUT /channels/{id}/messages/{id}/reactions/{emoji}/@me`. The emoji goes
+    /// into a URL PATH, so it is percent-encoded; the tool has already refused
+    /// anything that is not a single emoji.
     async fn react(
         &self,
         chat_id: &str,
         message_id: Option<&str>,
         emoji: &str,
     ) -> Result<(), GatewayError> {
-        let target = match message_id {
-            Some(id) => id.to_owned(),
-            None => self
-                .last_message
-                .lock()
-                .expect("last_message poisoned")
-                .get(chat_id)
-                .cloned()
-                .ok_or_else(|| {
-                    GatewayError::Transport(
-                        "no message to react to yet in this channel — send one first".to_owned(),
-                    )
-                })?,
+        let last = || {
+            let seen = self.last_message.lock().expect("last_message poisoned");
+            seen.get(chat_id).cloned()
         };
-        let url = format!(
-            "https://discord.com/api/v10/channels/{chat_id}/messages/{target}/reactions/{}/@me",
-            percent_encode_path(emoji)
-        );
-        let response = self
-            .client
-            .put(&url)
-            .header(
-                reqwest::header::AUTHORIZATION,
-                format!("Bot {}", self.token),
+        let target = message_id.map(str::to_owned).or_else(last).ok_or_else(|| {
+            GatewayError::Transport(
+                "no message to react to yet in this channel — send one first".to_owned(),
             )
-            .header(reqwest::header::CONTENT_LENGTH, 0)
-            .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        if response.status().is_success() {
-            return Ok(());
-        }
-        Err(GatewayError::Transport(format!(
-            "discord reaction failed ({})",
-            response.status()
-        )))
+        })?;
+        let emoji = percent_encode_path(emoji);
+        let path = format!("/channels/{chat_id}/messages/{target}/reactions/{emoji}/@me");
+        let build = || {
+            self.request(Method::PUT, &path)
+                .header(reqwest::header::CONTENT_LENGTH, 0)
+        };
+        send(build).await.map(drop)
     }
 
     async fn send(&self, message: OutboundMessage) -> Result<(), GatewayError> {
-        let url = format!(
-            "https://discord.com/api/v10/channels/{}/messages",
-            message.chat_id
-        );
-        self.client
-            .post(&url)
-            .header(
-                reqwest::header::AUTHORIZATION,
-                format!("Bot {}", self.token),
-            )
-            .json(&json!({"content": message.text}))
-            .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
+        let path = format!("/channels/{}/messages", message.chat_id);
+        for part in split_message(&message.text, LONGEST_MESSAGE) {
+            let body = json!({"content": part});
+            send(|| self.request(Method::POST, &path).json(&body)).await?;
+        }
         Ok(())
     }
 
     async fn send_typing(&self, chat_id: &str) -> Result<(), GatewayError> {
-        // POST /channels/{id}/typing shows "typing…" for ~10s. Best-effort.
-        let url = format!("https://discord.com/api/v10/channels/{chat_id}/typing");
-        let _ = self
-            .client
-            .post(&url)
-            .header(
-                reqwest::header::AUTHORIZATION,
-                format!("Bot {}", self.token),
-            )
-            .send()
-            .await;
+        // Shows "typing…" for about 10 s. Best-effort.
+        let path = format!("/channels/{chat_id}/typing");
+        let _ = self.request(Method::POST, &path).body("").send().await;
         Ok(())
     }
 
@@ -171,151 +197,13 @@ impl PlatformAdapter for DiscordGateway {
         let bytes = tokio::fs::read(path)
             .await
             .map_err(|e| GatewayError::Transport(format!("read {}: {e}", path.display())))?;
-        let filename = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file")
-            .to_owned();
-        let part = reqwest::multipart::Part::bytes(bytes).file_name(filename);
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(name.to_owned());
         let mut form = reqwest::multipart::Form::new().part("files[0]", part);
         if !caption.is_empty() {
             form = form.text("payload_json", json!({ "content": caption }).to_string());
         }
-        let url = format!("https://discord.com/api/v10/channels/{chat_id}/messages");
-        self.client
-            .post(&url)
-            .header(
-                reqwest::header::AUTHORIZATION,
-                format!("Bot {}", self.token),
-            )
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        Ok(())
+        let post = self.request(Method::POST, &format!("/channels/{chat_id}/messages"));
+        accepted(post.multipart(form).send().await?).await.map(drop)
     }
 }
-
-/// Reconnect loop — re-identifies on every drop (no resume in v1). Stops when
-/// the receiver is gone.
-async fn run_gateway(token: String, tx: mpsc::UnboundedSender<(MessageEvent, String)>) {
-    while !tx.is_closed() {
-        if let Err(error) = connect_once(&token, &tx).await {
-            tracing::warn!(%error, "discord gateway error; reconnecting in 5s");
-        }
-        if tx.is_closed() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(5)).await;
-    }
-}
-
-async fn connect_once(
-    token: &str,
-    tx: &mpsc::UnboundedSender<(MessageEvent, String)>,
-) -> Result<(), GatewayError> {
-    let (stream, _) = tokio_tungstenite::connect_async(GATEWAY_URL)
-        .await
-        .map_err(|e| GatewayError::Transport(e.to_string()))?;
-    let (mut write, mut read) = stream.split();
-
-    // HELLO (op 10) carries the heartbeat interval.
-    let interval_ms = match read.next().await {
-        Some(Ok(Message::Text(t))) => serde_json::from_str::<Value>(t.as_str())
-            .ok()
-            .and_then(|v| v.pointer("/d/heartbeat_interval").and_then(Value::as_u64))
-            .unwrap_or(DEFAULT_HEARTBEAT_MS),
-        _ => DEFAULT_HEARTBEAT_MS,
-    };
-    write
-        .send(Message::Text(identify_payload(token).to_string().into()))
-        .await
-        .map_err(|e| GatewayError::Transport(e.to_string()))?;
-
-    let mut heartbeat = tokio::time::interval(Duration::from_millis(interval_ms));
-    let mut seq: Option<u64> = None;
-    loop {
-        tokio::select! {
-            _ = heartbeat.tick() => {
-                write
-                    .send(Message::Text(heartbeat_payload(seq).to_string().into()))
-                    .await
-                    .map_err(|e| GatewayError::Transport(e.to_string()))?;
-            }
-            incoming = read.next() => {
-                let Some(message) = incoming else { return Ok(()) };
-                match message.map_err(|e| GatewayError::Transport(e.to_string()))? {
-                    Message::Text(t) => {
-                        let Ok(value) = serde_json::from_str::<Value>(t.as_str()) else { continue };
-                        if let Some(s) = value.get("s").and_then(Value::as_u64) {
-                            seq = Some(s);
-                        }
-                        match value.get("op").and_then(Value::as_u64) {
-                            Some(0) => {
-                                if let Some(event) = parse_message_create(&value) {
-                                    let _ = tx.send(event);
-                                }
-                            }
-                            // reconnect / invalid session → drop and re-identify.
-                            Some(7 | 9) => return Ok(()),
-                            _ => {}
-                        }
-                    }
-                    Message::Close(_) => return Ok(()),
-                    _ => {}
-                }
-            }
-        }
-    }
-}
-
-fn identify_payload(token: &str) -> Value {
-    json!({
-        "op": 2,
-        "d": {
-            "token": token,
-            "intents": INTENTS,
-            "properties": {"os": "linux", "browser": "regent", "device": "regent"},
-        }
-    })
-}
-
-fn heartbeat_payload(seq: Option<u64>) -> Value {
-    json!({"op": 1, "d": seq})
-}
-
-/// A `MESSAGE_CREATE` dispatch → a normalized event plus Discord's own message
-/// id, or `None` for non-message dispatches, bot authors, and empty content (so
-/// the agent never echoes itself). The id is what a later "react to that" names.
-fn parse_message_create(event: &Value) -> Option<(MessageEvent, String)> {
-    if event.get("t").and_then(Value::as_str) != Some("MESSAGE_CREATE") {
-        return None;
-    }
-    let data = event.get("d")?;
-    if data.pointer("/author/bot").and_then(Value::as_bool) == Some(true) {
-        return None;
-    }
-    let content = data.get("content").and_then(Value::as_str)?;
-    if content.is_empty() {
-        return None;
-    }
-    let channel = data.get("channel_id").and_then(Value::as_str)?;
-    let message_id = data.get("id").and_then(Value::as_str)?;
-    let user = data
-        .pointer("/author/id")
-        .and_then(Value::as_str)
-        .unwrap_or(channel);
-    Some((
-        MessageEvent {
-            platform: "discord".to_owned(),
-            chat_id: channel.to_owned(),
-            user_id: user.to_owned(),
-            text: content.to_owned(),
-        },
-        message_id.to_owned(),
-    ))
-}
-
-#[cfg(test)]
-#[path = "discord_tests.rs"]
-mod tests;

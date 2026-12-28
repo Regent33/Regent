@@ -7,13 +7,13 @@
 // listener is a process-lifetime singleton, so it is never torn down;
 // individual subscribers unsubscribe.
 import { useEffect } from 'react';
+import { t } from '@/shared/i18n/t';
 import { type DeaconEvent, onDeaconEvent } from '@/shared/infrastructure/rpc/client';
 import { type Store, createStore, useStore } from '@/shared/state/store';
 import {
   type TurnActivity,
   applyTurnEvent,
   useStoredTurnActivity,
-  useStoredTurnError,
 } from '@/shared/state/turnActivity';
 
 export type { DeaconEvent };
@@ -181,7 +181,7 @@ function updateSlices(event: DeaconEvent, sessionId?: string): void {
       break;
     }
     case 'deacon.exited':
-      store.setState({ lastError: 'The agent backend exited.', dead: true });
+      store.setState({ lastError: t().chat.transcript.backendGone, dead: true });
       break;
     case 'model.changed': {
       const model = event.params.model;
@@ -238,15 +238,6 @@ export function useTurnActivity(sessionId: string | undefined): TurnActivity {
     ensureStarted();
   }, []);
   return useStoredTurnActivity(sessionId);
-}
-
-/** Error from the latest completed turn for this session, cleared on its next
- * turn start. This survives route unmounts even though chat-local state does not. */
-export function useTurnError(sessionId: string | undefined): string | undefined {
-  useEffect(() => {
-    ensureStarted();
-  }, []);
-  return useStoredTurnError(sessionId);
 }
 
 /** The last global error seen on any turn (or a backend exit). */

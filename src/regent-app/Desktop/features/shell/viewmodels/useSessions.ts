@@ -10,6 +10,7 @@ import { useEffect } from 'react';
 import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
 import { subscribe } from '@/shared/state/deaconBus';
 import { createStore, useStore } from '@/shared/state/store';
+import type { SessionRow } from '@/features/shell/domain/sessionList';
 
 // Background/agent-internal session sources are NOT user chats — the memory
 // curator ("review"), cron, and board runs pack a whole transcript into one
@@ -31,18 +32,7 @@ const INTERNAL_SOURCES = new Set([
   'kanban',
 ]);
 
-export interface SessionRow {
-  readonly id: string;
-  readonly source?: string;
-  readonly model?: string;
-  readonly messageCount?: number;
-  readonly title?: string;
-  readonly pinned: boolean;
-  readonly archived: boolean;
-  /** ISO-ish string or epoch — only ever compared, never parsed. */
-  readonly startedAt?: string;
-  readonly lastActivityAt?: string;
-}
+export type { SessionRow };
 
 export interface SessionsState {
   readonly sessions: readonly SessionRow[];
@@ -101,7 +91,7 @@ async function fetchList(): Promise<void> {
   // 833 of the 1,000 newest rows on this store were internal, i.e. 315 KB over
   // the wire to render 167 entries. The client-side filters below stay as a
   // fallback for an older deacon that ignores the flag.
-  const result = await deaconRequest('session.list', { limit: 200, user_facing: true });
+  const result = await deaconRequest('session.list', { limit: 1000, user_facing: true });
   if (!result.ok) {
     store.setState({ error: result.error.message, loading: false });
     return;

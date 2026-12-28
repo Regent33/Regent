@@ -1,0 +1,26 @@
+export const about = {
+  name: 'Regent',
+  version: 'Versión',
+  privacy: 'Tus claves, chats y memoria se quedan en este ordenador. Con un modelo en línea, lo que preguntas va a su proveedor para que pueda responder. Con un modelo en este ordenador no va a ninguna parte. Regent no envía datos de uso.',
+  licence: 'Gratis y de código abierto, licencia MIT.',
+  source: 'Código fuente',
+  issue: 'Incidencias en GitHub',
+  news: 'Novedades',
+  report: {
+    title: 'Informar de un problema',
+    hint: 'Guarda un archivo de texto que puedes adjuntar a un informe de error. Regent no envía nada.',
+    inside: 'En el archivo',
+    insideItems: [
+      'La versión de Regent y el sistema de este equipo',
+      'Tus ajustes, con los valores privados ocultos',
+      'Los registros de Regent de los tres últimos días',
+    ],
+    outside: 'No se incluye',
+    outsideItems: ['Tus claves', 'Tus chats y tu memoria'],
+    note: 'Los registros pueden nombrar tus archivos, carpetas y sitios web. Lee el archivo antes de compartirlo.',
+    save: 'Guardar informe',
+    saving: 'Guardando…',
+    saved: 'Informe guardado',
+    show: 'Ver en carpeta',
+  },
+} as const;

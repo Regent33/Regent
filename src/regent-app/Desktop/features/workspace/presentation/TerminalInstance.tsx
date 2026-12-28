@@ -13,6 +13,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { t } from '@/shared/i18n/t';
+import { CloseIcon } from '@/shared/ui/icons';
 import { deaconRequest } from '@/shared/infrastructure/rpc/client';
 import { subscribe } from '@/shared/state/deaconBus';
 import { useTheme } from '@/shared/state/theme';
@@ -31,6 +32,8 @@ export interface TerminalInstanceProps {
   readonly visible: boolean;
   readonly onExit: () => void;
   readonly onNewTerminal: () => void;
+  /** Typed in and entered as soon as the shell is there. */
+  readonly run?: string;
 }
 
 export function TerminalInstance({
@@ -38,6 +41,7 @@ export function TerminalInstance({
   visible,
   onExit,
   onNewTerminal,
+  run,
 }: TerminalInstanceProps) {
   const s = t().workspace.panel;
   const host = useRef<HTMLDivElement>(null);
@@ -54,6 +58,7 @@ export function TerminalInstance({
   onExitRef.current = onExit;
   const onNewRef = useRef(onNewTerminal);
   onNewRef.current = onNewTerminal;
+  const runRef = useRef(run);
 
   useEffect(() => {
     const element = host.current;
@@ -181,6 +186,8 @@ export function TerminalInstance({
       term.onResize(({ cols, rows }) => {
         void deaconRequest('pty.resize', { pty_id: id, cols, rows });
       });
+      const first = runRef.current;
+      if (first !== undefined) void deaconRequest('pty.write', { pty_id: id, data: encodeInput(`${first.replaceAll('\n', '\r')}\r`) });
     };
     void start();
 
@@ -214,10 +221,10 @@ export function TerminalInstance({
     // whatever is running in it.
     <div className={`${visible ? 'flex' : 'hidden'} h-full min-h-0 flex-col`}>
       {error !== undefined && (
-        <p className="border-b border-stroke-tertiary px-2 py-1 text-[11px] text-danger">{error}</p>
+        <p className="px-3 py-1 text-xs text-danger">{error}</p>
       )}
       {find !== undefined && (
-        <div className="flex items-center gap-1.5 border-b border-stroke-tertiary px-2 py-1">
+        <div className="mx-2 flex items-center gap-1.5 rounded-md bg-well px-2.5 py-1.5 shadow-[inset_0_0_0_1px_var(--stroke-secondary)] focus-within:shadow-[inset_0_0_0_1px_var(--accent)]">
           {/* eslint-disable-next-line jsx-a11y/no-autofocus -- opened BY a chord;
               landing anywhere else would need a second click to type. */}
           <input
@@ -225,7 +232,7 @@ export function TerminalInstance({
             value={find}
             placeholder={s.searchPlaceholder}
             aria-label={s.searchPlaceholder}
-            className="min-w-0 flex-1 bg-transparent text-[11px] outline-none"
+            className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-text-tertiary"
             onChange={(e) => {
               setFind(e.target.value);
               searchRef.current?.findNext(e.target.value);
@@ -240,10 +247,11 @@ export function TerminalInstance({
           <button
             type="button"
             aria-label={s.searchClose}
-            className="text-[11px] text-text-tertiary hover:text-text-primary"
+            title={s.searchClose}
+            className="cursor-pointer text-text-tertiary hover:text-text-primary"
             onClick={() => setFind(undefined)}
           >
-            ×
+            <CloseIcon className="size-3" />
           </button>
         </div>
       )}

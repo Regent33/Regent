@@ -10,15 +10,12 @@ import { ErrorState } from '@/shared/ui/ErrorState';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { t } from '@/shared/i18n/t';
 import { Section } from '@/features/settings/presentation/primitives';
-import { useSessions, type SessionRow } from '@/features/shell/viewmodels/useSessions';
-
-function label(session: SessionRow, fallback: string): string {
-  return session.title ?? `${session.source ?? fallback} · ${session.id.replace(/^sess_/, '').slice(0, 6)}`;
-}
+import { sessionLabel as label } from '@/features/shell/domain/sessionList';
+import { useSessions } from '@/features/shell/viewmodels/useSessions';
 
 export function ArchivedSection() {
   const s = t().settings.archived;
-  const rail = t().shell.rail;
+  const rail = t().shell.chats;
   const { sessions, loading, error, toggleArchive, remove } = useSessions();
   const [confirmingId, setConfirmingId] = useState<string>();
   const archived = sessions.filter((session) => session.archived);
@@ -50,7 +47,7 @@ export function ArchivedSection() {
           <Button variant="secondary" size="sm" onClick={() => toggleArchive(session.id)}>
             {rail.unarchive}
           </Button>
-          <Button variant={confirmingId === session.id ? 'default' : 'ghost'} size="sm" onClick={() => onDelete(session.id)}>
+          <Button variant={confirmingId === session.id ? 'default' : 'ghost'} size="sm" onClick={(e) => { if (e.detail < 2) onDelete(session.id); }}>
             {confirmingId === session.id ? rail.deleteConfirm : rail.delete}
           </Button>
         </div>
