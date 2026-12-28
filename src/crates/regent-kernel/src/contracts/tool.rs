@@ -30,6 +30,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "memory_search",
     "session_search",
     "session_list",
+    "read_persona",
     "skills_list",
     "skill_view",
     "current_time",

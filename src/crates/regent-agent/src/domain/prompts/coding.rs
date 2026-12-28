@@ -56,6 +56,19 @@ pub const WRAP_UP_PROMPT: &str = "You have reached this turn's budget. Stop work
 Summarize: what you completed, what remains, and exactly where to resume. Do not start \
 anything new.";
 
+/// A turn the loop guard stopped (`loop_guard`): end with a plain account,
+/// not more calls. Sent with no tools offered.
+pub const STUCK_PROMPT: &str = "You keep repeating calls you already made, so this turn \
+is ending. Stop calling tools. Tell the user plainly, in a few sentences, what you were \
+trying to do, what got in the way, and what you need from them.";
+
+/// Whether a user message is Regent's own word to himself, which ended a turn.
+/// It isn't shown as the user's, and starts no turn.
+#[must_use]
+pub fn ends_a_turn(text: &str) -> bool {
+    [WRAP_UP_PROMPT, STUCK_PROMPT].contains(&text)
+}
+
 /// Gap T3: system prompt for the read-only `explore` scout subagent.
 pub const EXPLORE_PROMPT: &str = "You are a read-only scout. Answer the question with \
 conclusions and exact file paths. Never paste whole files — quote only the lines that \

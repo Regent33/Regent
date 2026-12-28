@@ -1,5 +1,5 @@
 use crate::domain::contracts::ToolExecutor;
-use crate::domain::entities::ToolContext;
+use crate::domain::entities::{Seal, ToolContext};
 use async_trait::async_trait;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use regex::Regex;
@@ -42,21 +42,20 @@ impl ToolExecutor for SearchFilesTool {
             Ok(re) => re,
             Err(error) => return Ok(tool_error_json(format!("invalid regex: {error}"))),
         };
-        let root = match args.get("path").and_then(Value::as_str) {
-            Some(p) => match ctx.resolve(p) {
-                Ok(resolved) => resolved,
-                Err(error) => return Ok(tool_error_json(error.to_string())),
-            },
-            None => ctx.cwd.clone(),
+        let path = args.get("path").and_then(Value::as_str).unwrap_or(".");
+        let root = match ctx.resolve(path) {
+            Ok(resolved) => resolved,
+            Err(error) => return Ok(tool_error_json(error.to_string())),
         };
         let max_results = args
             .get("max_results")
             .and_then(Value::as_u64)
             .map_or(DEFAULT_MAX_RESULTS, |n| n as usize);
+        let seal = ctx.seal();
 
         // Directory walking is blocking I/O — keep it off the async runtime.
         let result =
-            tokio::task::spawn_blocking(move || walk_and_match(&root, &regex, max_results))
+            tokio::task::spawn_blocking(move || walk_and_match(&root, &regex, max_results, seal))
                 .await
                 .map_err(|e| RegentError::Tool {
                     tool: "search_files".into(),
@@ -66,7 +65,7 @@ impl ToolExecutor for SearchFilesTool {
     }
 }
 
-fn walk_and_match(root: &Path, regex: &Regex, max_results: usize) -> String {
+fn walk_and_match(root: &Path, regex: &Regex, max_results: usize, seal: Option<Seal>) -> String {
     if !root.exists() {
         return tool_error_json(format!("path does not exist: {}", root.display()));
     }
@@ -76,7 +75,8 @@ fn walk_and_match(root: &Path, regex: &Regex, max_results: usize) -> String {
         .into_iter()
         .filter_entry(|entry| {
             let name = entry.file_name().to_string_lossy();
-            !(entry.file_type().is_dir() && SKIP_DIRS.contains(&name.as_ref()))
+            let skipped = entry.file_type().is_dir() && SKIP_DIRS.contains(&name.as_ref());
+            !(skipped || seal.as_ref().is_some_and(|s| s.seals_below(entry.path())))
         });
     'outer: for entry in walker.flatten() {
         if !entry.file_type().is_file() {
@@ -144,3 +144,7 @@ mod tests {
         assert!(out.contains("invalid regex"));
     }
 }
+
+#[cfg(test)]
+#[path = "tests/walk_seal.rs"]
+mod walk_seal;

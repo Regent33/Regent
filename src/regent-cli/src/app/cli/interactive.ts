@@ -12,9 +12,15 @@ import { style } from "@shared/ui/style.ts";
  * code to return. Never reads stdin: an open pipe that never sends data must
  * not block, so the decision is made from the descriptors alone.
  */
+/** `regent --continue`: the chat surface, on the chat you had last. */
+export function goesOn(command: string, args: readonly string[]): boolean {
+  const asks = (word: string | undefined) => word === "--continue" || word === "-c";
+  return asks(command) || (command === "chat" && args.some(asks));
+}
+
 /** Every route that opens the Ink chat surface, named in one place. */
 export function opensChat(command: string, args: readonly string[]): boolean {
-  if (command === "" || command === "chat") return true;
+  if (command === "" || command === "chat" || goesOn(command, args)) return true;
   return command === "sessions" && args[0] === "resume";
 }
 
@@ -25,10 +31,10 @@ export function refuseNonInteractive(): number | null {
   if (process.stdin.isTTY === true && process.stdout.isTTY === true) return null;
 
   const which = process.stdin.isTTY !== true ? "stdin" : "stdout";
-  err(`${style.fail("✗")} regent chat needs an interactive terminal — ${which} is not a terminal.`);
+  err(`${style.fail("✗")} regent chat needs an interactive terminal: ${which} is not a terminal.`);
   err("");
-  err("  Piping into `regent` is not supported: there is no one-shot mode yet.");
-  err('  For a scripted task use:  regent code "<task>"');
+  err('  One question, one answer:  regent ask "<question>"  (or pipe it in)');
+  err('  For a scripted task use:   regent code "<task>"');
   err("  Misdetected terminal? Set REGENT_FORCE_TTY=1.");
   return EXIT.usage;
 }

@@ -9,8 +9,8 @@
 //!   set`, the agent's key tool, and the Desktop API Keys page will accept;
 //! - the **readers** — the deacon's `infra/webhook/registry.rs` and
 //!   `registry_ext.rs`, which build an adapter only when *all* of a platform's
-//!   secrets are present, plus `REGENT_TELEGRAM_TOKEN` (the gateway binary) and
-//!   `DISCORD_PUBLIC_KEY` (the deacon's interactions route).
+//!   secrets are present, plus the bot tokens of Telegram and Discord (its
+//!   `chat_apps`) and `DISCORD_PUBLIC_KEY` (its interactions route).
 //!
 //! A name that only one side knows is silent: the credential saves, the page
 //! shows it set, and the platform never turns on. This table is the contract,
@@ -124,15 +124,8 @@ pub const PLATFORM_CREDENTIALS: &[(&str, &[&str])] = &[
 ];
 
 /// Names the catalog offers that no runtime path reads yet, with the reason.
-/// Kept settable on purpose (`regent gateway setup discord` already writes the
-/// token, and `DiscordGateway` is built and exported), but the contract test
-/// must not pretend they are wired — list them here or the test fails.
-pub const UNREAD_BY_RUNTIME: &[(&str, &str)] = &[(
-    "REGENT_DISCORD_TOKEN",
-    "written by `regent gateway setup discord`; DiscordGateway is exported but \
-     never constructed, so no runtime path reads it (chat runs over \
-     DISCORD_PUBLIC_KEY interactions)",
-)];
+/// Empty, and best kept so: a saved key that does nothing looks like a bug.
+pub const UNREAD_BY_RUNTIME: &[(&str, &str)] = &[];
 
 /// Auth posture read by the gateway but deliberately absent from the managed
 /// catalog: these widen or set who may talk to the agent, so the agent's own

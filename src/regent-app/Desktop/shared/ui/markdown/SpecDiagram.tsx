@@ -1,62 +1,80 @@
 'use client';
-// A diagram spec (the ```json / ```present block the voice/butler surface emits)
-// rendered as an actual diagram in the chat transcript, instead of raw JSON.
-// Reuses the same spec→mermaid path the full-screen butler backdrop uses, drawn
-// inline via MermaidDiagram (which owns its overflow — no bleed out of the row).
+// A diagram in a chat: on the page itself, without a frame, under its name. It
+// grows while Regent is still writing it. The button opens it on a sheet of its
+// own, to look closer or to turn it.
+import { type ComponentType, createContext, lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { closeJson, growingReply } from '@/shared/diagram/growing';
+import { inSpace } from '@/shared/diagram/inSpace';
+import { isKindName } from '@/shared/diagram/kindTags';
 import { extractPresentSpec, type PresentSpec } from '@/shared/diagram/presentSpec';
-import { specToMermaid } from '@/shared/diagram/diagramMermaid';
-import { MermaidDiagram } from '@/shared/ui/markdown/MermaidDiagram';
+import { t } from '@/shared/i18n/t';
+import { ExpandIcon } from '@/shared/ui/icons';
+import { DiagramLightbox } from '@/shared/ui/markdown/DiagramLightbox';
+import type { DrawingProps } from '@/shared/ui/markdown/Drawing';
 
-/** Fence tags whose body may be a diagram spec: the two the prompt asks for,
- * untagged, and each of the ten type names — a model told to emit
- * `{"type":"timeline"}` reaches for ```timeline often enough that rejecting it
- * showed the user raw JSON. `extractPresentSpec` (the whole-message path
- * MessageRow uses) already accepts ANY tag, so the narrower list here meant the
- * two chat paths disagreed about the same block: the first diagram in a reply
- * drew and a second one, or one inside ordinary prose, did not. */
-const SPEC_FENCE_TAGS = new Set([
-  '',
-  'json',
-  'present',
-  'flow',
-  'concept',
-  'cycle',
-  'timeline',
-  'compare',
-  'comparison',
-  'mindmap',
-  'pie',
-  'sequence',
-  'journey',
-  'quadrant',
-]);
+/** The drawings could not be fetched: whoever shows one hears of it, and the rest of the App goes on. */
+function Missing({ onFail }: DrawingProps) {
+  useEffect(() => onFail?.(), [onFail]);
+  return null;
+}
+const load = () => import('@/shared/ui/markdown/Drawing').catch(() => ({ default: Missing }));
+export const Drawing = lazy<ComponentType<DrawingProps>>(load);
+/** Fetches the drawings before the first one is needed: on a call, the voice waits for it. */
+export const warmDrawing = (): void => void load();
 
-/** A valid diagram spec from a fenced block's body, or null (→ render as code).
- * Only single `{…"type"…}` objects under a tag above are even tried; the strict
- * validator rejects any other JSON so real code blocks (config samples, API
- * payloads) stay code blocks. */
+/** Whether the message around is still being written. */
+export const Writing = createContext(false);
+/** A diagram has begun in this block, and there is nothing to draw yet. */
+export const hasBegun = (code: string): boolean => FIRST_LETTERS.test(code.trim()) || growingReply(code.trimStart()) !== undefined;
+/** `{"type":"flo`, as far as it has come. */
+const FIRST_LETTERS = /^\{\s*(?:"(?:t(?:y(?:p(?:e(?:"\s*(?::\s*(?:"[\w -]*)?)?)?)?)?)?)?)?$/i;
+
+/** Tags whose body may be a diagram: the two the instructions ask for, none, and
+ * the name of any kind, since a model told to write `{"type":"timeline"}` reaches
+ * for ```timeline often enough. */
+const mayDraw = (tag: string) => ['', 'json', 'present', 'diagram'].includes(tag) || isKindName(tag);
+
+/** The diagram in a fenced block, or null (then it is code). A block that is
+ * still being written is a diagram as soon as there is something to draw. */
 export function specFromCode(language: string, code: string): PresentSpec | null {
-  if (!SPEC_FENCE_TAGS.has(language.trim().toLowerCase())) return null;
+  const tag = language.trim().toLowerCase();
+  if (!mayDraw(tag)) return null;
   const trimmed = code.trim();
   if (!trimmed.startsWith('{') || !trimmed.includes('"type"')) return null;
-  return extractPresentSpec(trimmed).spec;
+  const { spec } = extractPresentSpec(trimmed);
+  if (spec !== null) return spec;
+  const closed = closeJson(trimmed);
+  return closed === null || closed === trimmed ? null : extractPresentSpec(closed).spec;
 }
 
-/** The diagram plus its title. `specToMermaid` deliberately emits no title —
- * six of the ten types cannot carry one — so the surface draws it, in the app's
- * own type rather than mermaid's per-diagram-type styling. */
 export function SpecDiagram({ spec }: { spec: PresentSpec }) {
+  const s = t().chat.markdown;
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const fail = useCallback(() => setFailed(true), []);
+  const close = useCallback(() => setOpen(false), []);
   const title = spec.title.trim();
+  if (failed) return <p role="status" className="my-2 text-xs text-text-tertiary">{s.diagramError}</p>;
   return (
-    <figure className="my-2 overflow-hidden rounded-md border border-border-subtle bg-surface-raised">
-      {title !== '' && (
-        <figcaption className="border-b border-border-subtle px-3 py-1.5 text-xs font-semibold text-text-secondary">
-          {title}
-        </figcaption>
+    <figure className="relative my-5">
+      {title !== '' && <figcaption className="mb-3 px-11 text-center text-[15px] font-[640] text-balance text-text-primary">{title}</figcaption>}
+      <Suspense fallback={<div className="drawing-wait" />}>
+        <Drawing spec={spec} onFail={fail} />
+      </Suspense>
+      <button
+        type="button"
+        aria-label={s.openDiagram}
+        title={s.openDiagram}
+        onClick={() => setOpen(true)}
+        className="absolute -top-1.5 right-0 grid size-8 cursor-pointer place-items-center rounded-lg text-text-tertiary transition-colors hover:bg-hover hover:text-text-primary active:scale-[0.95]"
+      >
+        <ExpandIcon className="size-4" />
+      </button>
+      {open && (
+        <DiagramLightbox title={title} solid={inSpace(spec)} onClose={close}>
+          {(zoom) => <Suspense fallback={null}><Drawing spec={spec} room={1100} zoom={zoom} /></Suspense>}
+        </DiagramLightbox>
       )}
-      <div className="px-2 py-1">
-        <MermaidDiagram code={specToMermaid(spec)} />
-      </div>
     </figure>
   );
 }

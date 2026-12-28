@@ -27,14 +27,14 @@ export function RowToggle({
       title={title}
       disabled={inert}
       onClick={() => onToggle?.(!checked)}
-      className={`relative h-[18px] w-[32px] shrink-0 rounded-full p-0 transition-colors disabled:opacity-50 ${
+      className={`relative mt-0.5 h-[21px] w-9 shrink-0 rounded-full p-0 disabled:opacity-50 ${
         inert ? '' : 'cursor-pointer'
-      } ${checked ? 'bg-accent' : 'bg-stroke-secondary'}`}
+      } ${checked ? 'foam' : 'bg-text-primary/26 transition-colors'}`}
     >
       <span
         aria-hidden
-        className={`absolute left-0 top-0.5 h-3.5 w-3.5 rounded-full bg-on-accent transition-transform ${
-          checked ? 'translate-x-[16px]' : 'translate-x-[2px]'
+        className={`absolute top-[3px] left-0 size-[15px] rounded-full transition-transform duration-200 ${
+          checked ? 'translate-x-[18px] bg-on-accent' : 'translate-x-[3px] bg-paper'
         }`}
       />
     </button>

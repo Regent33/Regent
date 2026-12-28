@@ -1,0 +1,10 @@
+/* Matches of find in chat (Ctrl+F), painted by the browser over the messages
+   (features/chat/data/pageText.ts). Every match is tinted; the current one is
+   filled like a primary button, whose white label is AA in both themes. */
+::highlight(chat-find) {
+  background-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+::highlight(chat-find-current) {
+  background-color: var(--accent-fill);
+  color: var(--on-accent);
+}

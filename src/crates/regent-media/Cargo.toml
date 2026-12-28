@@ -1,0 +1,36 @@
+[package]
+name = "regent-media"
+description = "Video engine: HTML compositions rendered frame-exact through a headless browser and ffmpeg, every export verified with ffprobe."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+regent-kernel = { path = "../regent-kernel" }
+regent-onnx = { path = "../regent-onnx" }
+base64.workspace = true
+chrono.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+same-file = "1"
+futures-util.workspace = true
+image.workspace = true
+# Cut-outs (matte): the same pins as paddle-ocr-rs and fastembed, so the
+# deacon links one ONNX Runtime. CPU only.
+ndarray = "0.17"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = [
+    "std",
+    "ndarray",
+    "download-binaries",
+    "tls-native",
+    "api-24",
+] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+unicode-normalization = "0.1"
+url = "2"

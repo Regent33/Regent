@@ -216,3 +216,90 @@ async fn one_shot_runs_once_then_retires_and_failures_are_reported() {
     assert!(scheduler.tick(300.0).await.unwrap().is_empty());
     assert_eq!(runner.count(), 1);
 }
+
+/// Another time given to a job WHILE it runs: the tick ends minutes later with
+/// the old plan in hand, and must not put it back.
+struct EditingRunner(Arc<FsJobRepository>);
+
+#[async_trait]
+impl JobRunner for EditingRunner {
+    async fn run(&self, _job: &CronJob) -> Result<String, CronError> {
+        let later = Schedule::OneShot { at_epoch: 9_000.0 };
+        self.0
+            .mutate(&mut |jobs| jobs[0].reschedule(later.clone(), 100.0).unwrap())?;
+        Ok("done".into())
+    }
+}
+
+#[tokio::test]
+async fn a_job_changed_while_it_runs_keeps_its_new_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Arc::new(FsJobRepository::new(dir.path()).unwrap());
+    seed_job(&repo, Schedule::OneShot { at_epoch: 100.0 }, 0.0);
+    let runner = Arc::new(EditingRunner(Arc::clone(&repo)));
+    let scheduler = Scheduler::new(repo.clone(), runner, config_with_timeout(5));
+
+    scheduler.tick(100.0).await.unwrap();
+
+    let job = &repo.load().unwrap()[0];
+    assert_eq!((job.enabled, job.next_run_at), (true, 9_000.0));
+    assert_eq!(job.last_run_at, Some(100.0));
+}
+
+/// A long job used to hold up every other one until it was done.
+#[tokio::test]
+async fn a_long_job_does_not_hold_up_a_short_one_or_the_next_look() {
+    struct Both(tokio::sync::mpsc::UnboundedSender<String>);
+    #[async_trait]
+    impl JobRunner for Both {
+        async fn run(&self, job: &CronJob) -> Result<String, CronError> {
+            if job.name == "long" {
+                std::future::pending::<()>().await;
+            }
+            self.0.send(job.name.clone()).ok();
+            Ok(String::new())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Arc::new(FsJobRepository::new(dir.path()).unwrap());
+    let named = |name: &str, seconds| {
+        CronJob::new(name, Schedule::Every { seconds }, "do the thing", 0.0).unwrap()
+    };
+    repo.save(&[named("long", 60), named("short", 60), named("later", 90)])
+        .unwrap();
+    let (done, mut ran) = tokio::sync::mpsc::unbounded_channel();
+    let scheduler = Arc::new(Scheduler::new(
+        repo.clone(),
+        Arc::new(Both(done)),
+        config_with_timeout(600),
+    ));
+
+    scheduler.start_due(61.0).unwrap();
+    assert_eq!(ran.recv().await.unwrap(), "short");
+    scheduler.start_due(91.0).unwrap();
+    assert_eq!(ran.recv().await.unwrap(), "later");
+    // Taken once: nobody else can start it while it runs.
+    let long = &repo.load().unwrap()[0];
+    assert_eq!((long.next_run_at, long.last_run_at), (121.0, Some(61.0)));
+}
+
+/// "Run now" on a paused job turned it on again.
+#[tokio::test]
+async fn a_paused_job_runs_once_by_hand_and_stays_paused() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let repo = Arc::new(FsJobRepository::new(dir.path()).unwrap());
+    let job = seed_job(&repo, Schedule::Every { seconds: 3600 }, 0.0);
+    repo.mutate(&mut |jobs| {
+        jobs[0].enabled = false;
+        jobs[0].run_now(10.0);
+    })
+    .unwrap();
+    let runner = CountingRunner::quick();
+    let scheduler = Scheduler::new(repo.clone(), runner.clone(), config_with_timeout(5));
+    for now in [10.0, 20.0, 9000.0] {
+        scheduler.tick(now).await.unwrap();
+    }
+    assert_eq!(runner.count(), 1);
+    let kept = &repo.load().unwrap()[0];
+    assert!(!kept.enabled && kept.last_run_at == Some(10.0) && kept.id == job.id);
+}

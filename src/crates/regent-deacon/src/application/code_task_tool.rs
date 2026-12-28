@@ -16,6 +16,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static CODE_TASK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
+/// The one code-task slot, held for the length of a run and freed however
+/// the run ends: returned, or dropped at an `.await` by a stopped turn.
+struct InFlight;
+
+impl InFlight {
+    fn claim() -> Option<Self> {
+        (!CODE_TASK_IN_FLIGHT.swap(true, Ordering::SeqCst)).then_some(Self)
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        CODE_TASK_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
+
 #[must_use]
 pub fn definition() -> ToolDefinition {
     ToolDefinition {
@@ -55,6 +71,15 @@ impl CodeTaskTool {
 #[async_trait]
 impl ToolExecutor for CodeTaskTool {
     async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
+        // The harness plans and executes in a fresh session with a local shell;
+        // an externally-triggered session must not reach one through it.
+        if ctx.is_untrusted() {
+            return Ok(tool_error_json(
+                "code_task is unavailable in this externally-triggered session: the turn \
+                 came from outside the user, and the coding harness runs a local shell. Ask \
+                 the user to run the change from their own Regent session.",
+            ));
+        }
         let Some(task) = args.get("task").and_then(Value::as_str) else {
             return Ok(tool_error_json("missing required parameter: task"));
         };
@@ -62,17 +87,16 @@ impl ToolExecutor for CodeTaskTool {
         let Some(sessions) = self.sessions.upgrade() else {
             return Ok(tool_error_json("deacon is shutting down"));
         };
-        if CODE_TASK_IN_FLIGHT.swap(true, Ordering::SeqCst) {
+        let Some(_slot) = InFlight::claim() else {
             return Ok(tool_error_json(
                 "a code task is already running — you are inside it; finish it directly",
             ));
-        }
+        };
         // The harness runs in the CALLING session's own tree: `ctx.cwd` is that
         // session's resolved workspace (its opened folder, else the deacon's
         // cwd — identical to the old behavior for every non-Desktop caller).
-        let result = run(&sessions, task, skill, ctx.cwd.clone()).await;
-        CODE_TASK_IN_FLIGHT.store(false, Ordering::SeqCst);
-        Ok(result)
+        let from = ctx.outside().source_of(task);
+        Ok(run(&sessions, task, skill, ctx.cwd.clone(), from).await)
     }
 }
 
@@ -81,16 +105,17 @@ async fn run(
     task: &str,
     skill: Option<&str>,
     workspace: std::path::PathBuf,
+    from: Option<&'static str>,
 ) -> String {
     let (_plan_sid, plan) = match sessions
-        .code_plan(task, skill, Some(workspace.clone()))
+        .code_plan(task, skill, Some(workspace.clone()), from)
         .await
     {
         Ok(v) => v,
         Err(e) => return tool_error_json(format!("code.plan failed: {e}")),
     };
     match sessions
-        .code_start(task, &plan, skill, &[], Some(workspace))
+        .code_start(task, &plan, skill, &[], Some(workspace), from)
         .await
     {
         Ok(outcome) => json!({
@@ -106,5 +131,25 @@ async fn run(
         })
         .to_string(),
         Err(e) => tool_error_json(format!("code.start failed: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InFlight;
+
+    /// Blind audit 2026-10-17: a stopped turn drops the tool's future at its
+    /// `.await`, so a flag cleared on the line after it stayed set, and every
+    /// later `code_task` refused ("already running") until a restart.
+    #[tokio::test]
+    async fn a_stopped_code_task_frees_its_slot() {
+        let mut run = Box::pin(async {
+            let _slot = InFlight::claim().expect("free at start");
+            std::future::pending::<()>().await;
+        });
+        let stopped = tokio::time::timeout(std::time::Duration::from_millis(20), &mut run).await;
+        assert!(stopped.is_err(), "the run was still going");
+        drop(run);
+        assert!(InFlight::claim().is_some(), "the slot is free again");
     }
 }

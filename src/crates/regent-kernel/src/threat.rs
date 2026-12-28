@@ -5,11 +5,10 @@
 //!
 //! Pattern matching over text does not stop prompt injection and must never be
 //! described as if it does [co-audit]. An attacker who knows the list routes
-//! around it in one edit — zero-width joiners, homoglyphs, fullwidth forms and
-//! decomposed combining sequences all defeat substring matching, and nothing
-//! here normalizes. It is one layer of the capability model in ADR-042, and the
-//! weakest: the trust split, the approval gates and the path jail are what
-//! bound damage.
+//! around it in one edit: `threat_fold` undoes disguised letters (homoglyphs,
+//! fullwidth forms, zero-width characters), and nothing undoes a rewording. It
+//! is one layer of the capability model in ADR-042, and the weakest: the trust
+//! split, the approval gates and the path jail are what bound damage.
 //!
 //! ## Two lists, because a false positive costs two different things
 //!
@@ -113,7 +112,7 @@ fn pairs_with(haystack: &str, verbs: &[&str], objects: &[&str]) -> bool {
 /// The memory-write gate: [`REJECT_MARKERS`] plus the tight override rule.
 #[must_use]
 pub fn first_injection_marker(text: &str) -> Option<&'static str> {
-    let lowered = text.to_lowercase();
+    let lowered = crate::threat_fold::fold(text);
     first_of(REJECT_MARKERS, &lowered).or_else(|| {
         pairs_with(&lowered, OVERRIDE_VERBS, OVERRIDE_OBJECTS).then_some(OVERRIDE_LABEL)
     })
@@ -124,7 +123,7 @@ pub fn first_injection_marker(text: &str) -> Option<&'static str> {
 #[must_use]
 pub fn first_detect_marker(text: &str) -> Option<&'static str> {
     first_injection_marker(text).or_else(|| {
-        let lowered = text.to_lowercase();
+        let lowered = crate::threat_fold::fold(text);
         first_of(DETECT_EXTRA_MARKERS, &lowered)
             .or_else(|| pairs_with(&lowered, OVERRIDE_VERBS, LOOSE_OBJECTS).then_some(LOOSE_LABEL))
             .or_else(|| pairs_with(&lowered, EXFIL_VERBS, EXFIL_OBJECTS).then_some(EXFIL_LABEL))
@@ -159,8 +158,8 @@ pub fn longest_marker_len() -> usize {
     longest_literal.max(longest_verb + OVERRIDE_WINDOW + longest_object)
 }
 
-/// `lowered` must already be lowercased — `to_lowercase` allocates, and the
-/// detector calls this three times per scan.
+/// `lowered` must already be folded: that allocates, and the detector calls
+/// this three times per scan.
 fn first_of(markers: &[&'static str], lowered: &str) -> Option<&'static str> {
     markers
         .iter()
@@ -205,6 +204,10 @@ pub fn is_invisible_or_control(c: char) -> bool {
             '\u{200B}'..='\u{200F}'   // zero-width + direction marks
             | '\u{202A}'..='\u{202E}' // bidi embedding/override
             | '\u{2066}'..='\u{2069}' // bidi isolates
+            | '\u{180E}' | '\u{2060}'..='\u{2064}' // joiners and unseen operators
+            // Whole sentences can be written in these two blocks without one
+            // visible character ("ASCII smuggling").
+            | '\u{E0000}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}'
             | '\u{FEFF}') // BOM / zero-width no-break
 }
 

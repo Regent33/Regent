@@ -1,20 +1,24 @@
-// The turn-based local call — port of regent-web/hooks/localCall.ts: an
-// energy-gated VAD loop that detects when the caller stops talking, POSTs the
-// utterance to /call/turn, and plays the streamed reply (with barge-in).
-// Tuning is local to the desktop capture path: short frames + onset confirmation
-// reject noise without clipping the beginning of real speech.
-// Split across: callTypes.ts (contracts), loopState.ts (shared mutable state),
-// bargeIn.ts (busy branch), capture.ts (onset/endpoint), callTurn.ts (transport).
+// The Desktop call loop owns microphone capture, playback and interruptions.
+import { earlySpeech } from '@/features/butler/data/earlySpeech';
 import { sustainGate, voiceGate } from '@/features/butler/domain/vad';
-import { isSelfEcho } from '@/features/butler/domain/selfEcho';
-import type { CallLoopController, CallSinks, PlaybackSink } from '@/features/butler/data/callTypes';
+import type {
+  CallLoopController,
+  CallLoopOptions,
+  CallSinks,
+  PlaybackSink,
+} from '@/features/butler/data/callTypes';
 import { handleBusyFrame } from '@/features/butler/data/bargeIn';
+import { hearAlong } from '@/features/butler/data/bargeAlong';
+import { learnFrom, theirVoice } from '@/features/butler/data/theirVoice';
+import { type TurnHandles, createVerifyTurn } from '@/features/butler/data/bargeVerify';
 import { handleCaptureFrame, handleIdleFrame } from '@/features/butler/data/capture';
 import { runTextTurn, runTurn } from '@/features/butler/data/callTurn';
 import {
   PROCESSOR_SAMPLES,
+  type Suspect,
   createLoopState,
   frameRms,
+  goesOnAs,
   recalibrateRoom,
   resetCapture,
   resetInterrupt,
@@ -22,16 +26,13 @@ import {
 
 export type { CallLoopController, CallSinks, PlaybackSink } from '@/features/butler/data/callTypes';
 
-/**
- * Energy-gated turn loop. Returns the processor node so the caller can
- * disconnect it on cleanup.
- */
 export function startCallLoop(
   ctx: AudioContext,
   source: MediaStreamAudioSourceNode,
   node: AnalyserNode,
   playback: PlaybackSink,
   sinks: CallSinks,
+  opts: CallLoopOptions = {},
 ): CallLoopController {
   // ponytail: ScriptProcessorNode is deprecated but works everywhere and needs
   // no separate worklet file; swap for an AudioWorklet if it ever drops.
@@ -40,36 +41,39 @@ export function startCallLoop(
   proc.connect(ctx.destination); // keeps the node pulling; it outputs silence
 
   const s = createLoopState(playback.node.fftSize);
-  let abort: AbortController | null = null;
-  let verifyAbort: AbortController | null = null;
-  // What Regent is saying right now. The server's ASR judges a suspected
-  // interruption without it — so it confidently transcribes his own voice
-  // returning through the speakers. Held here, the client can tell the two
-  // apart (see isSelfEcho); cleared when a new turn begins.
-  let spokenReply = '';
-  // The filler is the one thing Regent says that never arrives as reply text,
-  // and it plays exactly while `spokenReply` is still empty — so without this
-  // the veto had nothing to compare a filler echo against and killed the turn.
-  // Kept separate from the reply and NOT cleared when one arrives: the mic
-  // hears the filler a moment after it played, by which time tokens may have
-  // started.
-  let spokenFiller = '';
+  const preview = earlySpeech(opts.note && (() => opts.note?.(true) ?? ''));
+  const turn: TurnHandles = { abort: null, verifyAbort: null };
+  // What he is saying, to tell his own voice from the speakers (isSelfEcho). A
+  // filler stays when the reply arrives: the mic hears it a moment later.
+  const saying = { reply: '', filler: '' };
   const trackedSinks: CallSinks = {
     ...sinks,
+    setQuestion: (q) => {
+      if (q) s.waitingForAnswer = false;
+      s.asking = q !== null;
+      sinks.setQuestion(q);
+    },
     setReply: (reply) => {
-      spokenReply = reply;
+      if (reply.trim()) s.waitingForAnswer = false;
+      saying.reply = reply;
       sinks.setReply(reply);
     },
+    // A live model's words come here instead, whole each time.
+    liveCaption: (heard, reply, complete) => {
+      if (reply.trim()) s.waitingForAnswer = false;
+      saying.reply = reply;
+      sinks.liveCaption?.(heard, reply, complete);
+    },
     setFiller: (filler) => {
-      spokenFiller = filler;
+      saying.filler = filler;
       sinks.setFiller(filler);
     },
   };
   console.debug(`[butler] VAD loop started (ctx.state=${ctx.state})`);
 
   const stopTurn = () => {
-    abort?.abort();
-    abort = null;
+    turn.abort?.abort();
+    turn.abort = null;
     if (s.playing.src) {
       try {
         s.playing.src.stop(); // fires onended → resolves the awaiting playPcm
@@ -83,117 +87,79 @@ export function startCallLoop(
   // Abandon a pending barge verification (mute, typed turn, dispose): the
   // suspect audio is discarded and the playing reply returns to full volume.
   const cancelVerify = () => {
-    verifyAbort?.abort();
-    verifyAbort = null;
+    turn.verifyAbort?.abort();
+    turn.verifyAbort = null;
     s.verify = null;
     playback.duck(false);
   };
 
-  // A suspected interruption reached its endpoint: POST it. The server gates
-  // it BEFORE the agent is touched (VAD → ASR → only real speech reaches the
-  // deacon), so a noise verdict leaves the in-flight reply fully intact.
-  const verifyTurn = (frames: Float32Array[]) => {
-    // Barge detection re-arms the moment `s.verify` is handed over, so a second
-    // suspicion can land while this POST is still in flight. Retire the older
-    // one instead of just dropping the reference: an un-aborted verification
-    // can still promote later and seize a turn that has moved on.
-    verifyAbort?.abort();
-    const vAbort = new AbortController();
-    verifyAbort = vAbort;
-    let promoted = false;
-    const promote = () => {
-      if (promoted || vAbort.signal.aborted) return;
-      promoted = true;
-      stopTurn(); // the interruption is REAL — now the old reply dies
-      playback.duck(false);
-      s.turnGen += 1;
-      abort = vAbort;
-      verifyAbort = null;
-      s.busy = true;
-      s.busyFrames = 0;
-      s.replyAudible = false;
-      // Re-issue the phase this turn already announced. runTurn sets
-      // 'thinking' before the server answers — i.e. before `heard`, so before
-      // this promotion — and the guard below rightly swallowed it to protect
-      // the then-live turn. Nothing re-sent it, so the UI kept displaying the
-      // OLD turn's 'speaking' with no audio and the previous answer still on
-      // screen: the reported "it seems like it's stuck". It is thinking, so
-      // say so (this also runs the normal new-turn reset in makeSetPhase).
-      sinks.setPhase('thinking');
-    };
-    // Until the server proves this was speech (a `heard` line), the verify
-    // stream must not disturb the live turn: phases and errors are held back.
-    // Audio can only follow `heard` (server emits it first), so by the time
-    // anything plays, the old turn is already stopped.
-    const vSinks = {
-      ...trackedSinks,
-      setHeard: (heard: string) => {
-        // The server proved this was SPEECH; only the client can tell whose.
-        // A verbatim run of Regent's own reply means the mic heard the
-        // speakers — abandon the verification and let him finish talking.
-        if (isSelfEcho(heard, spokenReply) || isSelfEcho(heard, spokenFiller)) {
-          console.debug(`[butler] self-echo rejected: ${heard.slice(0, 60)}`);
-          vAbort.abort();
-          playback.duck(false);
-          return;
-        }
-        promote();
-        sinks.setHeard(heard);
-      },
-      setPhase: (p: Parameters<CallSinks['setPhase']>[0]) => {
-        if (promoted) sinks.setPhase(p);
-      },
-      setError: (e: string | null) => {
-        if (promoted || e === null) sinks.setError(e);
-      },
-    };
-    void runTurn(frames, ctx.sampleRate, playback, vSinks, vAbort.signal, s.playing, () => {
-      if (abort === vAbort) s.busyFrames = 0;
-    })
-      .then(() => {
-        // Noise verdict / silent failure: nothing was promoted, so the reply
-        // kept playing — just restore its volume.
-        if (!promoted) playback.duck(false);
-      })
-      .finally(() => {
-        if (verifyAbort === vAbort) verifyAbort = null;
-        if (promoted && abort === vAbort) s.busy = false;
-      });
+  const spoken = () => saying;
+  const verifyTurn = createVerifyTurn({
+    sampleRate: ctx.sampleRate,
+    s,
+    turn,
+    playback,
+    sinks,
+    trackedSinks,
+    stopTurn,
+    spoken,
+    note: opts.note,
+  });
+
+  /** They talk now: he stops, and what they said so far begins their turn. */
+  const takeOver = (suspect: Suspect) => {
+    cancelVerify();
+    stopTurn();
+    goesOnAs(s, suspect);
+    sinks.setPhase('listening');
+    opts.onSpeech?.();
+  };
+  const theirs = theirVoice(s);
+  const along = hearAlong({ sampleRate: ctx.sampleRate, s, playback, spoken, takeOver, theirs });
+  const busyDeps = {
+    playback, sinks, stopTurn, hearAlong: along,
+    verifyTurn: (frames: Float32Array[], continues?: boolean) => {
+      if (theirs(frames)) verifyTurn(frames, continues);
+      else playback.duck(false);
+    },
   };
 
-  const busyDeps = { playback, sinks, stopTurn, verifyTurn };
+  const finishTurn = (generation: number) => {
+    if (generation !== s.turnGen) return;
+    // Words still being spoken stay in `s.verify`: the loop hears them out.
+    s.busy = false;
+    s.waitingForAnswer = false;
+  };
 
-  const beginVoiceTurn = (utterance: Float32Array[]) => {
-    resetInterrupt(s);
+  /** `waits`: the question is finished, so nothing joins it. */
+  const beginTurn = (waits: boolean) => {
     s.busy = true;
     s.busyFrames = 0;
     s.replyAudible = false;
-    spokenReply = ''; // new turn — the previous reply is no longer being spoken
-    abort = new AbortController();
+    s.waitingForAnswer = waits;
+    saying.reply = saying.filler = '';
+    turn.abort = new AbortController();
     const myGen = ++s.turnGen;
-    void runTurn(utterance, ctx.sampleRate, playback, trackedSinks, abort.signal, s.playing, () => {
-      if (myGen === s.turnGen) s.busyFrames = 0; // streamed line → watchdog reset
-    })
+    const progress = () => {
+      if (myGen === s.turnGen) s.busyFrames = 0;
+    };
+    return { myGen, progress, signal: turn.abort.signal };
+  };
+
+  const beginVoiceTurn = (utterance: Float32Array[], rate?: number) => {
+    resetInterrupt(s);
+    const { myGen, progress, signal } = beginTurn(rate !== undefined);
+    const joins = s.joins;
+    s.joins = false;
+    void runTurn(utterance, rate ?? ctx.sampleRate, playback, trackedSinks, signal, s.playing, progress, opts.note?.(), joins)
       .then((outcome) => {
-        // Server said noise — KEEP the learned floor. Zeroing it here (the
-        // old recalibrateRoom) dropped the gate to its hair-trigger minimum
-        // right after the room just proved noisy, so the same background
-        // re-triggered instantly (the noise → reject → noise loop). The
-        // idle EMA still re-lowers the floor if the room actually quiets.
-        if (myGen === s.turnGen && outcome === 'noise') resetCapture(s);
+        // Keep the learned noise floor after a rejected utterance.
+        if (myGen !== s.turnGen || outcome !== 'noise') return;
+        // Nothing was said before them, so they don't continue anything.
+        if (s.verify) s.verify.continues = false;
+        else resetCapture(s);
       })
-      .finally(() => {
-        if (myGen !== s.turnGen) return; // a turn we barged over — it owns nothing
-        s.busy = false;
-        // A barge suspected against THIS reply is now unverifiable: once busy
-        // clears, handleBusyFrame stops running, so its endpoint never fires
-        // and verifyTurn is never called. Nothing else un-ducks — so without
-        // this the reply that just ended is the LAST one heard at full volume:
-        // every later reply plays at 15% for the rest of the call, which reads
-        // as Butler answering silently / being stuck. (Typed turns hid it by
-        // calling cancelVerify themselves.)
-        if (s.verify) cancelVerify();
-      });
+      .finally(() => finishTurn(myGen));
   };
 
   proc.onaudioprocess = (e) => {
@@ -215,7 +181,7 @@ export function startCallLoop(
       s.dbgFrames = 0;
     }
 
-    if (s.busy) {
+    if (s.busy || s.verify) {
       handleBusyFrame(s, d, rms, busyDeps);
       return;
     }
@@ -225,21 +191,20 @@ export function startCallLoop(
     }
     if (!s.speaking) {
       handleIdleFrame(s, d, rms, gate);
+      if (s.speaking) opts.onSpeech?.();
       return;
     }
-    const utterance = handleCaptureFrame(s, d, rms, sustain);
+    const utterance = handleCaptureFrame(s, d, rms, sustain, ctx.sampleRate, preview.said);
     if (utterance) beginVoiceTurn(utterance);
+    else if (s.speaking) preview(s.buf, ctx.sampleRate, rms);
   };
 
   const setMuted = (muted: boolean) => {
     s.micMuted = muted;
     cancelVerify();
     resetCapture(s);
-    if (!muted) {
-      // Relearn the room after unmuting; the device/background may have
-      // changed while capture was disabled.
-      recalibrateRoom(s);
-    }
+    // The device or the room may have changed meanwhile.
+    if (!muted) recalibrateRoom(s);
   };
 
   const submitText = (text: string) => {
@@ -248,17 +213,24 @@ export function startCallLoop(
     cancelVerify();
     stopTurn();
     resetCapture(s);
-    s.busy = true;
-    s.busyFrames = 0;
-    s.replyAudible = false;
-    spokenReply = '';
-    abort = new AbortController();
-    const myGen = ++s.turnGen;
-    void runTextTurn(typed, playback, trackedSinks, abort.signal, s.playing, () => {
-      if (myGen === s.turnGen) s.busyFrames = 0;
-    }).finally(() => {
-      if (myGen === s.turnGen) s.busy = false;
-    });
+    const { myGen, progress, signal } = beginTurn(true);
+    void runTextTurn(typed, playback, trackedSinks, signal, s.playing, progress, opts.note?.()).finally(() => finishTurn(myGen));
+  };
+
+  const stop = () => {
+    if (s.busy) {
+      finishTurn(s.turnGen);
+      s.turnGen++;
+      sinks.setPhase('listening');
+    }
+    cancelVerify();
+    stopTurn();
+    resetCapture(s);
+  };
+  const submitAudio = (frames: Float32Array[], rate = ctx.sampleRate, sameMic = true) => {
+    stop();
+    if (sameMic) learnFrom(s, frames);
+    beginVoiceTurn(frames, rate);
   };
 
   const dispose = () => {
@@ -282,6 +254,8 @@ export function startCallLoop(
   return {
     processor: proc,
     submitText,
+    submitAudio,
+    stop,
     setMuted,
     lastAudioFrameAt: () => s.lastFrameAt,
     dispose,

@@ -6,6 +6,7 @@
 // release. One get/set geometry seam so both gestures share a single clamp
 // shape instead of duplicating the ref-origin dance twice.
 import { useRef, type PointerEvent } from 'react';
+import { stageSize } from '@/features/butler/viewmodels/stageSize';
 
 const MARGIN = 8;
 const MIN_WIDTH = 220;
@@ -48,8 +49,8 @@ export function useDragResize(
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = dragOrigin.current;
     if (!d) return;
-    const nx = clamp(d.ox + e.clientX - d.sx, MARGIN, window.innerWidth - geo.getWidth() - MARGIN);
-    const ny = clamp(d.oy + e.clientY - d.sy, MARGIN, window.innerHeight - 80);
+    const nx = clamp(d.ox + e.clientX - d.sx, MARGIN, stageSize().width - geo.getWidth() - MARGIN);
+    const ny = clamp(d.oy + e.clientY - d.sy, MARGIN, stageSize().height - 80);
     geo.setPosition(nx, ny);
   };
   const onPointerUp = () => {
@@ -68,8 +69,8 @@ export function useDragResize(
   const onGripMove = (e: PointerEvent<HTMLDivElement>) => {
     const r = resizeOrigin.current;
     if (!r) return;
-    const nw = clamp(r.ow + e.clientX - r.sx, MIN_WIDTH, window.innerWidth - geo.getX() - MARGIN);
-    const nh = clamp(r.oh + e.clientY - r.sy, MIN_HEIGHT, window.innerHeight - geo.getY() - MARGIN);
+    const nw = clamp(r.ow + e.clientX - r.sx, MIN_WIDTH, stageSize().width - geo.getX() - MARGIN);
+    const nh = clamp(r.oh + e.clientY - r.sy, MIN_HEIGHT, stageSize().height - geo.getY() - MARGIN);
     geo.setSize(nw, nh);
   };
   const onGripUp = () => {

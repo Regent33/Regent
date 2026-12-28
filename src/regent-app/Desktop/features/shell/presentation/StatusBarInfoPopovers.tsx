@@ -1,5 +1,5 @@
 'use client';
-// The gateway/agents/cron/context status-bar popovers. Every one is a pure
+// The agents/cron/context status-bar popovers. Every one is a pure
 // display of data the shell already fetches — useStatus's status.get probe,
 // useStatusSummary's cron.list/agents.list/status.get polling, and
 // deaconBus's usage slice — none of these issue their own RPC call.
@@ -8,8 +8,12 @@ import { t } from '@/shared/i18n/t';
 import { useCompactionImminent, useContextSnapshot, useUsageSnapshot } from '@/shared/state/deaconBus';
 import { useActiveSession } from '@/shared/state/activeSession';
 import { StatusBarPopover } from '@/features/shell/presentation/StatusBarPopover';
+import { useRouter } from '@/shared/infrastructure/router/adapter';
+import { Button } from '@/shared/ui/Button';
+import { NamedPicture } from '@/shared/ui/shades/NamedPicture';
+import { personName } from '@/shared/ui/personName';
 
-function Row({ label, value }: { label: string; value: ReactNode }) {
+export function Row({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 py-0.5 text-xs">
       <span className="text-text-tertiary">{label}</span>
@@ -23,47 +27,15 @@ function formatEpoch(seconds: number | undefined, never: string): string {
   return new Date(seconds * 1000).toLocaleString();
 }
 
-export interface GatewayPopoverProps {
-  readonly gatewayReady: boolean;
-  readonly model?: string;
-  readonly activeSessions?: number;
-  readonly cronEnabled?: number;
-  readonly cronTotal?: number;
-}
-
-export function GatewayPopover({ gatewayReady, model, activeSessions, cronEnabled, cronTotal }: GatewayPopoverProps) {
-  const s = t().shell.status;
-  const [open, setOpen] = useState(false);
-  return (
-    <StatusBarPopover
-      open={open}
-      onToggle={() => setOpen((o) => !o)}
-      onClose={() => setOpen(false)}
-      label={s.gatewayPanelLabel}
-      triggerContent={
-        <span className="flex items-center gap-1.5">
-          <span aria-hidden className={`size-1.5 rounded-full ${gatewayReady ? 'bg-accent' : 'bg-stroke-primary'}`} />
-          {gatewayReady ? s.gatewayReady : s.gatewayOffline}
-        </span>
-      }
-    >
-      <Row label={s.gatewayPanelModel} value={model ?? s.placeholder} />
-      <Row label={s.gatewayPanelSessions} value={activeSessions ?? s.placeholder} />
-      <Row
-        label={s.gatewayPanelCron}
-        value={cronTotal !== undefined ? `${cronEnabled ?? 0}/${cronTotal}` : s.placeholder}
-      />
-    </StatusBarPopover>
-  );
-}
-
 export interface AgentsPopoverProps {
   readonly agentsCount?: number;
+  readonly agentNames?: readonly string[];
   readonly activeSessions?: number;
 }
 
-export function AgentsPopover({ agentsCount, activeSessions }: AgentsPopoverProps) {
+export function AgentsPopover({ agentsCount, agentNames = [], activeSessions }: AgentsPopoverProps) {
   const s = t().shell.status;
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   return (
     <StatusBarPopover
@@ -73,8 +45,29 @@ export function AgentsPopover({ agentsCount, activeSessions }: AgentsPopoverProp
       label={s.agentsPanelLabel}
       triggerContent={`${s.agents} ${agentsCount ?? s.placeholder}`}
     >
+      {agentNames.length > 0 && (
+        <ul className="mb-2 grid grid-cols-3 gap-x-2 gap-y-2.5 border-b border-stroke-tertiary pb-2.5">
+          {agentNames.map((name) => (
+            <li key={name} className="flex min-w-0 flex-col items-center gap-1">
+              <NamedPicture owner="agent" name={name} px={2} alive />
+              <span className="max-w-full truncate text-[11px] text-text-secondary">{personName(name)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <Row label={s.agentsPanelCount} value={agentsCount ?? s.placeholder} />
       <Row label={s.agentsPanelActive} value={activeSessions ?? s.placeholder} />
+      <Button
+        size="sm"
+        variant="secondary"
+        className="mt-2 w-full"
+        onClick={() => {
+          setOpen(false);
+          router.push('/agents');
+        }}
+      >
+        {s.agentsOpen}
+      </Button>
     </StatusBarPopover>
   );
 }
@@ -140,18 +133,24 @@ export function ContextPopover({ contextPercent }: ContextPopoverProps) {
         </span>
       }
     >
-      <Row label={s.contextPanelUsed} value={context ? num(context.contextTokens) : s.placeholder} />
-      <Row label={s.contextPanelSchemas} value={context ? num(context.toolSchemaTokens) : s.placeholder} />
-      <Row label={s.contextPanelMax} value={context ? num(context.maxContextTokens) : s.placeholder} />
-      <Row label={s.contextPanelCompactAt} value={context ? compactAt : s.placeholder} />
-      <Row label={s.contextPanelInput} value={usage ? num(usage.inputTokens) : s.placeholder} />
-      <Row label={s.contextPanelOutput} value={usage ? num(usage.outputTokens) : s.placeholder} />
-      <Row
-        label={s.contextPanelLastRequest}
-        value={usage?.lastRequestInputTokens !== undefined ? num(usage.lastRequestInputTokens) : s.placeholder}
-      />
-      {usage !== undefined && !usage.complete && (
-        <p className="mt-1 text-[10px] text-amber-500">{s.contextPanelIncomplete}</p>
+      {context === undefined && usage === undefined ? (
+        <p className="max-w-56 text-xs text-pretty text-text-secondary">{s.contextPanelEmpty}</p>
+      ) : (
+        <>
+          <Row label={s.contextPanelUsed} value={context ? num(context.contextTokens) : s.placeholder} />
+          <Row label={s.contextPanelSchemas} value={context ? num(context.toolSchemaTokens) : s.placeholder} />
+          <Row label={s.contextPanelMax} value={context ? num(context.maxContextTokens) : s.placeholder} />
+          <Row label={s.contextPanelCompactAt} value={context ? compactAt : s.placeholder} />
+          <Row label={s.contextPanelInput} value={usage ? num(usage.inputTokens) : s.placeholder} />
+          <Row label={s.contextPanelOutput} value={usage ? num(usage.outputTokens) : s.placeholder} />
+          <Row
+            label={s.contextPanelLastRequest}
+            value={usage?.lastRequestInputTokens !== undefined ? num(usage.lastRequestInputTokens) : s.placeholder}
+          />
+          {usage !== undefined && !usage.complete && (
+            <p className="mt-1 text-[10px] text-amber-500">{s.contextPanelIncomplete}</p>
+          )}
+        </>
       )}
     </StatusBarPopover>
   );

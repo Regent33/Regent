@@ -61,8 +61,12 @@ pub(super) async fn handle(
     // the events came from. Recorded before authorization on purpose: an
     // unauthorized sender never reaches a turn, so nothing can read this, and
     // ordering it here keeps one call site instead of one per early return.
-    for (chat_id, message_id) in adapter.inbound_message_ids(&body) {
-        super::last_inbound::remember(&platform, &chat_id, &message_id);
+    // A body with nothing new in it is a repeat: Slack reports a mention twice,
+    // and every platform tries again when an answer was slow.
+    let ids = adapter.inbound_message_ids(&body);
+    let is_new = |(chat, id): &(String, String)| super::last_inbound::remember(&platform, chat, id);
+    if !ids.is_empty() && ids.iter().filter(|id| is_new(id)).count() == 0 {
+        return StatusCode::OK.into_response();
     }
 
     // Sync-response platforms (Teams, Twilio Voice, …) expect the reply in the
@@ -76,77 +80,71 @@ pub(super) async fn handle(
                 None => StatusCode::OK.into_response(),
             };
         };
-        // Rate-limit before authz so an unauthorized flooder is throttled too
-        // (else every spam message would still cost an outbound "not authorized"
-        // reply). Each user_key has its own bucket, so this only throttles the
-        // sender's own flood.
-        if !state.rate.check(&format!("{platform}:{}", event.user_id)) {
-            return render_sync(adapter.sync_response(RATE_LIMITED_MSG));
-        }
-        if let Some(reply) = gate(&state, &platform, &event.user_id, &event.text) {
-            return render_sync(adapter.sync_response(reply));
-        }
-        let key = format!("{platform}:{}", event.chat_id);
-        // Bounds a burst of messages for ONE conversation — a live turn plus a
-        // couple of queued follow-ups is fine; beyond that, a stated reply
-        // instead of piling up another blocked task with no ceiling.
-        let Some(_slot) = state.queue.try_enter(&key) else {
-            return render_sync(adapter.sync_response(QUEUE_FULL_MSG));
-        };
-        return match state.service.chat_keyed(&key, event.text).await {
-            Ok(reply) => render_sync(adapter.sync_response(&reply.reply)),
-            Err(error) => {
-                tracing::warn!(%error, platform, "webhook turn failed");
-                StatusCode::OK.into_response()
-            }
+        return match answer(&state, &platform, event).await {
+            Some(reply) => render_sync(adapter.sync_response(&one_message(&*adapter, &reply))),
+            None => StatusCode::OK.into_response(),
         };
     }
 
     // Otherwise ack fast; run turns + deliver replies off the request path.
     tokio::spawn(async move {
         for event in events {
-            // Rate-limit before authz — an unauthorized flooder is throttled too.
-            if !state.rate.check(&format!("{platform}:{}", event.user_id)) {
-                let out = OutboundMessage {
-                    chat_id: event.chat_id,
-                    text: RATE_LIMITED_MSG.to_owned(),
-                };
-                deliver(&state.client, &adapter.send_request(&out)).await;
+            let chat_id = event.chat_id.clone();
+            if adapter.hears_itself()
+                && super::last_inbound::is_own(&platform, &chat_id, &event.text)
+            {
                 continue;
             }
-            if let Some(reply) = gate(&state, &platform, &event.user_id, &event.text) {
-                let out = OutboundMessage {
-                    chat_id: event.chat_id,
-                    text: reply.to_owned(),
-                };
-                deliver(&state.client, &adapter.send_request(&out)).await;
+            let Some(text) = answer(&state, &platform, event).await else {
                 continue;
+            };
+            // The error names no address: some carry their token in it.
+            if let Err(error) = say(&state.client, &*adapter, &chat_id, &text).await {
+                tracing::warn!(%error, platform, "the answer could not be delivered");
             }
-            // One continuous session per platform conversation.
-            let key = format!("{platform}:{}", event.chat_id);
-            let Some(_slot) = state.queue.try_enter(&key) else {
-                let out = OutboundMessage {
-                    chat_id: event.chat_id,
-                    text: QUEUE_FULL_MSG.to_owned(),
-                };
-                deliver(&state.client, &adapter.send_request(&out)).await;
-                continue;
-            };
-            let reply = match state.service.chat_keyed(&key, event.text).await {
-                Ok(reply) => reply.reply,
-                Err(error) => {
-                    tracing::warn!(%error, platform, "webhook turn failed");
-                    continue;
-                }
-            };
-            let out = OutboundMessage {
-                chat_id: event.chat_id,
-                text: reply,
-            };
-            deliver(&state.client, &adapter.send_request(&out)).await;
         }
     });
     StatusCode::OK.into_response()
+}
+
+/// An answer that has to fit in one message. What is cut off is said to be.
+fn one_message(adapter: &dyn WebhookAdapter, reply: &str) -> String {
+    const MORE: &str = "\n\n(There is more. Ask me to go on.)";
+    let mut parts = for_app(reply, adapter.markdown(), adapter.max_text() - MORE.len());
+    let first = parts.swap_remove(0);
+    if parts.is_empty() {
+        first
+    } else {
+        first + MORE
+    }
+}
+
+/// What to say to `event`: a command's answer, the turn's reply, or why there
+/// was none. `None` says nothing.
+async fn answer(state: &WebhookState, platform: &str, event: MessageEvent) -> Option<String> {
+    let user_key = format!("{platform}:{}", event.user_id);
+    let role = match admit(&state.auth, &state.rate, &user_key, &event.text) {
+        Ok(role) => role,
+        Err(reply) => return reply,
+    };
+    // One continuous session per platform conversation, and per role in it.
+    let key = conversation_for(role, format!("{platform}:{}", event.chat_id));
+    // Before the queue: `/stop` has to get past the turn it stops.
+    let service = state.service.as_ref();
+    if let Some(reply) = command(service, &state.auth, role, &user_key, &key, &event.text).await {
+        return Some(reply);
+    }
+    // Bounds a burst of messages for ONE conversation — a live turn plus a
+    // couple of queued follow-ups is fine; beyond that, a stated reply instead
+    // of piling up another blocked task with no ceiling.
+    let Some(_slot) = state.queue.try_enter(&key) else {
+        return Some(QUEUE_FULL_MSG.to_owned());
+    };
+    let outcome = service.chat_keyed(&key, event.text).await;
+    if let Err(error) = &outcome {
+        tracing::warn!(%error, platform, "webhook turn failed");
+    }
+    Some(turn_reply(outcome.map(|chat| chat.reply)))
 }
 
 /// Renders a sync-reply body with the matching `Content-Type` (JSON for

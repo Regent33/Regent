@@ -23,6 +23,9 @@ pub(super) enum SessionKind {
     /// but agentic by nature — never routed to the `light` profile (ADR-038
     /// P1), and no `ask_user` (nobody is present to answer).
     Background,
+    /// A job from the schedule (`scheduled.rs`): like `Background`, but nobody
+    /// can be asked for permission either.
+    Scheduled,
 }
 
 impl SessionManager {
@@ -48,22 +51,33 @@ impl SessionManager {
     /// exists, before the turn runs. The job ledger uses it to record where the
     /// work is happening — that transcript is the evidence behind any later
     /// claim about the job, and without it a job row points at nothing.
+    ///
+    /// `workspace` is the folder the parent session opened. The worker is born
+    /// in it (and jailed to it) exactly as a chat opened on that folder would
+    /// be; `None` keeps the deacon's cwd. Born without it, a worker started
+    /// from a project chat ran in `$REGENT_HOME/artifacts` and reached the
+    /// real project only through the shell (2026-11-19).
+    ///
+    /// `parent` is the session that started it. From a call, the job sees what
+    /// that call was shown and no more (`catalogs::screen_of`).
     pub async fn run_detached_task(
         &self,
         task: &str,
-        on_session: impl FnOnce(&SessionId),
+        workspace: Option<std::path::PathBuf>,
+        parent: Option<String>,
+        on_session: impl AsyncFnOnce(&SessionId),
     ) -> Result<String, DeaconError> {
-        let session_id = self
-            .create_session_keyed(None, SessionKind::Background, None, None)
-            .await?;
-        on_session(&session_id);
-        self.run_turn(
+        let born = self.create_session_keyed(None, SessionKind::Background, None, workspace);
+        let session_id = super::catalogs::STARTED_BY.scope(parent, born).await?;
+        on_session(&session_id).await;
+        self.go_on(
             &session_id,
             &format!(
                 "[Background job — no user is present to answer questions; work autonomously to \
                  completion and end with a concise report of what you produced and where it \
                  lives.]\n\n{task}"
             ),
+            None,
         )
         .await
     }
@@ -84,15 +98,21 @@ impl SessionManager {
             return Ok(session_id);
         }
 
-        self.store
+        let meta = self
+            .store
             .session_meta(&session_id)
             .map_err(DeaconError::Store)?;
+        let key = match key {
+            Some(key) => Some(key.to_owned()),
+            None => self.outside_key(&session_id, &meta.source)?,
+        };
+        let key = key.as_deref();
 
         let sid_cell: Arc<OnceLock<String>> = Arc::new(OnceLock::new());
         let _ = sid_cell.set(session_id.to_string());
         let approval_pending: Arc<Mutex<Option<ApprovalTx>>> = Arc::new(Mutex::new(None));
-        let approval = self.approval_handler(&sid_cell, &approval_pending);
-        let provider = self.provider();
+        let approval = self.approval_handler(&sid_cell, &approval_pending, key);
+        let provider = self.provider_for(key);
         // Resume on the profile the session actually runs (ADR-038 P1): a
         // light-born session that never escalated keeps its light catalog —
         // its stored prompt owns a light-defs cache, and a full rebuild here
@@ -113,7 +133,7 @@ impl SessionManager {
             .map_err(DeaconError::Store)?
             .map(std::path::PathBuf::from);
         let (mut catalog, review_catalog, mut ledger) = self
-            .make_catalogs_and_prompt(&provider, &sid_cell, key, None, light)
+            .make_catalogs_and_prompt(&provider, &sid_cell, key, None, light, false)
             .await?;
         let escalate_pending = Arc::new(std::sync::atomic::AtomicBool::new(false));
         if light {
@@ -123,7 +143,7 @@ impl SessionManager {
         }
         ledger.seal(&serde_json::to_string(&catalog.definitions()).unwrap_or_default());
         let system_prompt = ledger.render();
-        let ctx = self.tool_context(key.is_some(), approval, workspace.as_deref());
+        let ctx = self.tool_context_for(&sid_cell, key, approval, workspace.as_deref());
         let agent = Agent::resume(
             Arc::clone(&provider),
             Arc::new(catalog),
@@ -133,13 +153,12 @@ impl SessionManager {
             // Resume is the chat surfaces' entry point (desktop rail, CLI,
             // keyed platform conversations); the agent's own child sessions are
             // never resumed, they run once and end.
-            self.agent_config(SessionKind::Chat),
+            self.agent_config(SessionKind::Chat, key, &sid_cell),
             session_id.clone(),
         )
         .map_err(DeaconError::Core)?
-        .with_graph_memory(Arc::clone(&self.graph))
-        .with_background_review(self.review_setup(review_catalog))
         .with_delta_sink(self.delta_sink(&sid_cell));
+        let agent = self.with_learning(agent, key, review_catalog);
 
         // Resume keeps the STORED prompt when it differs from a fresh render;
         // rebase the baseline onto the bytes the agent will actually send so a
@@ -164,6 +183,16 @@ impl SessionManager {
         Ok(session_id)
     }
 
+    /// The conversation a session came from, when it came from outside. It
+    /// keeps its limits wherever it is opened: resumed in the App without them,
+    /// it stayed live with full trust, and the next message from the platform
+    /// ran there. The chat gateway's own sessions aren't bound to a
+    /// conversation, so its mark on them has to do.
+    fn outside_key(&self, id: &SessionId, source: &str) -> Result<Option<String>, DeaconError> {
+        let bound = self.store.conversation_of(id.as_str())?;
+        Ok(bound.or_else(|| (source == "telegram").then(|| format!("telegram:{id}"))))
+    }
+
     /// The session bound to `conversation_key`, creating + binding a fresh one
     /// when there's no binding (or the bound session is gone). Gives platform
     /// surfaces per-conversation continuity across messages.
@@ -183,6 +212,22 @@ impl SessionManager {
             }
             // Stale binding (session purged) → fall through and recreate.
         }
+        self.fresh_keyed_session(conversation_key).await
+    }
+
+    /// Stops the turn running in `conversation_key`'s session; false when none is.
+    pub async fn stop_keyed(&self, conversation_key: &str) -> bool {
+        match self.store.conversation_session(conversation_key) {
+            Ok(Some(id)) => self.interrupt(&SessionId::from_string(&id)).await,
+            _ => false,
+        }
+    }
+
+    /// A new session, and `conversation_key` goes on in it from here.
+    pub async fn fresh_keyed_session(
+        &self,
+        conversation_key: &str,
+    ) -> Result<SessionId, DeaconError> {
         let sid = self
             .create_session_keyed(Some(conversation_key), SessionKind::Chat, None, None)
             .await?;

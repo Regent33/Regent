@@ -85,8 +85,10 @@ export async function codeCommand(profile: string, args: readonly string[]): Pro
 
       // Approval gate — non-response is a no (never execute by default).
       if (!autoApprove && !(await confirm("\nApprove this plan and execute?"))) {
-        out(style.grey("Aborted — nothing was executed."));
-        return 0;
+        out(style.grey("Nothing was changed."));
+        if (process.stdin.isTTY) return 0;
+        printError("there is no terminal to ask you in: add --yes to run the plan without asking");
+        return 1;
       }
 
       // Phase 2 — execute → verify → revert-on-fail.
@@ -107,9 +109,9 @@ export async function codeCommand(profile: string, args: readonly string[]): Pro
       if (r.verify) {
         const tag = r.verify.passed ? style.pass("✓ verify passed") : style.fail("✗ verify failed");
         const fixes = r.fix_attempts > 0 ? ` (after ${r.fix_attempts} fix attempt(s))` : "";
-        out(`\n${tag}${fixes} — ${r.verify.summary}`);
+        out(`\n${tag}${fixes}: ${r.verify.summary}`);
       } else {
-        out(style.grey("\n(no verify lane detected — skipped)"));
+        out(style.grey("\n(found no tests to check it with)"));
       }
       if (r.reverted) {
         out(style.warn("↩ reverted to the last green checkpoint"));
@@ -131,7 +133,7 @@ export async function codeCommand(profile: string, args: readonly string[]): Pro
  * explicit `code.started`. Requests from any other session id are left for the
  * deacon's own timeout, never blanket-approved. Returns an unsubscribe fn.
  */
-function autoApproveOwnSessions(client: IRpcClient): () => void {
+export function autoApproveOwnSessions(client: IRpcClient): () => void {
   const ours = new Set<string>();
   return client.onNotification((n) => {
     const sid = n.params.session_id;
@@ -143,10 +145,13 @@ function autoApproveOwnSessions(client: IRpcClient): () => void {
     if (n.method === "approval.request" && ours.has(sid)) {
       const tool = typeof n.params.tool === "string" ? n.params.tool : "tool";
       const action = typeof n.params.action === "string" ? n.params.action : "";
-      out(style.grey(`  auto-approved: ${tool} — ${truncate(action)}`));
+      // Paying takes a person who has seen the price.
+      const approved = n.params.spends !== true;
+      const verdict = approved ? "auto-approved" : "refused, it costs money";
+      out(style.grey(`  ${verdict}: ${tool}: ${truncate(action)}`));
       // The handler is synchronous; fire the response and let a failure fall
       // back to the deacon's timeout (no worse than not answering at all).
-      void client.call("approval.respond", { session_id: sid, approved: true }, 10_000);
+      void client.call("approval.respond", { session_id: sid, approved }, 10_000);
     }
   });
 }
@@ -157,12 +162,17 @@ function truncate(s: string, max = 60): string {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
-/** Prompt a y/N confirmation on stdin. Anything but y/yes is a no. */
-async function confirm(question: string): Promise<boolean> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+/** Prompt a y/N confirmation on stdin. Anything but y/yes is a no, and so is a
+ * stdin that ends unanswered (a script): the question alone waits forever. */
+export async function confirm(
+  question: string,
+  input: NodeJS.ReadableStream = process.stdin,
+): Promise<boolean> {
+  const rl = createInterface({ input, output: process.stdout });
+  const ended = new Promise<string>((resolve) => rl.once("close", () => resolve("")));
   try {
-    const answer = (await rl.question(`${question} [y/N] `)).trim().toLowerCase();
-    return answer === "y" || answer === "yes";
+    const answer = await Promise.race([rl.question(`${question} [y/N] `), ended]);
+    return /^y(es)?$/i.test(answer.trim());
   } finally {
     rl.close();
   }

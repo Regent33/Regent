@@ -1,0 +1,26 @@
+export const about = {
+  name: 'Regent',
+  version: '版本',
+  privacy: '你的密钥、聊天和记忆都留在这台电脑上。使用在线模型时，你的问题会发给它的服务商来回答；使用这台电脑上的模型时，内容不会发到任何地方。Regent 不发送使用数据。',
+  licence: '免费开源，MIT 许可证。',
+  source: '源代码',
+  issue: 'GitHub 上的问题',
+  news: '更新内容',
+  report: {
+    title: '报告问题',
+    hint: '保存一个文本文件，可以附在错误报告里。Regent 不会发送任何内容。',
+    inside: '文件里有',
+    insideItems: [
+      'Regent 的版本和这台电脑的系统',
+      '你的设置，敏感内容已隐藏',
+      'Regent 最近三天的日志',
+    ],
+    outside: '不包含',
+    outsideItems: ['你的密钥', '你的对话和记忆'],
+    note: '日志里可能出现你的文件、文件夹和网站名称。分享之前请先看一遍。',
+    save: '保存报告',
+    saving: '正在保存…',
+    saved: '报告已保存',
+    show: '在文件夹中显示',
+  },
+} as const;

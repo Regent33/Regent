@@ -3,8 +3,8 @@
 //! `asset:` scheme, so a local path in model output (a camera capture, a
 //! generated document, an artifact) or on a staged attachment renders as a
 //! broken image. This is the same answer `artifacts.get` already gives the
-//! Artifacts window, scoped to images: canonicalized within-root check, 5 MB
-//! cap, -32602 for anything that escapes.
+//! Artifacts window, scoped to images: canonicalized within-root check, 20 MB
+//! file cap (big or non-web images are re-encoded smaller), -32602 for anything that escapes.
 //!
 //! Roots: `$REGENT_HOME/attachments` (plus the caller's own session folder,
 //! so a transcript chip that only kept the file NAME still resolves),
@@ -15,7 +15,10 @@
 
 use super::Dispatcher;
 use super::artifacts_ops::{artifacts_root, classify_kind, guess_mime};
-use super::attachment_ops::{attachment_within_root, attachments_root, sanitize_component};
+use super::attachment_ops::{
+    MAX_ATTACHMENT_BYTES, attachment_within_root, attachments_root, sanitize_component,
+};
+use super::image_preview;
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -23,12 +26,13 @@ use regent_kernel::SessionId;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-/// Inline image bytes only up to this size (5 MB) — the same ceiling
-/// `artifacts_ops` inlines an image at.
-const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
+/// Read an image file only up to the attachment cap (20 MB);
+/// `image_preview` shrinks what is sent back.
+const MAX_FILE_BYTES: u64 = MAX_ATTACHMENT_BYTES as u64;
 
 impl Dispatcher {
-    /// `image.get { path, session_id? }` → `{mime, data_uri}`. `path` is
+    /// `image.get { path, session_id? }` → `{mime, data_uri, width?, height?}`
+    /// (the size is the original's). `path` is
     /// either absolute or relative to one of the allowed roots. Anything
     /// outside them, anything that isn't an image, and anything over the cap
     /// is -32602.
@@ -38,7 +42,12 @@ impl Dispatcher {
             return;
         };
         let roots = self.image_roots(req.params.get("session_id")).await;
-        match read_image(&roots, path) {
+        // Decoding and re-encoding is CPU work; keep it off the reactor.
+        let path = path.to_owned();
+        let read = tokio::task::spawn_blocking(move || read_image(&roots, &path))
+            .await
+            .unwrap_or_else(|error| Err(error.to_string()));
+        match read {
             Ok(value) => self.send(ok_response(req.id, value)),
             Err(message) => self.send(err_response(req.id, -32602, message)),
         }
@@ -91,15 +100,20 @@ pub(super) fn read_image(roots: &[PathBuf], rel: &str) -> Result<Value, String> 
     }
     let abs = resolve_within(roots, rel).ok_or("path escapes the readable image roots")?;
     let len = std::fs::metadata(&abs).map(|m| m.len()).unwrap_or(u64::MAX);
-    if len > MAX_IMAGE_BYTES {
-        return Err(format!("image exceeds {MAX_IMAGE_BYTES}-byte limit"));
+    if len > MAX_FILE_BYTES {
+        return Err(format!("image exceeds {MAX_FILE_BYTES}-byte limit"));
     }
     let bytes = std::fs::read(&abs).map_err(|error| error.to_string())?;
-    let mime = guess_mime(rel);
-    Ok(json!({
-        "mime": mime,
-        "data_uri": format!("data:{mime};base64,{}", STANDARD.encode(bytes)),
-    }))
+    let p = image_preview::build(bytes, guess_mime(rel))?;
+    let mut out = json!({
+        "mime": p.mime,
+        "data_uri": format!("data:{};base64,{}", p.mime, STANDARD.encode(&p.bytes)),
+    });
+    if let Some((width, height)) = p.size {
+        out["width"] = width.into();
+        out["height"] = height.into();
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

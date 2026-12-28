@@ -2,20 +2,22 @@
 //! disclosure (list → view → file), agent-driven create/patch, archive,
 //! and the stable-tier prompt index. All telemetry flows through here.
 
+use super::validate::{validate_description, validate_name};
 use crate::domain::contracts::SkillRepository;
 use crate::domain::entities::{SkillMeta, SkillRecord, SkillSummary};
 use crate::domain::errors::SkillError;
+use crate::infra::bundled::{BUNDLED_RAW, BundledSkill, lookup};
 use std::sync::Arc;
 
 /// Index lines rendered before the MRU cap kicks in (SPL §3.4). Chosen so
-/// today's library (~16 skills) renders in full; only growth past this pays
+/// today's library (29 bundled skills) renders in full; only growth past this pays
 /// the "…and K more" line.
 ///
 /// Public because the index is a Tier-1 prompt segment and the deacon's
 /// Tier-1 ceiling is the sum of its stores' worst cases: this and
 /// [`SKILLS_INDEX_HOOK_BYTES`] ARE the index's worst case, so the deacon
 /// derives its share from them instead of copying a number that then drifts.
-pub const SKILLS_INDEX_MAX: usize = 24;
+pub const SKILLS_INDEX_MAX: usize = 33;
 
 /// Description BYTES kept per index line before the hook is elided. The full
 /// description still arrives with the body via `skill_view`, so this is a
@@ -32,6 +34,8 @@ pub struct SkillLibrary {
     /// Compiled-in skills (see `infra::bundled`). Disk wins on name collision —
     /// a user directory named like a bundled skill overrides it entirely.
     pub(super) bundled: Vec<SkillRecord>,
+    /// The table `bundled` was parsed from; its supporting files live here.
+    pub(super) table: &'static [BundledSkill],
     pub(super) now: fn() -> f64,
 }
 
@@ -42,12 +46,25 @@ fn epoch_now() -> f64 {
         .unwrap_or(0.0)
 }
 
+/// A row for a skill that nobody learned here: it came with Regent, or it is
+/// switched off.
+pub(super) fn summary_of(record: &SkillRecord) -> SkillSummary {
+    SkillSummary {
+        name: record.meta.name.clone(),
+        description: record.meta.description.clone(),
+        tags: record.meta.tags.clone(),
+        curatable: record.meta.is_curatable(),
+        learned_at: None,
+    }
+}
+
 impl SkillLibrary {
     #[must_use]
     pub fn new(repository: Arc<dyn SkillRepository>) -> Self {
         Self {
             repository,
             bundled: crate::infra::bundled::bundled(),
+            table: BUNDLED_RAW,
             now: epoch_now,
         }
     }
@@ -56,6 +73,14 @@ impl SkillLibrary {
     #[must_use]
     pub fn with_clock(mut self, now: fn() -> f64) -> Self {
         self.now = now;
+        self
+    }
+
+    /// Test seam: swap the compiled-in table for a fixture.
+    #[must_use]
+    pub fn with_bundled(mut self, table: &'static [BundledSkill]) -> Self {
+        self.bundled = crate::infra::bundled::parse(table);
+        self.table = table;
         self
     }
 
@@ -72,6 +97,9 @@ impl SkillLibrary {
             match self.repository.load(&name) {
                 Ok(record) => summaries.push(SkillSummary {
                     curatable: record.meta.is_curatable(),
+                    learned_at: (record.meta.created_by == "agent")
+                        .then(|| self.repository.added_at(&name))
+                        .flatten(),
                     name: record.meta.name,
                     description: record.meta.description,
                     tags: record.meta.tags,
@@ -79,14 +107,11 @@ impl SkillLibrary {
                 Err(error) => tracing::warn!(skill = name, %error, "skipping unreadable skill"),
             }
         }
+        let off = self.bundled_off();
         for record in &self.bundled {
-            if !summaries.iter().any(|s| s.name == record.meta.name) {
-                summaries.push(SkillSummary {
-                    name: record.meta.name.clone(),
-                    description: record.meta.description.clone(),
-                    tags: record.meta.tags.clone(),
-                    curatable: record.meta.is_curatable(),
-                });
+            let name = &record.meta.name;
+            if !off.contains(name) && !summaries.iter().any(|s| s.name == *name) {
+                summaries.push(summary_of(record));
             }
         }
         summaries.sort_by(|a, b| a.name.cmp(&b.name));
@@ -110,11 +135,26 @@ impl SkillLibrary {
         Ok(record)
     }
 
-    /// Level 2: one reference file inside the skill.
+    /// Level 2: one reference file inside the skill. Mirrors `view`: a disk
+    /// skill (and only its files) wins; a bundled skill answers only when no
+    /// disk skill shadows it.
     pub fn view_file(&self, name: &str, relative: &str) -> Result<String, SkillError> {
-        let content = self.repository.read_file(name, relative)?;
+        let content = match self.repository.load(name) {
+            Ok(_) => self.repository.read_file(name, relative)?,
+            Err(SkillError::NotFound(_)) => self.bundled_file(name, relative)?,
+            Err(error) => return Err(error),
+        };
         self.record_activity(name, |r| r.view_count += 1)?;
         Ok(content)
+    }
+
+    fn bundled_file(&self, name: &str, relative: &str) -> Result<String, SkillError> {
+        if relative.starts_with('/') || relative.contains("..") || relative.contains('\\') {
+            return Err(SkillError::PathEscape(relative.to_owned()));
+        }
+        lookup(self.table, name, relative)
+            .map(str::to_owned)
+            .ok_or_else(|| SkillError::NotFound(format!("{name}/{relative}")))
     }
 
     /// Creates a new skill (agent provenance by default for tool-driven
@@ -149,81 +189,8 @@ impl SkillLibrary {
         Ok(())
     }
 
-    /// Archive (never delete). Pinned skills refuse.
-    pub fn archive(&self, name: &str) -> Result<(), SkillError> {
-        let record = self.repository.load(name)?;
-        if record.meta.pinned {
-            return Err(SkillError::Pinned(name.to_owned()));
-        }
-        self.repository.archive(name)?;
-        let mut usage = self.repository.load_usage()?;
-        usage.touch(name, (self.now)(), |r| {
-            r.state = crate::domain::entities::SkillState::Archived;
-        });
-        self.repository.save_usage(&usage)
-    }
-
-    /// Level 0 index of archived skills — the opt-in surface (so a client can
-    /// show what's been opted out and offer to restore it).
-    pub fn list_archived(&self) -> Result<Vec<SkillSummary>, SkillError> {
-        Ok(self
-            .repository
-            .list_archived()?
-            .into_iter()
-            .map(|record| SkillSummary {
-                curatable: record.meta.is_curatable(),
-                name: record.meta.name,
-                description: record.meta.description,
-                tags: record.meta.tags,
-            })
-            .collect())
-    }
-
-    /// Restore an archived skill to the active set (inverse of `archive`).
-    pub fn unarchive(&self, name: &str) -> Result<(), SkillError> {
-        self.repository.unarchive(name)?;
-        let mut usage = self.repository.load_usage()?;
-        usage.touch(name, (self.now)(), |r| {
-            r.state = crate::domain::entities::SkillState::Active;
-        });
-        self.repository.save_usage(&usage)
-    }
-
     /// Marks a slash-command / workflow invocation.
     pub fn record_use(&self, name: &str) -> Result<(), SkillError> {
         self.record_activity(name, |r| r.use_count += 1)
     }
-}
-
-fn validate_name(name: &str) -> Result<(), SkillError> {
-    let valid_chars = name
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
-    let valid_start = name
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphanumeric());
-    if name.is_empty() || name.len() > 64 || !valid_chars || !valid_start {
-        return Err(SkillError::Invalid {
-            field: "name",
-            reason: "must be 1-64 chars of [a-z0-9-_], starting alphanumeric".into(),
-        });
-    }
-    Ok(())
-}
-
-fn validate_description(description: &str) -> Result<(), SkillError> {
-    // Hardline standard: ≤60 chars, ends with a period — long descriptions
-    // bloat the index and dilute attention when many skills load.
-    // Bytes, matching the index's own cap and the ceiling that sums it.
-    let count = description.len();
-    if description.trim().is_empty() || count > 60 || !description.trim_end().ends_with('.') {
-        return Err(SkillError::Invalid {
-            field: "description",
-            reason: format!(
-                "must be 1-60 bytes ending with a period (got {count}). Bytes, not                  characters: accented and non-Latin text costs 2-4 bytes each"
-            ),
-        });
-    }
-    Ok(())
 }

@@ -3,7 +3,7 @@ use crate::domain::entities::JsonRpcMessage;
 use crate::domain::errors::McpError;
 use crate::infra::jsonrpc::{decode_streamable_body, encode_message};
 use reqwest::Client;
-use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderValue};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -44,6 +44,7 @@ impl McpTransport for StreamableHttpTransport {
         let mut request = self
             .client
             .post(&self.endpoint)
+            .header(CONTENT_TYPE, "application/json")
             .header(ACCEPT, "application/json, text/event-stream");
         if let Some(token) = &self.auth_token {
             request = request.header(AUTHORIZATION, format!("Bearer {token}"));
@@ -52,6 +53,7 @@ impl McpTransport for StreamableHttpTransport {
             request = request.header("Mcp-Session-Id", session_id);
         }
         let response = request.body(encode_message(msg)?).send().await?;
+        let status = response.status();
         if let Some(session_id) = response
             .headers()
             .get("Mcp-Session-Id")
@@ -60,9 +62,14 @@ impl McpTransport for StreamableHttpTransport {
             *self.session_id.lock().await = Some(session_id.to_owned());
         }
         let body = response.text().await?;
-        if let Some(message) = decode_streamable_body(&body)? {
-            self.inbox.lock().await.push_back(message);
+        if !status.is_success() && !body.trim_start().starts_with('{') {
+            let said: String = body.trim().chars().take(200).collect();
+            return Err(McpError::Transport(format!("HTTP {status}: {said}")));
         }
+        self.inbox
+            .lock()
+            .await
+            .extend(decode_streamable_body(&body)?);
         Ok(())
     }
 
@@ -96,7 +103,9 @@ impl McpTransport for StreamableHttpTransport {
             .send()
             .await?;
         let body = response.text().await?;
-        decode_streamable_body(&body)?.ok_or_else(|| {
+        let mut inbox = self.inbox.lock().await;
+        inbox.extend(decode_streamable_body(&body)?);
+        inbox.pop_front().ok_or_else(|| {
             McpError::Transport("streamable HTTP response contained no JSON-RPC message".to_owned())
         })
     }

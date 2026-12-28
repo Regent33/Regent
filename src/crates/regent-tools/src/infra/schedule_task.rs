@@ -31,14 +31,16 @@ fn definition() -> ToolDefinition {
     ToolDefinition {
         name: "schedule_task".into(),
         description: "Schedule your OWN work to run later, unattended — reminders, recurring \
-                      reports, 'do X at 8pm'. The job runs as a fresh you with the `prompt` as \
-                      its instruction, and the result is delivered back to this conversation. \
+                      reports, 'do X at 8pm', anything you can do now. The job runs as a fresh \
+                      you, with your tools and the `prompt` as its instruction; the result is \
+                      shown to the user. \
                       Use this whenever the user asks for something at a time or on a repeat; \
                       never promise to 'remember' a time yourself, you are not running then. \
                       `schedule` formats (ALL WALL CLOCK TIMES ARE THE USER'S LOCAL TIME): \
-                      '30m' / '2h' / '1d' = every N; 'daily 07:30' / 'daily 8pm' = once a day; \
-                      'once 8pm' / 'once 07:30' = the next time that clock reads it, then the \
-                      job retires. Write the prompt as a full standalone instruction — the run \
+                      ONCE: 'in 30m' / 'in 2h' = that much later; 'once 8pm' = the next time that \
+                      clock reads it; 'once 2026-12-30 09:00' = that day. AGAIN AND AGAIN: '30m' / \
+                      '2h' / '1d' = EVERY so often; 'daily 07:30' / 'daily 8pm'; '30 7 * * 1-5' = a cron line, here weekdays 07:30. \
+                      Write the prompt as a full standalone instruction — the run \
                       has NO memory of this conversation. action 'list' shows scheduled jobs, \
                       'remove' cancels one by id."
             .into(),
@@ -47,7 +49,7 @@ fn definition() -> ToolDefinition {
             "properties": {
                 "action": {"type": "string", "enum": ["add", "list", "remove"]},
                 "name": {"type": "string", "description": "Short label, e.g. 'evening summary'."},
-                "schedule": {"type": "string", "description": "'30m' | 'daily 8pm' | 'once 19:45' (local time)."},
+                "schedule": {"type": "string", "description": "'in 2h' | 'once 19:45' | 'once 2026-12-30 09:00' | '30m' | 'daily 8pm' | '0 9 * * 1' (local time)."},
                 "prompt": {"type": "string", "description": "Standalone instruction for the scheduled run."},
                 "id": {"type": "string", "description": "Job id (for 'remove')."}
             },
@@ -100,7 +102,7 @@ fn add(args: &Value, jobs: &dyn JobRepository, target: Option<&str>) -> String {
         Ok(s) => s,
         Err(e) => {
             return tool_error_json(format!(
-                "{e} — use '30m' / '2h' / '1d', 'daily 8pm', or 'once 19:45'"
+                "{e} — use 'in 2h', 'once 19:45', 'once 2026-12-30 09:00', '30m' (every), 'daily 8pm', or a cron line"
             ));
         }
     };
@@ -112,10 +114,12 @@ fn add(args: &Value, jobs: &dyn JobRepository, target: Option<&str>) -> String {
         Err(e) => return tool_error_json(e.to_string()),
     };
     let (id, next) = (job.id.clone(), job.next_run_at);
+    let again = !matches!(job.schedule, Schedule::OneShot { .. });
     match jobs.mutate(&mut |all| all.push(job.clone())) {
         Ok(()) => json!({
             "success": true, "id": id, "name": name,
-            "next_run": local_time(next),
+            "next_run": local_time(next), "repeats": again,
+            "note": "Tell the user this next_run, and whether it repeats, as they are here.",
         })
         .to_string(),
         Err(e) => tool_error_json(e.to_string()),
@@ -173,7 +177,15 @@ fn local_time(epoch: f64) -> String {
         .single()
         .map_or_else(
             || epoch.to_string(),
-            |t| t.format("%a %d %b %Y, %I:%M %p").to_string(),
+            |t| {
+                let days = (t.date_naive() - chrono::Local::now().date_naive()).num_days();
+                let day = match days {
+                    0 => "today, ",
+                    1 => "tomorrow, ",
+                    _ => "",
+                };
+                format!("{day}{}", t.format("%a %d %b %Y, %I:%M %p"))
+            },
         )
 }
 

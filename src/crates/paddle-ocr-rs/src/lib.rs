@@ -1,4 +1,4 @@
-#![allow(clippy::too_many_arguments)]
+#![allow(clippy::too_many_arguments, clippy::needless_late_init)]
 
 pub mod angle_net;
 pub mod base_net;

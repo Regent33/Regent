@@ -7,7 +7,7 @@ use crate::domain::errors::GraphError;
 use crate::domain::policy;
 use regent_kernel::EmbeddingProvider;
 use regent_store::{NodeRow, Store, now_epoch};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 pub use super::views::{MemoryEdge, MemoryGraph, MemoryNode};
 
@@ -18,11 +18,11 @@ pub struct GraphMemory {
     pub(crate) store: Arc<Store>,
     pub(crate) memory_budget: usize,
     pub(crate) user_budget: usize,
-    /// Optional semantic lane, bound once (late-bindable so a long model load
-    /// never blocks deacon boot — see `attach_embedder`). When present, node
+    /// Optional semantic lane, bound late (a long model load never blocks
+    /// deacon boot, see `attach_embedder`) and let go when the owner turns it off. When present, node
     /// writes are embedded so retrieval fuses vector recall with FTS + graph;
     /// absent → memory still works on FTS + graph alone.
-    pub(crate) embedder: Arc<OnceLock<Arc<dyn EmbeddingProvider>>>,
+    embedder: Arc<RwLock<Option<Arc<dyn EmbeddingProvider>>>>,
 }
 
 impl GraphMemory {
@@ -39,7 +39,7 @@ impl GraphMemory {
             store,
             memory_budget: 2_200,
             user_budget: 1_375,
-            embedder: Arc::new(OnceLock::new()),
+            embedder: Arc::default(),
         }
     }
 
@@ -53,15 +53,33 @@ impl GraphMemory {
     /// Attaches the semantic lane at construction (sync callers / tests).
     #[must_use]
     pub fn with_embedder(self, embedder: Arc<dyn EmbeddingProvider>) -> Self {
-        let _ = self.embedder.set(embedder);
+        self.attach_embedder(embedder);
         self
     }
 
     /// Binds the semantic lane after construction — lets the deacon serve
     /// immediately and attach the model from a background task once loaded.
-    /// No-op if an embedder is already bound.
     pub fn attach_embedder(&self, embedder: Arc<dyn EmbeddingProvider>) {
-        let _ = self.embedder.set(embedder);
+        *self
+            .embedder
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Some(embedder);
+    }
+
+    /// Turns the semantic lane off and lets its model leave the memory. What
+    /// was embedded stays stored for the next time.
+    pub fn detach_embedder(&self) {
+        *self
+            .embedder
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    pub(crate) fn embedder(&self) -> Option<Arc<dyn EmbeddingProvider>> {
+        self.embedder
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn budget(&self, target: MemoryTarget) -> usize {
@@ -83,7 +101,7 @@ impl GraphMemory {
         session_id: Option<&str>,
         ttl_secs: Option<f64>,
     ) -> Result<String, GraphError> {
-        policy::validate_content(content)?;
+        policy::validate_entry(kind, content)?;
         let now = now_epoch();
         let node = NodeRow {
             id: new_node_id(),
@@ -147,18 +165,31 @@ impl GraphMemory {
     }
 
     /// Unpin: re-apply a default TTL from now, making the node purge-eligible again.
+    /// The constitution's sections stay pinned.
     pub fn unpin(&self, id: &str) -> Result<bool, GraphError> {
+        self.refuse_constitution(id)?;
         let ttl = now_epoch() + DEFAULT_NODE_TTL_SECS;
         Ok(self.store.set_node_ttl(id, Some(ttl))?)
     }
 
     /// Forget a node outright (and its edges). Returns false when it didn't exist.
+    /// The constitution's sections can't be forgotten.
     pub fn forget(&self, id: &str) -> Result<bool, GraphError> {
+        self.refuse_constitution(id)?;
         if self.store.find_node(id)?.is_none() {
             return Ok(false);
         }
         self.store.delete_node(id)?;
         Ok(true)
+    }
+
+    fn refuse_constitution(&self, id: &str) -> Result<(), GraphError> {
+        match self.store.find_node(id)? {
+            Some(node) if node.kind == "constitution" => Err(GraphError::Rejected(
+                "Regent's constitution always stays in its memory".into(),
+            )),
+            _ => Ok(()),
+        }
     }
 
     fn find_by_hash(&self, hash: &str) -> Result<String, GraphError> {
