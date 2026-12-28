@@ -5,6 +5,8 @@
 
 import { err, failure, ok, type Result } from "@shared/kernel/result.ts";
 import { renderPdf, screenshot } from "./browser.ts";
+import { buildHtmlDeck } from "./htmlDeck.ts";
+import { measure } from "./measure.ts";
 import { buildPptx } from "./presentation.ts";
 import type { RenderJob, RenderResult } from "./types.ts";
 
@@ -35,9 +37,16 @@ export async function dispatch(job: RenderJob): Promise<RenderResult> {
       if (typeof job.html !== "string" || job.html.length === 0) {
         return errorResult("bad-job", "pdf job needs a non-empty `html` string");
       }
-      return encode(await renderPdf(job.html, job.page));
+      return encode(await renderPdf(job, job.page));
+    }
+    case "measure": {
+      const measured = await measure(job, "flow");
+      return encode(
+        measured.ok ? ok(new Uint8Array(Buffer.from(JSON.stringify(measured.value)))) : measured,
+      );
     }
     case "pptx": {
+      if (typeof job.html === "string") return encode(await buildHtmlDeck(job));
       const slides = job.deck?.slides;
       if (!Array.isArray(slides) || slides.length === 0) {
         return errorResult("bad-job", "pptx job needs a non-empty `deck.slides` array");
@@ -48,7 +57,7 @@ export async function dispatch(job: RenderJob): Promise<RenderResult> {
       if (typeof job.html !== "string" || job.html.length === 0) {
         return errorResult("bad-job", "preview job needs a non-empty `html` string");
       }
-      return encode(await screenshot(job.html, job));
+      return encode(await screenshot(job, job));
     }
     default:
       return errorResult("unknown-kind", `unknown render kind: ${describeKind(job)}`);

@@ -1,11 +1,10 @@
-// Pure URL matchers for the two privacy-safe embed providers this app
-// supports. No custom remark plugin is needed — remark-gfm already turns
+// Pure URL matchers for the embed providers this app supports. No custom remark plugin is needed — remark-gfm already turns
 // bare URLs and `[text](url)` links into anchors, so Markdown.tsx's `a`
 // override just runs every href through `detectEmbed` and swaps in an
 // EmbedCard when it recognizes one; anything else stays a plain link.
 export type EmbedDescriptor =
   | { provider: 'youtube'; id: string; embedUrl: string; thumbnailUrl: string; sourceUrl: string; label: string }
-  | { provider: 'openstreetmap'; embedUrl: string; sourceUrl: string; label: string };
+  | { provider: 'openstreetmap' | 'sketchfab'; embedUrl: string; sourceUrl: string; label: string };
 
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
@@ -63,9 +62,22 @@ function detectOpenStreetMap(url: URL): EmbedDescriptor | undefined {
   };
 }
 
+// `/3d-models/<name>-<id>` (a page) or `/models/<id>` with or without `/embed`.
+function detectSketchfab(url: URL): EmbedDescriptor | undefined {
+  if (bareHost(url.hostname) !== 'sketchfab.com') return undefined;
+  const id = /^\/(?:3d-models\/(?:[^/]*-)?|models\/)([0-9a-f]{32})(?:\/embed)?\/?$/.exec(url.pathname)?.[1];
+  if (!id) return undefined;
+  return {
+    provider: 'sketchfab',
+    embedUrl: `https://sketchfab.com/models/${id}/embed`,
+    sourceUrl: `https://sketchfab.com/3d-models/${id}`,
+    label: 'Sketchfab',
+  };
+}
+
 /** Best-effort embed match for a markdown link href. Returns `undefined` for
- * anything that isn't a recognized YouTube video or an OpenStreetMap link
- * with an embeddable coordinate anchor — the caller renders a plain external
+ * anything that isn't a recognized YouTube video, Sketchfab model or
+ * OpenStreetMap link with an embeddable coordinate anchor — the caller renders a plain external
  * link in that case. */
 export function detectEmbed(href: string): EmbedDescriptor | undefined {
   let url: URL;
@@ -75,5 +87,5 @@ export function detectEmbed(href: string): EmbedDescriptor | undefined {
     return undefined;
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
-  return detectYouTube(url) ?? detectOpenStreetMap(url);
+  return detectYouTube(url) ?? detectSketchfab(url) ?? detectOpenStreetMap(url);
 }

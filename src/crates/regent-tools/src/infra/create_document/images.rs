@@ -105,7 +105,7 @@ pub async fn hydrate_sections(
 }
 
 /// Where a slide image's bytes came from — or why they couldn't be had.
-enum SourceOutcome {
+pub(super) enum SourceOutcome {
     Bytes(Vec<u8>),
     /// Soft failure: skip this one image and note it. Never sinks the document.
     Missing(String),
@@ -119,7 +119,7 @@ enum Fetch {
 /// Fetch a slide image's bytes from its `path` (local, jailed), `url` (direct
 /// download), or `query` (keyless Openverse search), in that order. Only a jail
 /// violation returns `Err`; everything else that goes wrong is a soft `Missing`.
-async fn resolve_source(
+pub(super) async fn resolve_source(
     image: &ImageSource,
     ctx: &ToolContext,
     cache_dir: Option<&Path>,
@@ -218,17 +218,17 @@ async fn resolve_source(
 }
 
 /// An image decoded and normalized to a format PowerPoint/HTML can embed.
-struct NormalizedImage {
-    bytes: Vec<u8>,
+pub(super) struct NormalizedImage {
+    pub(super) bytes: Vec<u8>,
     extension: &'static str,
-    content_type: &'static str,
+    pub(super) content_type: &'static str,
     width: u32,
     height: u32,
 }
 
 /// Decode `bytes` (any format `image` recognizes) and normalize to PNG/JPEG —
 /// PowerPoint only embeds those two, so anything else is transcoded to PNG.
-fn normalize_image(bytes: Vec<u8>) -> Result<NormalizedImage, String> {
+pub(super) fn normalize_image(bytes: Vec<u8>) -> Result<NormalizedImage, String> {
     let format =
         image::guess_format(&bytes).map_err(|error| format!("not a supported image: {error}"))?;
     let decoded = image::load_from_memory_with_format(&bytes, format)

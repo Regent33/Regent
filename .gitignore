@@ -44,3 +44,6 @@ docs/proposal/
 docs/research/
 docs/hermes-study/
 docs/reference/
+
+# Brainstorm mockups (superpowers visual companion), local only
+.superpowers/

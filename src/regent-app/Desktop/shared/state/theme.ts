@@ -62,3 +62,20 @@ export function useTheme(): { mode: ThemeMode; setMode: (mode: ThemeMode) => voi
   const mode = useStore(store, (s) => s.mode);
   return { mode, setMode };
 }
+
+/** Is the page dark now, whoever decided it? For what CSS cannot colour. */
+export function isDark(): boolean {
+  const stamped = document.documentElement.dataset.theme;
+  return stamped === undefined ? matchMedia('(prefers-color-scheme: dark)').matches : stamped === 'dark';
+}
+
+/** Tells `changed` when the page turns light or dark. Returns how to stop. */
+export function onThemeChange(changed: () => void): () => void {
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const stop = store.subscribe(changed);
+  system.addEventListener('change', changed);
+  return () => {
+    stop();
+    system.removeEventListener('change', changed);
+  };
+}

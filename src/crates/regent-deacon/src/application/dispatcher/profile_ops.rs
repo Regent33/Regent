@@ -7,12 +7,15 @@
 //! creates a session or changes any existing one — P0 is measurement only.
 
 use super::Dispatcher;
-use super::profile_model::{
-    AGENTIC_SOURCE_HINTS, BilledInputs, CACHE_MODELS, DEACON_CACHE_MODEL, billed_tokens_a_vs_b,
-};
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
 use crate::domain::errors::DeaconError;
+use profile_model::{
+    AGENTIC_SOURCE_HINTS, BilledInputs, CACHE_MODELS, DEACON_CACHE_MODEL, billed_tokens_a_vs_b,
+};
 use serde_json::{Value, json};
+
+#[path = "profile_model.rs"]
+mod profile_model;
 
 /// `{prompt_chars, prompt_est_tokens, defs_chars, defs_est_tokens,
 /// total_est_tokens}` for one rendered profile — same chars/4 convention as

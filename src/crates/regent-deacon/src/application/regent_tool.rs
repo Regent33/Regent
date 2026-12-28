@@ -31,19 +31,26 @@ pub fn definition() -> ToolDefinition {
              skills.create{name,description,body} · \
              agents.list{} · agents.set{name,description,system_prompt,model?,tools?} (create or \
              update a named agent) · agents.remove{name} · providers.list{} · \
-             providers.test{name} · mom.run{name,brief} · cron.list{} · cron.add{...} · \
+             providers.test{name} · mom.run{name,brief} · cron.list{} · cron.run{id} · \
+             job.list{} · job.get{id} · job.cancel{id} · job.steer{id,text} · job.pause{id} · \
+             job.resume{id} (your background jobs; steer tells a running one something) · kanban.tell{id,text} (the \
+             same for an agent at work on a board task) · \
+             connectors.list{name?} (outside services: mail, calendar, Notion, GitHub …; which are \
+             connected and which could be. Look before you say you can't reach one) · \
              voice.status{} · voice.models{} · voice.set{asr_model?,tts_model?,whisper_size?,\
-             whisper_lang?,vision_model?,vision_base_url?} (change your own speech/vision models yourself — \
+             whisper_lang?,vision_model?} (change your own speech/vision models yourself — \
              applies on the next voice-server/deacon start, say so) · tools.list{} · \
              commands.list{}. For ANY config change (default provider/model, context size, adding a \
              provider), use config.set{path,value} — NEVER hand-edit config.yaml with \
              file_edit/terminal; your command reference has the exact two-step provider setup. \
              `providers` is a NAME-KEYED MAP (not a list): each entry is {kind, api_key_env, \
-             models:[…], base_url?} where kind is one of anthropic·openai·openrouter·groq·deepseek·\
+             models:[…]} where kind is one of anthropic·openai·openrouter·groq·deepseek·\
              together·ollama·mistral·xai·gemini·moonshot·zhipu·dashscope·fireworks·cerebras·\
-             perplexity·minimax (kind alone resolves the right base URL + key convention — only set \
-             base_url for a non-standard host); save the key with the manage_keys tool FIRST, then \
-             reference its env var. A missing param comes back as a clear error naming it. Commands \
+             perplexity·minimax (kind alone resolves the right base URL + key convention); save the \
+             key with the manage_keys tool FIRST, then reference its env var. Owner-only (refused \
+             to you — give the user the exact `regent config set` command): base_url overrides, \
+             tool hooks, tools.auto_approve/ask_before_final/disabled, http, and approving or answering prompts. \
+             A missing param comes back as a clear error naming it. Commands \
              with NO deacon method (setup, doctor, keys, auth, security, debug, mcp, logs, providers \
              remove) can't run here: tell the user the exact `regent <command>` to run. The ONE \
              exception you can run yourself is `regent gateway setup|start|stop|status` — through \
@@ -52,7 +59,7 @@ pub fn definition() -> ToolDefinition {
         parameters: json!({
             "type": "object",
             "properties": {
-                "method": {"type": "string", "description": "Deacon RPC method, e.g. 'model.set', 'status.get', 'cron.add'."},
+                "method": {"type": "string", "description": "Deacon RPC method, e.g. 'model.set', 'status.get', 'cron.list'."},
                 "params": {"type": "object", "description": "Arguments for the method (default {})."}
             },
             "required": ["method"]
@@ -76,15 +83,29 @@ impl RegentCommandTool {
 
 #[async_trait]
 impl ToolExecutor for RegentCommandTool {
-    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, RegentError> {
+    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
         let Some(method) = args.get("method").and_then(Value::as_str) else {
             return Ok(tool_error_json("missing required parameter: method"));
         };
-        let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
+        let mut params = args.get("params").cloned().unwrap_or_else(|| json!({}));
+        // Words passed on to a worker keep where they came from (ADR-051).
+        // Written over whatever the model put there.
+        if method == "job.steer"
+            && let Some(params) = params.as_object_mut()
+        {
+            let text = params.get("text").and_then(Value::as_str);
+            let from = text.and_then(|text| ctx.outside().source_of(text));
+            params.insert("from".into(), json!(from));
+        }
         let Some(sessions) = self.sessions.upgrade() else {
             return Ok(tool_error_json("deacon is shutting down"));
         };
-        match sessions.run_admin_command(method, params).await {
+        // The session's trust travels with the call: an externally-triggered
+        // session's agent may only read status (research finding 17).
+        match sessions
+            .run_admin_command(method, params, ctx.is_untrusted())
+            .await
+        {
             Ok(result) => Ok(result.to_string()),
             Err(message) => Ok(tool_error_json(message)),
         }
@@ -114,6 +135,9 @@ mod tests {
             d.contains("gateway setup|start|stop|status"),
             "gateway exception dropped",
         );
+        // Workers T2: the job methods are on the menu, so status comes from
+        // the ledger instead of `tasklist`.
+        assert!(d.contains("job.list{} · job.get{id} · job.cancel{id}"));
     }
 
     /// Dedup proof: the provider-setup RATIONALE and the concrete config.set

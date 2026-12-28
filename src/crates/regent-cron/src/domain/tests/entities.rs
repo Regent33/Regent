@@ -86,3 +86,27 @@ fn next_after_semantics() {
     assert_eq!(oneshot.next_after(100.0), Some(500.0));
     assert_eq!(oneshot.next_after(600.0), None);
 }
+
+/// "In two hours, open the news" was scheduled every two hours: there was no
+/// way to say "once, that much later" (seen live, 2026-12-26).
+#[test]
+fn in_two_hours_is_once_and_so_is_a_date() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64();
+    let Ok(Schedule::OneShot { at_epoch }) = Schedule::parse("in 2h") else {
+        panic!("once, in two hours");
+    };
+    assert!((at_epoch - now - 7_200.0).abs() < 5.0);
+    assert_eq!(
+        Schedule::parse("2h").unwrap(),
+        Schedule::Every { seconds: 7_200 }
+    );
+    for wrong in ["in", "in 0h", "in two hours", "once 2026-13-01 09:00"] {
+        assert!(Schedule::parse(wrong).is_err(), "{wrong}");
+    }
+    let same = |raw: &str| Schedule::parse(raw).unwrap();
+    assert_eq!(same("once 2031-03-04 09:30"), same("once 2031-03-04T09:30"));
+    assert!(same("once 2031-03-04 09:30").next_after(now).unwrap() > now + 86_400.0);
+}

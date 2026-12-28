@@ -162,4 +162,7 @@ fn capture_stderr(stderr: ChildStderr) -> (Arc<StdMutex<String>>, JoinHandle<()>
 
 fn apply_env(cmd: &mut Command, home: &Path) {
     cmd.envs(merged_env(home));
+    // The App draws the diagrams in a chat's answers, so its sessions are told
+    // about them (`drawing_line` in the deacon). No other front end is.
+    cmd.envs([("REGENT_DRAWS", "1")]);
 }

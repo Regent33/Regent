@@ -1,0 +1,26 @@
+export const about = {
+  name: 'Regent',
+  version: 'Bersyon',
+  privacy: 'Nananatili sa computer na ito ang mga key, chat at memory mo. Kapag online ang model, ang tanong mo ay pumupunta sa provider nito para makasagot. Kapag nasa computer na ito ang model, wala itong pinupuntahan. Walang ipinapadalang usage data si Regent.',
+  licence: 'Libre at open source, lisensyang MIT.',
+  source: 'Source code',
+  issue: 'Mga issue sa GitHub',
+  news: 'Ano ang bago',
+  report: {
+    title: 'Mag-report ng problema',
+    hint: 'Gumagawa ng text file na puwede mong ilakip sa bug report. Walang ipinapadala si Regent.',
+    inside: 'Nasa file',
+    insideItems: [
+      'Ang bersyon ni Regent at ang system ng computer na ito',
+      'Ang settings mo, pero nakatago ang mga lihim na value',
+      'Ang huling tatlong araw ng log ni Regent',
+    ],
+    outside: 'Hindi kasama',
+    outsideItems: ['Ang mga key mo', 'Ang mga chat at memory mo'],
+    note: 'Puwedeng may pangalan ng mga file, folder at website mo sa log. Basahin muna ang file bago mo ito ibahagi.',
+    save: 'I-save',
+    saving: 'Sine-save…',
+    saved: 'Na-save ang report',
+    show: 'Ipakita sa folder',
+  },
+} as const;

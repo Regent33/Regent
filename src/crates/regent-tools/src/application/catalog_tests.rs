@@ -53,6 +53,24 @@ fn reveal_all_deferred_activates_hidden_tools_for_the_next_definitions() {
     assert_eq!(catalog.reveal_all_deferred(), 0);
 }
 
+#[test]
+fn a_group_is_revealed_whole_and_only_when_none_of_it_was_in_use() {
+    let names = |list: &[&str]| list.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    let mut catalog = ToolCatalog::new();
+    for name in ["always", "calc", "weather", "clock"] {
+        catalog.register(definition(name), Arc::new(Boom)).unwrap();
+    }
+    catalog
+        .defer(&names(&["calc", "weather", "clock"]))
+        .unwrap();
+    assert_eq!(catalog.reveal(&names(&["always", "nope"])), 0);
+    // One that is always listed says nothing about the rest of its group.
+    assert_eq!(catalog.reveal(&names(&["always", "calc"])), 1);
+    // `calc` is in use now, so `weather` waits until it is asked for.
+    assert_eq!(catalog.reveal(&names(&["calc", "weather"])), 0);
+    assert_eq!(catalog.reveal(&names(&["weather", "clock"])), 2);
+}
+
 #[tokio::test]
 async fn unknown_tool_and_bad_args_return_error_json() {
     let catalog = ToolCatalog::new();
@@ -211,4 +229,38 @@ async fn restrict_to_undefers_the_survivors() {
     catalog.restrict_to(&["keep".into()]);
     let names: Vec<_> = catalog.definitions().into_iter().map(|d| d.name).collect();
     assert_eq!(names, vec!["keep"], "survivor is visible, not deferred");
+}
+
+/// The App's switch was written down and shown as off, and the engine went on
+/// offering and running the tool until it was started again.
+#[tokio::test]
+async fn a_switch_holds_in_a_chat_that_is_already_open() {
+    let switches = Switches::new(vec!["later".into()]);
+    let mut catalog = ToolCatalog::new();
+    for name in ["echo", "later"] {
+        catalog.register(definition(name), Arc::new(Echo)).unwrap();
+    }
+    catalog.follow(&switches);
+    catalog.defer(&["later".into()]).unwrap();
+    let open_chat = catalog.clone();
+    let offered = |tool: &str| open_chat.definitions().iter().any(|d| d.name == tool);
+    let ctx = ToolContext::new(std::env::temp_dir(), Arc::new(DenyAll));
+    // Off from the start: not named among the tools to load either.
+    let mut loader = open_chat.definitions().into_iter();
+    let loader = loader.rfind(|d| d.name == "load_tools").unwrap();
+    assert!(!loader.description.contains("later"));
+
+    assert!(offered("echo"));
+    switches.set(vec!["echo".into()]);
+    assert!(!offered("echo"));
+    let reply = open_chat.dispatch("echo", "{}", &ctx).await;
+    assert!(reply.contains("switched 'echo' off"), "{reply}");
+    switches.set(Vec::new());
+    assert!(offered("echo"));
+    assert!(
+        !open_chat
+            .dispatch("echo", "{}", &ctx)
+            .await
+            .contains("switched")
+    );
 }

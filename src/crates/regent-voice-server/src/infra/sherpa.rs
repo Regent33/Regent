@@ -5,9 +5,8 @@
 
 use crate::domain::wav::parse_pcm16_mono;
 use crate::infra::engines::{AsrEngine, ModelFiles, TtsEngine};
+use crate::infra::onnx::{Ear, Kept, Kokoro};
 use regent_kernel::AudioBuffer;
-use sherpa_rs::tts::{KokoroTts, KokoroTtsConfig};
-use sherpa_rs::whisper::{WhisperConfig, WhisperRecognizer};
 use std::sync::Mutex;
 
 /// Whisper (sherpa offline recognizer). `REGENT_WHISPER_LANG` (process env or
@@ -15,48 +14,46 @@ use std::sync::Mutex;
 /// used. An explicit empty setting means auto-detect. Sherpa fixes language at
 /// recognizer construction, so a live setting change rebuilds it once before
 /// the next turn instead of silently requiring a server restart.
+/// It loads on its first turn: most English calls never need it.
 pub struct WhisperAsr {
     files: ModelFiles,
-    inner: Mutex<WhisperState>,
+    inner: Mutex<Option<WhisperState>>,
 }
 
 struct WhisperState {
-    recognizer: WhisperRecognizer,
+    ear: Ear,
     language: String,
 }
 
 impl WhisperAsr {
-    pub fn load(files: &ModelFiles) -> Result<Self, String> {
-        let language = whisper_language(None);
-        let recognizer = make_whisper(files, &language)?;
-        Ok(Self {
-            files: files.clone(),
-            inner: Mutex::new(WhisperState {
-                recognizer,
-                language,
-            }),
-        })
+    #[must_use]
+    pub fn new(files: ModelFiles) -> Self {
+        Self {
+            files,
+            inner: Mutex::new(None),
+        }
+    }
+
+    pub fn load(&self) -> Result<(), String> {
+        let mut state = self.inner.lock().unwrap();
+        if state.is_none() {
+            let language = whisper_language(None);
+            let ear = make_whisper(&self.files, &language)?;
+            *state = Some(WhisperState { ear, language });
+        }
+        Ok(())
     }
 }
 
-fn make_whisper(files: &ModelFiles, language: &str) -> Result<WhisperRecognizer, String> {
-    WhisperRecognizer::new(WhisperConfig {
-        encoder: files.encoder.clone(),
-        decoder: files.decoder.clone(),
-        tokens: files.tokens.clone(),
-        language: language.to_owned(),
-        num_threads: Some(whisper_threads()),
-        // sherpa-onnx's recommended Whisper default is -1 (automatic tail
-        // padding). sherpa-rs otherwise substitutes 0, which gives the model no
-        // tail frames and clips/garbles the final word at our VAD endpoint.
-        tail_paddings: Some(-1),
-        ..WhisperConfig::default()
-    })
-    .map_err(|e| e.to_string())
+fn make_whisper(files: &ModelFiles, language: &str) -> Result<Ear, String> {
+    // 0 or less means sherpa's own 1000 (10 s), encoded on every turn. 500
+    // heard the same words and took 880 -> 736 ms on sentences; at 300 "Stop."
+    // came back as "Stop. Stop." (tests/hearing.rs, English, 2026-12-22).
+    Ear::whisper(files, language, whisper_threads(), 500)
 }
 
-/// Whisper's encoder scales with CPU threads at NO accuracy cost, but sherpa-rs
-/// hard-defaults to a fixed count that ignores the machine. Use the box's real
+/// Whisper's encoder scales with CPU threads at NO accuracy cost, but sherpa
+/// defaults to a fixed count that ignores the machine. Use the box's real
 /// parallelism, leaving a couple of cores for TTS and the deacon, and never drop
 /// below the old fixed 4.
 // ponytail: capped at 8 — whisper's gain flattens past that and oversubscribing
@@ -86,43 +83,41 @@ impl AsrEngine for WhisperAsr {
         let (rate, samples) = parse_pcm16_mono(audio)?;
         let desired = whisper_language(language);
         let mut state = self.inner.lock().unwrap();
-        if state.language != desired {
-            state.recognizer = make_whisper(&self.files, &desired)?;
-            state.language = desired;
+        let ready = match state.take() {
+            Some(loaded) if loaded.language == desired => loaded,
+            _ => WhisperState {
+                ear: make_whisper(&self.files, &desired)?,
+                language: desired,
+            },
+        };
+        let heard = ready.ear.hear(rate, &samples);
+        *state = Some(ready);
+        Ok(heard)
+    }
+
+    fn unload(&self) {
+        *self.inner.lock().unwrap() = None;
+    }
+
+    fn wake(&self) {
+        if let Err(e) = self.load() {
+            println!("[rest] Whisper is not back: {e}");
         }
-        Ok(state.recognizer.transcribe(rate, &samples).text)
     }
 }
 
 /// Kokoro-82M (sherpa offline TTS). Voice via `REGENT_KOKORO_SPEAKER` (the
-/// voices file's speaker index, default 0), re-read per synthesis so the
+/// voices file's speaker index, else the default), re-read per synthesis so the
 /// settings picker takes effect on the next reply.
 pub struct KokoroEngine {
-    inner: Mutex<KokoroTts>,
+    inner: Kept<Kokoro>,
 }
 
-/// The settings pickers write `REGENT_KOKORO_SPEAKER`/`REGENT_KOKORO_SPEED`
-/// to `$REGENT_HOME/.env` while this server is running — the file wins over
-/// the (spawn-time) process env so a change speaks on the very next reply,
-/// no restart. Reading a tiny file per spoken turn is free next to the TTS
-/// inference itself.
-fn live_env(key: &str) -> Option<String> {
-    let prefix = format!("{key}=");
-    std::fs::read_to_string(super::spawn::regent_home().join(".env"))
-        .ok()
-        .and_then(|dotenv| {
-            dotenv.lines().find_map(|line| {
-                let rest = line.trim().strip_prefix(&prefix)?;
-                Some(rest.trim().trim_matches('"').to_owned())
-            })
-        })
-        .or_else(|| std::env::var(key).ok())
-}
+use super::spawn::live_env;
+use regent_speech::call_voices::kokoro_speaker;
 
 fn live_speaker() -> i32 {
-    live_env("REGENT_KOKORO_SPEAKER")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0)
+    kokoro_speaker(live_env("REGENT_KOKORO_SPEAKER").as_deref()).into()
 }
 
 /// Speech rate for Kokoro's per-call `speed` arg (1.0 = normal). Clamped to
@@ -137,54 +132,41 @@ fn live_speed() -> f32 {
 
 impl KokoroEngine {
     pub fn load(dir: &std::path::Path) -> Result<Self, String> {
-        let need = |name: &str| {
-            let p = dir.join(name);
-            p.exists()
-                .then(|| p.to_string_lossy().into_owned())
-                .ok_or_else(|| format!("kokoro: missing {}", p.display()))
-        };
-        let optional = |name: &str| {
-            let p = dir.join(name);
-            if p.exists() {
-                p.to_string_lossy().into_owned()
-            } else {
-                String::new()
-            }
-        };
-        let tts = KokoroTts::new(KokoroTtsConfig {
-            model: need("model.onnx")?,
-            voices: need("voices.bin")?,
-            tokens: need("tokens.txt")?,
-            data_dir: need("espeak-ng-data")?,
-            dict_dir: optional("dict"),
-            lexicon: optional("lexicon-us-en.txt"),
-            length_scale: 1.0,
-            ..KokoroTtsConfig::default()
-        });
-        Ok(Self {
-            inner: Mutex::new(tts),
-        })
+        if !dir.join("model.onnx").exists() {
+            return Err(format!("missing {}", dir.join("model.onnx").display()));
+        }
+        // Sherpa defaults to one CPU thread. Six matched eight on a 24-thread
+        // Windows host. Keep headroom on smaller machines.
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get().saturating_sub(2).clamp(1, 6) as i32);
+        let dir = dir.to_owned();
+        let open = move || Kokoro::open(&dir, &super::quick_kokoro::quick(&dir), threads);
+        let inner = Kept::new("Kokoro", Box::new(open))?;
+        Ok(Self { inner })
     }
 }
 
 impl TtsEngine for KokoroEngine {
     fn synthesize(&self, text: &str) -> Result<AudioBuffer, String> {
-        let audio = self
-            .inner
-            .lock()
-            .unwrap()
-            .create(text, live_speaker(), live_speed())
-            .map_err(|e| e.to_string())?;
-        let samples = audio
-            .samples
+        let say = |voice: &Kokoro| voice.say(text, live_speaker(), live_speed());
+        let (sound, rate) = self.inner.with(say)??;
+        let samples = sound
             .iter()
             .map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16)
             .collect();
-        Ok(AudioBuffer::new(samples, audio.sample_rate, 1))
+        Ok(AudioBuffer::new(samples, rate, 1))
     }
 
     fn cache_key(&self) -> String {
         format!("kokoro:{}:{:.3}", live_speaker(), live_speed())
+    }
+
+    fn unload(&self) {
+        self.inner.unload();
+    }
+
+    fn wake(&self) {
+        self.inner.wake();
     }
 }
 

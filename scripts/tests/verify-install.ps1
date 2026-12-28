@@ -123,6 +123,8 @@ function bun { throw 'source fallback blocked by installer test' }
   $r = Invoke-NetworkInstall 'good' $goodBin $goodSha
   Ok ($r.Code -eq 0) 'valid checksum exits 0'
   Ok (Test-Installed $goodBin) 'valid archive is extracted'
+  $shimText = Get-Content -LiteralPath (Join-Path $goodBin 'regent.cmd') -Raw
+  Ok ($shimText.Contains('"%~dp0regent-cli.exe"')) 'regent.cmd finds its own folder, whatever the user name' $shimText
   Ok ($r.Out -match 'verified .*sha256') 'verification is reported'
   foreach ($mode in @('mismatch', 'missing')) {
     $bin = Join-Path $work "$mode\bin"
@@ -145,6 +147,7 @@ function bun { throw 'source fallback blocked by installer test' }
   $r = Invoke-OfflineInstall $null $archive $customHome
   Ok ($r.Code -eq 0) 'REGENT_HOME install exits 0'
   Ok (Test-Installed (Join-Path $customHome 'bin')) 'REGENT_HOME owns the default bin directory'
+  Ok (Test-Path (Join-Path $customHome '.regent-home')) 'a new folder is marked as his alone'
 
   Write-Host 'install.ps1 - quoted Unicode path'
   $unicodeName = 'R' + [char]0x00E9 + 'gent ' + [char]0x6F22 + " dir o'brien"
@@ -258,11 +261,33 @@ function bun { throw 'source fallback blocked by installer test' }
       'a failed delete never claims the directory was removed' $lines
     Ok (Test-Path $lockedFile) 'the locked file is still there to explain the message' $lines
   } finally { $stream.Dispose() }
+  # `regent update` keeps newer programs in versions; they are programs, not data.
+  $lockVersions = Join-Path $lockHome 'versions'
+  New-Item -ItemType Directory -Force (Join-Path $lockVersions '9.9.9') | Out-Null
+  Set-Content -LiteralPath (Join-Path $lockVersions '9.9.9\regent-cli.exe') -Value 'x' -Encoding ascii
   $lines2 = & $runUninstall $lockHome $lockBin
   Ok ([bool]($lines2 | Where-Object { $_ -like "removed $lockBin" })) `
     'once unlocked, the same run removes it and says so' $lines2
   Ok (-not (Test-Path $lockBin)) 'the bin directory is really gone the second time'
+  Ok (-not (Test-Path $lockVersions)) 'updated versions are removed too'
   Ok (Test-Path $lockHome) 'data outside bin survives an uninstall without --purge'
+
+  # A folder that you named may hold files of yours. A purge took them along.
+  New-Item -ItemType Directory -Force $lockBin | Out-Null
+  Set-Content -LiteralPath $lockedFile -Value 'x' -Encoding ascii
+  $yours = (Join-Path $lockBin 'backup.cmd'), (Join-Path $lockHome 'thesis.docx'), (Join-Path $lockHome 'server.pid')
+  foreach ($file in $yours) { Set-Content -LiteralPath $file -Value 'mine' -Encoding ascii }
+  # A stand-in program can't sign out, and the real key store stays out of a test.
+  $env:REGENT_PURGE = '1'
+  try {
+    $lines3 = & $runUninstall $lockHome $lockBin
+    Ok (-not (Test-Path $lockedFile)) 'Regent goes out of a folder of yours' $lines3
+    Ok (@($yours | Where-Object { Test-Path $_ }).Count -eq 3) 'and your own files in it stay' $lines3
+    Ok (-not ($lines3 | Where-Object { $_ -eq 'Regent uninstalled' })) 'that is not called done' $lines3
+    Set-Content -LiteralPath (Join-Path $lockHome '.regent-home') -Value 'x' -Encoding ascii
+    $lines4 = & $runUninstall $lockHome $lockBin
+    Ok (-not (Test-Path $lockHome)) 'one that was made for Regent alone goes whole' $lines4
+  } finally { Remove-Item Env:REGENT_PURGE -ErrorAction SilentlyContinue }
 } finally {
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

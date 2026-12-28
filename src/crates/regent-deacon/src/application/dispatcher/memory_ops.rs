@@ -16,9 +16,19 @@ impl Dispatcher {
                 let items: Vec<_> = writes
                     .iter()
                     .map(|w| {
+                        // A held save reads as what it would keep, not as a tool call.
+                        let held = regent_tools::held_in_words(w);
+                        let name = held.as_ref().map_or(&*w.name, |_| match &*w.name {
+                            "memory" => "Memory",
+                            "update_persona" => "About you",
+                            "skill_manage" => "Skill",
+                            other => other,
+                        });
                         json!({
-                            "id": w.id, "kind": w.kind, "name": w.name, "content": w.content,
+                            "id": w.id, "kind": w.kind, "name": name,
+                            "content": regent_kernel::spell_out(held.as_ref().unwrap_or(&w.content)),
                             "provenance": w.provenance, "trust": w.trust, "created_at": w.created_at,
+                            "session_id": w.session_id,
                         })
                     })
                     .collect();
@@ -33,13 +43,21 @@ impl Dispatcher {
             self.send(err_response(req.id, -32602, "missing id"));
             return;
         };
-        match self.sessions.approve_memory_write(id) {
+        let decided = self.sessions.approve_memory_write(id);
+        let gone = matches!(decided, Ok(Some(_)));
+        match decided {
             Ok(node_id) => self.send(ok_response(
                 req.id,
-                json!({"approved": node_id.is_some(), "node_id": node_id}),
+                json!({
+                    "approved": node_id.is_some(),
+                    // No room among the entries, so it is a fact to look up.
+                    "to_look_up": node_id.as_ref().is_some_and(|id| id.starts_with("fact:")),
+                    "node_id": node_id,
+                }),
             )),
             Err(e) => self.send(err_response(req.id, -32000, e.to_string())),
         }
+        self.one_less_waits(gone);
     }
 
     pub(super) fn memory_reject(&self, req: RpcRequest) {
@@ -47,9 +65,20 @@ impl Dispatcher {
             self.send(err_response(req.id, -32602, "missing id"));
             return;
         };
-        match self.sessions.reject_memory_write(id) {
+        let decided = self.sessions.reject_memory_write(id);
+        let gone = matches!(decided, Ok(true));
+        match decided {
             Ok(removed) => self.send(ok_response(req.id, json!({"removed": removed}))),
             Err(e) => self.send(err_response(req.id, -32000, e.to_string())),
+        }
+        self.one_less_waits(gone);
+    }
+
+    /// Decided in one place, it goes from the others: under the chat, and in
+    /// Settings.
+    fn one_less_waits(&self, gone: bool) {
+        if gone {
+            self.notify("memory.waiting", json!({}));
         }
     }
 
@@ -91,6 +120,7 @@ impl Dispatcher {
                         json!({
                             "id": n.id, "kind": n.kind, "name": n.name,
                             "content": truncate_content(&n.content), "pinned": n.pinned,
+                            "created_at": (n.created_at > 0.0).then_some(n.created_at),
                         })
                     })
                     .collect();

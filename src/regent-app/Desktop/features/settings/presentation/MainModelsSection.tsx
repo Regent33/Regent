@@ -15,6 +15,7 @@ import { Loader } from '@/shared/ui/Loader';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Button } from '@/shared/ui/Button';
+import { CloseIcon, PlusIcon } from '@/shared/ui/icons';
 import { SelectField, TextInput } from '@/features/settings/presentation/primitives';
 import { KeyPickerField } from '@/features/settings/presentation/KeyPickerField';
 import {
@@ -22,6 +23,7 @@ import {
   type MainModelsState,
   type ModelRef,
   type ProviderOption,
+  providerName,
   withKeySlot,
 } from '@/features/settings/viewmodels/useMainModels';
 
@@ -132,7 +134,7 @@ function RefPicker({
           label={m.providerLabel}
           value={value?.provider ?? ''}
           placeholder={m.selectProvider}
-          options={providers.map((p) => ({ value: p.name, label: p.name }))}
+          options={providers.map((p) => ({ value: p.name, label: providerName(p) }))}
           onChange={pickProvider}
         />
       </div>
@@ -239,7 +241,7 @@ export function MainModelsSection({ vm }: { vm: MainModelsState }) {
 
   return (
     <div>
-      <h3 className="text-sm font-semibold text-text-primary">{s.title}</h3>
+      <h3 className="text-[15px] font-[620] text-text-primary">{s.title}</h3>
       <p className="mt-0.5 text-xs text-text-tertiary">{s.description}</p>
 
       {/* Full-width rows (label + the three growing pickers), matching the Main
@@ -261,14 +263,15 @@ export function MainModelsSection({ vm }: { vm: MainModelsState }) {
             slotsFor={vm.keySlotsFor}
             keyLabel={s.keyLabel}
           />
-          <Button variant="ghost" size="sm" aria-label={s.remove} onClick={() => removeFallback(i)}>
-            ×
+          <Button variant="ghost" size="iconSm" aria-label={s.remove} title={s.remove} onClick={() => removeFallback(i)}>
+            <CloseIcon className="size-3.5" />
           </Button>
         </div>
       ))}
 
       <div className="mt-3">
         <Button variant="ghost" size="sm" disabled={nextRef === undefined} onClick={addFallback}>
+          <PlusIcon className="size-3.5" />
           {s.addFallback}
         </Button>
       </div>

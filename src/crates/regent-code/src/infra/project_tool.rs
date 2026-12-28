@@ -1,0 +1,49 @@
+//! A project's own tools (its test runner, its checker), run where the
+//! session's commands run. They execute the project's code, some of it written
+//! by the agent a moment ago, so they get what the session's terminal gets:
+//! its sandbox, and none of Regent's keys.
+
+use regent_kernel::RegentError;
+use regent_tools::{CommandOutput, TerminalBackend, ToolContext};
+use std::path::Path;
+use std::time::Duration;
+
+fn couldnt(program: &str, message: String) -> RegentError {
+    RegentError::Tool {
+        tool: program.to_owned(),
+        message,
+    }
+}
+
+/// Runs `program args` in `cwd`, one shell line, so `npm.cmd` starts on
+/// Windows too. `Err` means it could not be run here, which says nothing about
+/// the project: the program is missing, or the sandbox stopped it.
+///
+/// `args` goes to a shell as it is: a caller with a file name quotes it.
+pub(super) async fn run(
+    terminal: &dyn TerminalBackend,
+    ctx: &ToolContext,
+    (program, args): (&str, &str),
+    cwd: &Path,
+    limit: Duration,
+) -> Result<CommandOutput, RegentError> {
+    let shell = |line: String| async move { terminal.run_for(&line, cwd, limit, ctx).await };
+    let out = shell(format!("{program} {args}")).await?;
+    if out.exit_code == Some(0) {
+        return Ok(out);
+    }
+    // ponytail: the one sandbox limit known to fail a healthy project. Add to
+    // it, or drop it once Cargo runs in the Windows sandbox.
+    if out.sandbox.is_some() && out.stderr.contains("jobserver") {
+        let why = "Cargo can't start inside the sandbox on this computer";
+        return Err(couldnt(program, why.to_owned()));
+    }
+    // A shell's own "not found" is an exit code like any other.
+    let there = shell(format!("{program} --version")).await?;
+    if there.exit_code == Some(0) {
+        return Ok(out);
+    }
+    let name = program.rsplit(' ').next().unwrap_or(program);
+    let why = format!("{name} isn't available where this session's commands run");
+    Err(couldnt(name, why))
+}

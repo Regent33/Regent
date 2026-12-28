@@ -1,4 +1,4 @@
-use crate::domain::entities::{SessionMeta, TurnRecord};
+use crate::domain::entities::{INTERNAL_SESSION_SOURCES, SessionMeta, TurnRecord};
 use crate::domain::errors::StoreError;
 use crate::infra::db::Store;
 use regent_kernel::SessionId;
@@ -59,6 +59,22 @@ impl Store {
         })
     }
 
+    /// The newest chats a person had, as [`SessionMeta::is_user_facing`] has
+    /// it, but counted by the database: after a limit on all sessions, Regent's
+    /// own runs left no room for older chats.
+    pub fn list_chats(&self, limit: usize) -> Result<Vec<SessionMeta>, StoreError> {
+        let internal = INTERNAL_SESSION_SOURCES.join("','");
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {SESSION_COLUMNS} FROM sessions
+                 WHERE message_count > 0 AND source NOT IN ('{internal}')
+                 ORDER BY last_activity_at DESC LIMIT ?1"
+            ))?;
+            let rows = stmt.query_map(params![limit as i64], row_to_meta)?;
+            rows.collect()
+        })
+    }
+
     /// Sets (or clears) a session's human title. Returns whether the row exists.
     pub fn rename_session(&self, id: &SessionId, title: Option<&str>) -> Result<bool, StoreError> {
         self.with_write(|tx| {
@@ -86,24 +102,6 @@ impl Store {
                 "UPDATE sessions SET archived = ?1 WHERE id = ?2",
                 params![archived, id.as_str()],
             )? > 0)
-        })
-    }
-
-    /// Permanently removes a session and all its history (messages + turns).
-    /// `messages_fts` is cleaned by the AFTER DELETE trigger on `messages`.
-    /// Returns whether the session row existed.
-    pub fn delete_session(&self, id: &SessionId) -> Result<bool, StoreError> {
-        self.with_write(|tx| {
-            tx.execute(
-                "DELETE FROM messages WHERE session_id = ?1",
-                params![id.as_str()],
-            )?;
-            tx.execute(
-                "DELETE FROM turns WHERE session_id = ?1",
-                params![id.as_str()],
-            )?;
-            let removed = tx.execute("DELETE FROM sessions WHERE id = ?1", params![id.as_str()])?;
-            Ok(removed > 0)
         })
     }
 
@@ -191,17 +189,22 @@ mod tests {
     }
 
     #[test]
-    fn delete_removes_session_and_history() {
+    fn an_old_chat_is_listed_however_many_runs_of_regents_own_came_after() {
         let store = Store::open_in_memory().unwrap();
-        let sid = seed(&store, "sess-del");
-        store
-            .append_message(&sid, &regent_kernel::ChatMessage::user("hello"), None, None)
-            .unwrap();
-
-        assert!(store.delete_session(&sid).unwrap());
-        assert!(store.session_meta(&sid).is_err(), "session row gone");
-        assert!(store.get_conversation(&sid).is_err(), "history gone");
-        // Deleting again is a no-op (already removed).
-        assert!(!store.delete_session(&sid).unwrap());
+        let said = regent_kernel::ChatMessage::user("hello");
+        let chat = seed(&store, "sess-chat");
+        store.append_message(&chat, &said, None, None).unwrap();
+        for n in 0..5 {
+            let id = SessionId::from_string(format!("sess-review-{n}"));
+            store
+                .create_session(&id, "review", None, None, None)
+                .unwrap();
+            store.append_message(&id, &said, None, None).unwrap();
+        }
+        seed(&store, "sess-never-used");
+        let listed = store.list_chats(2).unwrap();
+        let ids: Vec<&str> = listed.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["sess-chat"]);
+        assert!(listed.iter().all(crate::SessionMeta::is_user_facing));
     }
 }

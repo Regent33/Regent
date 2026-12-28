@@ -17,8 +17,7 @@ pub use application::background::{
     attach_embedder, spawn_curator, spawn_emergency_stop, spawn_pending_expiry, spawn_ttl_purge,
 };
 pub use application::background_task_tool::{BackgroundTaskTool, wrap_prompt};
-pub use application::board_dispatch::spawn_board_dispatcher;
-pub use application::constitution::sync_constitution;
+pub use application::board_dispatch::{Takes, spawn_board_dispatcher};
 pub use application::dispatcher::config_ops::{set_config_path, set_config_paths};
 pub use application::dispatcher::{ConfigReload, Dispatcher};
 pub use application::distiller::{PERSONA_REWRITE_KIND, distill_once, spawn_distiller};
@@ -27,7 +26,10 @@ pub use application::provider_factory::{make_provider_factory, openai_style_base
 pub use application::provider_registry::{ProviderRegistry, RegistryError};
 pub use application::pty::PtyRegistry;
 pub use application::pty::pump::{Emit as PtyEmit, OnExit as PtyOnExit};
-pub use application::session_manager::{AdminDeps, SessionManager};
+pub use application::session_manager::{
+    AdminDeps, ScheduledJobs, SessionManager, agent_template_from,
+};
+pub use application::vision_route::export_vision_route;
 pub use domain::cache_policy::cache_policy_for_source;
 pub use domain::config::{BoardConfig, DeaconConfig, HttpConfig, ProviderKind, ToolsConfig};
 pub use domain::contracts::{OutboundTx, ProviderFactory};

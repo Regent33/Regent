@@ -1,5 +1,17 @@
 import { expect, test } from 'bun:test';
-import { hasPlaceCandidate, placeCandidates } from './geocode';
+import { hasPlaceCandidate, placeCandidates } from '../domain/placeWords';
+import { geocodePlace, streetZoom } from './geocode';
+
+// Owner, 2026-12-26: "when i asked where is japan, it's too zoomed". It was
+// "where is Japan right now?", looked up as "Japan right": a tiny place.
+test('the words around a place are not part of its name', () => {
+  for (const said of [
+    'Where is Japan right now?', "Where's Japan at?", 'Where is Japan located?', 'Where exactly is Japan',
+    'Where in the world is Japan?', 'where on earth is Japan again?', 'Where is Japan at the moment?',
+    'Show me where Japan is located on the map', 'where is Japan exactly, please',
+  ]) expect(placeCandidates(said)[0]).toBe('Japan');
+  expect(placeCandidates('where is Rizal Park in Manila right now?')[0]).toBe('Rizal Park, Manila');
+});
 
 test('pulls the place out of explicit location asks', () => {
   expect(placeCandidates('where is China')).toContain('China');
@@ -94,4 +106,61 @@ test('a short topic ask is never a place ask, even with the map open', () => {
   for (const said of ['show me photosynthesis', 'now the water cycle', 'and mitosis', 'what about gravity']) {
     expect(hasPlaceCandidate(said)).toBe(false); // strict — decides the stage
   }
+});
+
+test('the street view always moves in on a place, never away from it', () => {
+  // Live, 2026-12-22: Manila opened at 12.5 and flew out to 11.8, New York to
+  // 9.2. The fits are what a 1280x800 window gives those borders.
+  for (const [fit, kind] of [[11.8, 'city'], [9.2, 'city'], [4.9, 'state'], [17, 'attraction'], [4.3, 'country']] as const) {
+    const { from, to } = streetZoom(fit, kind);
+    expect(from).toBeLessThan(to);
+    expect(to).toBeGreaterThanOrEqual(fit);
+  }
+});
+
+test('a city lands close enough to see its streets; a country keeps its outline', () => {
+  expect(streetZoom(9.2, 'city').to).toBe(13);
+  expect(streetZoom(14.6, 'quarter').to).toBe(14.6);
+  expect(streetZoom(4.3, 'country').to).toBe(4.3);
+  expect(streetZoom(12.9, 'park').to).toBe(12.9);
+});
+
+const answering = async (hits: object[], query: string) => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json(hits)) as unknown as typeof fetch;
+  try {
+    return await geocodePlace(query);
+  } finally {
+    globalThis.fetch = real;
+  }
+};
+const at = { lat: '14.58', lon: '120.97', display_name: 'Somewhere', boundingbox: ['14.5', '14.6', '120.9', '121.0'] };
+
+test('Tokyo counts as the city it is, not the province its border makes it', async () => {
+  const tokyo = { ...at, importance: 0.8, addresstype: 'province', extratags: { linked_place: 'city' } };
+  expect((await answering([tokyo], 'tokyo-test'))?.kind).toBe('city');
+});
+
+test('a named place opens the map although few people know it; a stray word does not', async () => {
+  const park = { ...at, importance: 0.08, addresstype: 'park' };
+  expect((await answering([park], 'rizal park test'))?.kind).toBe('park');
+  expect(await answering([park], 'bug-test')).toBeNull();
+});
+
+test('"where is X in Y" asks for that one first', () => {
+  expect(placeCandidates('where is Rizal Park in Manila?')[0]).toBe('Rizal Park, Manila');
+  expect(placeCandidates("where's Springfield in Illinois")[0]).toBe('Springfield, Illinois');
+  expect(placeCandidates('where is Berlin')).toEqual(['Berlin']);
+});
+
+test('"Rizal Park, Manila" is the one in Manila, not a street of that name in Metro Manila', async () => {
+  const hit = (display_name: string, importance: number) => ({ ...at, display_name, importance });
+  const hits = [
+    hit('Rizal Park, Pilar, 2nd District, Las Piñas, Southern Manila District, Metro Manila, Philippines', 0.08),
+    hit('Parque Rizal, Ermita, Fifth District, Manila, Capital District, Metro Manila, Philippines', 0.08),
+    hit('Rizal Park Hotel, Ermita, Fifth District, Manila, Capital District, Metro Manila, Philippines', 0.23),
+  ];
+  expect((await answering(hits, 'Rizal Park, Manila'))?.label).toMatch(/^Parque Rizal/);
+  // Nobody says so: the best known answer stays first.
+  expect((await answering(hits, 'Rizal Park, Atlantis'))?.label).toMatch(/^Rizal Park, Pilar/);
 });

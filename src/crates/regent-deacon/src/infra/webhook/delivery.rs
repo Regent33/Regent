@@ -4,19 +4,24 @@
 
 use super::*;
 
-pub(super) async fn deliver(client: &reqwest::Client, req: &SendRequest) {
-    let mut builder = match &req.body {
-        SendBody::Json(value) => client.post(&req.url).json(value),
-        SendBody::Form(pairs) => client.post(&req.url).form(pairs),
-    };
-    builder = match &req.auth {
-        SendAuth::None => builder,
-        SendAuth::Bearer(token) => builder.bearer_auth(token),
-        SendAuth::Basic { username, password } => builder.basic_auth(username, Some(password)),
-    };
-    if let Err(error) = builder.send().await {
-        tracing::warn!(%error, url = req.url, "webhook reply delivery failed");
+/// Says `text` in `chat_id`, the way that app shows it and in as many messages
+/// as it takes.
+pub(super) async fn say(
+    client: &reqwest::Client,
+    adapter: &dyn WebhookAdapter,
+    chat_id: &str,
+    text: &str,
+) -> Result<(), GatewayError> {
+    for text in for_app(text, adapter.markdown(), adapter.max_text()) {
+        // Before it is sent: the report of it can be faster than the answer.
+        if adapter.hears_itself() {
+            super::last_inbound::said(adapter.platform(), chat_id, &text);
+        }
+        let chat_id = chat_id.to_owned();
+        let message = OutboundMessage { chat_id, text };
+        regent_gateway::deliver(client, &adapter.send_request(&message)).await?;
     }
+    Ok(())
 }
 
 /// Routes a keyed platform session's `send_message`/`send_file` back to the
@@ -46,8 +51,9 @@ impl WebhookPlatformDelivery {
 
 impl PlatformDelivery for WebhookPlatformDelivery {
     fn sink_for(&self, conversation_key: &str) -> Option<Arc<dyn DeliverySink>> {
-        let (platform, chat_id) = conversation_key.split_once(':')?;
-        let adapter = self.adapters.get(platform)?;
+        let (platform, chat_id) = chat_of(conversation_key).split_once(':')?;
+        // An app that takes its one answer in the reply itself can't be written to.
+        let adapter = self.adapters.get(platform).filter(|a| !a.sync_reply())?;
         Some(Arc::new(WebhookDelivery {
             platform: platform.to_owned(),
             chat_id: chat_id.to_owned(),
@@ -57,10 +63,15 @@ impl PlatformDelivery for WebhookPlatformDelivery {
         }))
     }
 
+    fn sends_files(&self, conversation_key: &str) -> bool {
+        let platform = conversation_key.split(':').next().unwrap_or_default();
+        self.file_senders.contains_key(platform)
+    }
+
     /// Only the platforms with a real reaction API answer here, so
     /// `react_to_message` never enters a catalog where every call would fail.
     fn reaction_sink_for(&self, conversation_key: &str) -> Option<Arc<dyn ReactionSink>> {
-        let (platform, chat_id) = conversation_key.split_once(':')?;
+        let (platform, chat_id) = chat_of(conversation_key).split_once(':')?;
         let reactor = self.reactors.get(platform)?;
         Some(Arc::new(WebhookReaction {
             platform: platform.to_owned(),
@@ -120,12 +131,11 @@ pub(super) struct WebhookDelivery {
 #[async_trait]
 impl DeliverySink for WebhookDelivery {
     async fn deliver(&self, _target: &str, text: &str) -> Result<(), RegentError> {
-        let message = OutboundMessage {
-            chat_id: self.chat_id.clone(),
-            text: text.to_owned(),
-        };
-        deliver(&self.client, &self.adapter.send_request(&message)).await;
-        Ok(())
+        let sent = say(&self.client, self.adapter.as_ref(), &self.chat_id, text).await;
+        sent.map_err(|e| RegentError::Tool {
+            tool: "send_message".into(),
+            message: e.to_string(),
+        })
     }
 
     fn targets(&self) -> Vec<String> {

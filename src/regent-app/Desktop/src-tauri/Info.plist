@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Tauri puts this into the Mac app's own. Without these words macOS refuses the
+     microphone and the camera, and never asks. -->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Regent listens when you talk to him.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Regent looks through your camera when you turn it on in a call.</string>
+</dict>
+</plist>

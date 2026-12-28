@@ -1,6 +1,7 @@
-// `regent auth status|revoke` — read/edit the gateway's pairing state in
-// $REGENT_HOME/gateway-auth.json. Pairing itself happens over chat against a
-// running gateway (pairing codes); this surfaces and prunes the result.
+// `regent auth status|operator|revoke`: who may talk to Regent over chat, kept
+// in $REGENT_HOME/gateway-auth.json. Pairing itself happens over chat (pairing
+// codes). The gateway reads the file for every message, so a change here works
+// at once.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { out, printError } from "@app/cli/runtime.ts";
@@ -10,8 +11,12 @@ import { style } from "@shared/ui/style.ts";
 interface AuthSnapshot {
   allow_all?: boolean;
   allowlist?: string[];
+  operators?: string[];
   paired?: string[];
 }
+
+/** Kept in step with `proves_sender` in the gateway (domain/auth.rs). */
+const SENDER_CAN_BE_FAKED = ["email", "twilio_sms", "jira", "azure_devops"];
 
 const authPath = (home: string): string => join(home, "gateway-auth.json");
 
@@ -22,6 +27,16 @@ function readSnapshot(home: string): AuthSnapshot | null {
     return null;
   }
 }
+
+function saveSnapshot(home: string, snap: AuthSnapshot): void {
+  mkdirSync(home, { recursive: true });
+  const tmp = join(home, `gateway-auth.json.tmp.${process.pid}`);
+  writeFileSync(tmp, JSON.stringify(snap, null, 2));
+  renameSync(tmp, authPath(home));
+}
+
+const without = (users: string[] | undefined, user: string): string[] =>
+  (users ?? []).filter((u) => u !== user);
 
 export function authCommand(profile: string, args: string[]): number {
   const home = regentHome(profile);
@@ -37,23 +52,42 @@ export function authCommand(profile: string, args: string[]): number {
       printError("no pairing state (gateway-auth.json not found)");
       return 1;
     }
-    const had = (snap.allowlist ?? []).includes(target) || (snap.paired ?? []).includes(target);
-    if (!had) {
-      out(style.grey(`no paired/allowed user '${target}'`));
-      return 0;
+    const known = [...(snap.allowlist ?? []), ...(snap.operators ?? []), ...(snap.paired ?? [])];
+    if (!known.includes(target)) {
+      printError(`no paired/allowed user '${target}'`);
+      return 1;
     }
-    snap.allowlist = (snap.allowlist ?? []).filter((u) => u !== target);
-    snap.paired = (snap.paired ?? []).filter((u) => u !== target);
-    mkdirSync(home, { recursive: true });
-    const tmp = join(home, `gateway-auth.json.tmp.${process.pid}`);
-    writeFileSync(tmp, JSON.stringify(snap, null, 2));
-    renameSync(tmp, authPath(home));
+    saveSnapshot(home, {
+      ...snap,
+      allowlist: without(snap.allowlist, target),
+      operators: without(snap.operators, target),
+      paired: without(snap.paired, target),
+    });
     out(`revoked ${style.teal(target)}`);
     out(
-      style.grey(
-        "(restart the gateway to apply; operators also come from REGENT_TELEGRAM_ALLOWED_USERS at boot)",
-      ),
+      style.grey("(anyone in REGENT_ALLOWED_USERS keeps their access until you remove them there)"),
     );
+    return 0;
+  }
+
+  if (sub === "operator") {
+    if (!target || !/^[^:\s]+:\S+$/.test(target)) {
+      printError("usage: regent auth operator <user-key>   (e.g. telegram:12345)");
+      return 1;
+    }
+    if (SENDER_CAN_BE_FAKED.includes(target.split(":")[0] ?? "")) {
+      printError(
+        "nobody can be an operator there: a sender's name can be faked, so Regent treats everyone as a guest",
+      );
+      return 1;
+    }
+    const snap = readSnapshot(home) ?? {};
+    saveSnapshot(home, {
+      ...snap,
+      operators: [...without(snap.operators, target), target],
+      paired: without(snap.paired, target),
+    });
+    out(`${style.teal(target)} is an operator now: they can use Regent as you do`);
     return 0;
   }
 
@@ -65,11 +99,14 @@ export function authCommand(profile: string, args: string[]): number {
   }
   out(style.heading("Gateway auth"));
   out(`  ${"allow all".padEnd(12)} ${snap.allow_all ? style.gold("yes") : "no"}`);
-  const operators = snap.allowlist ?? [];
-  const paired = snap.paired ?? [];
-  out(`  ${"operators".padEnd(12)} ${operators.length === 0 ? style.grey("none") : ""}`);
-  for (const u of operators) out(`    ${style.teal(u)}`);
-  out(`  ${"paired".padEnd(12)} ${paired.length === 0 ? style.grey("none") : ""}`);
-  for (const u of paired) out(`    ${style.teal(u)}`);
+  const operators = [...new Set([...(snap.allowlist ?? []), ...(snap.operators ?? [])])];
+  const groups: [string, string[]][] = [
+    ["operators", operators],
+    ["guests", snap.paired ?? []],
+  ];
+  for (const [name, users] of groups) {
+    out(`  ${name.padEnd(12)} ${users.length === 0 ? style.grey("none") : ""}`);
+    for (const u of users) out(`    ${style.teal(u)}`);
+  }
   return 0;
 }
