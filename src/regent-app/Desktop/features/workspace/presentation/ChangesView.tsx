@@ -46,8 +46,8 @@ export function ChangesView({ sessionId, onClose, onOpenFile }: ChangesViewProps
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-1.5 border-b border-stroke-tertiary px-2 py-1">
-        <span className="flex-1 truncate text-[11px] text-text-tertiary">
+      <div className="flex items-center gap-1.5 py-1.5 pr-1.5 pl-3">
+        <span className="flex-1 truncate text-xs text-text-secondary">
           {s.changesTitle}
           {files.length > 0 && ` · ${s.changes(files.length)}`}
         </span>
@@ -68,21 +68,21 @@ export function ChangesView({ sessionId, onClose, onOpenFile }: ChangesViewProps
           </div>
         )}
         {diff !== undefined && files.length === 0 && (
-          <p className="p-3 text-[12px] text-text-tertiary">{s.noChanges}</p>
+          <p className="p-3 text-xs text-text-tertiary">{s.noChanges}</p>
         )}
 
         {files.map((file) => (
-          <section key={file.path} className="border-b border-stroke-tertiary last:border-b-0">
+          <section key={file.path} className="pb-3">
             <button
               type="button"
-              className="flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left hover:bg-hover"
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left hover:bg-hover"
               onClick={() => onOpenFile(file.path)}
               title={s.openInEditor}
             >
               <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-text-secondary">
                 {file.path}
               </span>
-              {file.adds > 0 && <span className="font-mono text-[11px] text-accent">+{file.adds}</span>}
+              {file.adds > 0 && <span className="font-mono text-[11px] text-accent-hover">+{file.adds}</span>}
               {file.dels > 0 && <span className="font-mono text-[11px] text-danger">−{file.dels}</span>}
             </button>
 

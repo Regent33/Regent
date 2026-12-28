@@ -1,6 +1,7 @@
 //! The `delegate_task` executor: builds each child's catalog (depth-bounded),
 //! runs the bounded order-preserving fan-out, and isolates per-child failures.
 
+use super::share::{Shared, Spent};
 use super::{DelegationConfig, delegate_definition};
 use crate::application::agent::Agent;
 use crate::domain::config::AgentConfig;
@@ -13,6 +14,7 @@ use regent_tools::{ToolCatalog, ToolContext, ToolExecutor};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct DelegateTool {
     provider: Arc<dyn ChatProvider>,
     store: Arc<Store>,
@@ -21,6 +23,8 @@ pub struct DelegateTool {
     /// This tool's nesting level (top-level = 1). Children spawned here run at
     /// the same level; the delegate tool *they* may receive is `depth + 1`.
     depth: usize,
+    /// What the message has used, set for each call (`Shared`).
+    spent: Spent,
 }
 
 impl DelegateTool {
@@ -37,6 +41,7 @@ impl DelegateTool {
             leaf_catalog,
             config,
             depth: 1,
+            spent: Spent::default(),
         }
     }
 
@@ -52,20 +57,32 @@ impl DelegateTool {
             return Arc::clone(&self.leaf_catalog);
         }
         let mut catalog = (*self.leaf_catalog).clone();
-        let deeper = DelegateTool {
-            provider: Arc::clone(&self.provider),
-            store: Arc::clone(&self.store),
-            leaf_catalog: Arc::clone(&self.leaf_catalog),
-            config: self.config.clone(),
-            depth: self.depth + 1,
-        };
+        let mut deeper = self.clone();
+        deeper.depth += 1;
         // Leaf catalogs never carry `delegate_task`; ignore a (impossible)
         // duplicate rather than failing the whole delegation.
         let _ = catalog.register(delegate_definition(), Arc::new(deeper));
         Arc::new(catalog)
     }
 
+    /// How many agents this call may have at work. An agent that starts agents
+    /// waits for them, so they get its place, one after another: the owner's
+    /// number holds for all of them together.
+    fn at_once(&self) -> usize {
+        match self.depth {
+            1 => {
+                let swarm = *(self.config.swarm.read()).unwrap_or_else(|e| e.into_inner());
+                swarm.agents.max(1)
+            }
+            _ => 1,
+        }
+    }
+
     async fn run_child(&self, task: String, context_note: String, ctx: ToolContext) -> Value {
+        if self.spent.reaches(self.config.max_turn_tokens) {
+            let why = "not started: the token limit for this message is used up";
+            return json!({"task": task, "status": "failed", "summary": why});
+        }
         let brief = if context_note.is_empty() {
             task.clone()
         } else {
@@ -74,6 +91,9 @@ impl DelegateTool {
         let config = AgentConfig {
             source: "delegate".to_owned(),
             max_iterations: self.config.child_max_iterations,
+            effort: Arc::clone(&self.config.effort),
+            fast: Arc::clone(&self.config.fast),
+            max_turn_tokens: self.config.max_turn_tokens,
             ..AgentConfig::default()
         };
         let child = Agent::new(
@@ -85,7 +105,7 @@ impl DelegateTool {
             config,
         );
         match child {
-            Ok(mut agent) => match agent.run_turn(&brief).await {
+            Ok(mut agent) => match agent.run_turn_within(&brief, self.spent.clone()).await {
                 Ok(summary) => json!({
                     "task": task, "status": "ok", "summary": summary,
                     "session_id": agent.session_id().as_str(),
@@ -121,19 +141,25 @@ impl ToolExecutor for DelegateTool {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        tracing::info!(
-            children = tasks.len(),
-            cap = self.config.max_concurrent,
-            "delegation fan-out"
-        );
+        let at_once = self.at_once();
+        tracing::info!(children = tasks.len(), at_once, "delegation fan-out");
 
+        let mut one = self.clone();
+        one.spent = Spent::default();
+        if let Some(turn) = Shared::current() {
+            (one.provider, one.spent) = (turn.provider, turn.spent);
+        }
+        if let Some(own) = self.config.model.get() {
+            one.provider = own;
+        }
+        let one = &one;
         // buffered() bounds concurrency AND preserves input order.
         let results: Vec<Value> = futures::stream::iter(
             tasks
                 .into_iter()
-                .map(|task| self.run_child(task, context_note.clone(), ctx.clone())),
+                .map(|task| one.run_child(task, context_note.clone(), ctx.clone())),
         )
-        .buffered(self.config.max_concurrent)
+        .buffered(at_once)
         .collect()
         .await;
 

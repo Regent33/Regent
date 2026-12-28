@@ -4,7 +4,7 @@
 //! This drives the real `PowerShellBackend` against a real Notepad and reads
 //! the text back out of it.
 //!
-//! `#[ignore]`d on purpose: it needs an interactive desktop session (SendKeys
+//! `#[ignore]`d on purpose: it needs an interactive desktop session (typing
 //! goes to whatever holds focus), so it is meaningless on a CI runner and
 //! disruptive on a machine someone is using. Run it deliberately:
 //!
@@ -18,7 +18,7 @@
 //!     on "the Notepad process" can land on a Notepad the user already had
 //!     open, and this test types and then selects-all.
 //!   * It refuses to type at all unless the foreground window is confirmed to
-//!     be that window. SendKeys goes to whatever has focus; a missed focus
+//!     be that window. Typing goes to whatever has focus; a missed focus
 //!     types into someone else's editor.
 #![cfg(windows)]
 
@@ -117,17 +117,10 @@ async fn types_into_a_real_window_and_the_text_is_actually_there() {
         );
     }
 
-    // Deliberately includes SendKeys metacharacters: `escape_sendkeys` has to
-    // send them literally, and a bare `+` or `%` reaching SendKeys unescaped
-    // would silently become Shift or Alt.
+    // Deliberately includes characters that stand for Shift, Alt and Ctrl in
+    // some key notations: they must arrive as themselves.
     let phrase = "regent types here 100% (+ok)";
-    act(
-        &backend,
-        Action::Type {
-            text: phrase.to_owned(),
-        },
-    )
-    .await;
+    act(&backend, Action::typing(phrase.to_owned())).await;
     tokio::time::sleep(Duration::from_millis(900)).await;
 
     // Read it back THROUGH the same input path: select-all and copy are Key
@@ -137,6 +130,7 @@ async fn types_into_a_real_window_and_the_text_is_actually_there() {
             &backend,
             Action::Key {
                 combo: combo.to_owned(),
+                hold_ms: 0,
             },
         )
         .await;
@@ -219,7 +213,7 @@ public class W {{ [DllImport(\"user32.dll\")] public static extern bool SetForeg
 \"@;              $d=0; $fg=[W]::GetWindowThreadProcessId([W]::GetForegroundWindow(),[ref]$d); $me=[W]::GetCurrentThreadId();              [void][W]::AttachThreadInput($me,$fg,$true); [void][W]::SetForegroundWindow([IntPtr]{paint}); [void][W]::AttachThreadInput($me,$fg,$false)"
         ));
     });
-    let result = backend.act(&Action::Type { text }).await;
+    let result = backend.act(&Action::typing(text)).await;
     let _ = takeover.await;
     let err = match result {
         Ok(out) => {
@@ -239,9 +233,7 @@ public class W {{ [DllImport(\"user32.dll\")] public static extern bool SetForeg
 
     // Paint is still in front: a pinned action must refuse up front.
     let refused = backend
-        .act(&Action::Type {
-            text: "must not land".into(),
-        })
+        .act(&Action::typing("must not land"))
         .await
         .err()
         .map(|e| e.to_string())

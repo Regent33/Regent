@@ -1,20 +1,27 @@
 'use client';
 // Status-bar cron/agents counts — `cron.list` (enabled/total), `agents.list`
 // (count) and `status.get` (active sessions + the earliest enabled cron's
-// next run), refreshed on mount, every 60s, AND at each turn end — a turn may
+// next run), refreshed on mount, every 10s, AND at each turn end — a turn may
 // have created agents/cron jobs through the in-process `regent` tool, and the
-// strip should show them immediately, not up to a minute later.
+// strip should show them immediately, not some seconds later. So does a job
+// added, switched or removed on the Schedule page.
 import { useEffect, useState } from 'react';
-import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { AGENTS_REFRESH_MS } from '@/app/config/refresh';
+import { deaconRequest, isTauri, onRpcTraffic } from '@/shared/infrastructure/rpc/client';
+import { watchQuery } from '@/shared/infrastructure/rpc/watchQuery';
 import { subscribe } from '@/shared/state/deaconBus';
 
-const REFRESH_MS = 60_000;
+// The terminal and chats of another engine make jobs too: a minute was long
+// enough to say "0/0" beside a page that listed two.
+const REFRESH_MS = 10_000;
 
 export interface StatusSummary {
   readonly cronEnabled?: number;
   readonly cronTotal?: number;
   readonly cronNextRunAt?: number;
   readonly agentsCount?: number;
+  /** Their names, for their characters in the agents popover. */
+  readonly agentNames?: readonly string[];
   readonly activeSessions?: number;
 }
 
@@ -34,11 +41,6 @@ export function useStatusSummary(): StatusSummary {
         ).length;
         setSummary((prev) => ({ ...prev, cronEnabled: enabled, cronTotal: list.length }));
       });
-      void deaconRequest('agents.list', {}).then((result) => {
-        if (!alive || !result.ok) return;
-        const list = Array.isArray(result.value) ? result.value : [];
-        setSummary((prev) => ({ ...prev, agentsCount: list.length }));
-      });
       void deaconRequest('status.get', {}).then((result) => {
         if (!alive || !result.ok) return;
         const v = (result.value ?? {}) as Record<string, unknown>;
@@ -50,12 +52,30 @@ export function useStatusSummary(): StatusSummary {
     };
 
     refresh();
+    const agents = watchQuery(() => deaconRequest('agents.list', {}), (result) => {
+      if (!result.ok) return;
+      const list: unknown[] = Array.isArray(result.value) ? result.value : [];
+      const names = list.flatMap((a) => {
+        const name = typeof a === 'object' && a !== null ? (a as Record<string, unknown>).name : undefined;
+        return typeof name === 'string' ? [name] : [];
+      });
+      setSummary((prev) =>
+        prev.agentsCount === list.length && prev.agentNames?.join('\n') === names.join('\n')
+          ? prev
+          : { ...prev, agentsCount: list.length, agentNames: names },
+      );
+    }, (reload) => subscribe({ method: 'agents.changed' }, reload), AGENTS_REFRESH_MS);
     const timer = setInterval(refresh, REFRESH_MS);
     const unsub = subscribe({ method: 'turn.complete' }, refresh);
+    const unwatch = onRpcTraffic(({ method, ok }) => {
+      if (ok && /^cron\.(?!list)/.test(method)) refresh();
+    });
     return () => {
       alive = false;
+      agents.close();
       clearInterval(timer);
       unsub();
+      unwatch();
     };
   }, []);
 

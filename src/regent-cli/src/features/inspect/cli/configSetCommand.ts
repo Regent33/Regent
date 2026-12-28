@@ -19,8 +19,7 @@ import { type ConfigValue, coerce } from "@features/inspect/cli/configFile.ts";
 import { runDeaconConfig } from "@features/inspect/cli/deaconConfig.ts";
 import { style } from "@shared/ui/style.ts";
 
-export const APPLIES_NEXT_RUN =
-  "(applies on the next `regent` command — the deacon reloads config each run)";
+export const APPLIES_NEXT_RUN = "(from the next `regent` command on)";
 
 /** Ask a running deacon to make the change. null = it could not be reached. */
 async function setViaRpc(profile: string, key: string, value: ConfigValue): Promise<number | null> {
@@ -54,7 +53,7 @@ export async function configSetCommand(profile: string, args: string[]): Promise
   const { positionals } = parseFlags(args, {});
   const [key, ...valueParts] = positionals;
   if (!key || valueParts.length === 0) {
-    printError("usage: regent config set <key> <value>   (e.g. model.default claude-opus-4-8)");
+    printError("usage: regent config set <key> <value>   (e.g. chat.show_thinking false)");
     return EXIT.usage;
   }
   const value = coerce(valueParts.join(" "));
@@ -64,11 +63,24 @@ export async function configSetCommand(profile: string, args: string[]): Promise
   // key can never take effect. Say so instead of silently no-opping.
   if (key === "memory.home") {
     printError(
-      "memory.home has no effect — the data directory is chosen by the REGENT_HOME env var (or `regent -p <profile>`) before config is read. Set that instead and restart.",
+      "memory.home has no effect: the data directory is chosen by the REGENT_HOME env var (or `regent --space <name>`) before config is read. Set that instead and restart.",
     );
     return EXIT.usage;
   }
 
+  const code = await write(profile, key, value);
+  // Setup and every pick name a model of their own, and that one answers.
+  if (code === EXIT.ok && key === "model.default") {
+    out(
+      style.warn(
+        "This one counts only while no model is picked. To change who answers: regent model set <model>",
+      ),
+    );
+  }
+  return code;
+}
+
+async function write(profile: string, key: string, value: ConfigValue): Promise<number> {
   const viaRpc = await setViaRpc(profile, key, value);
   if (viaRpc !== null) return viaRpc;
 

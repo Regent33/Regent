@@ -21,13 +21,12 @@ use serde_json::json;
 /// hand-written list; it had already drifted, and a duplicate list is how a
 /// user ends up able to select a provider they have no way to authenticate.
 ///
-/// `REGENT_API_KEY` leads: it is the generic fallback the deacon uses when a
-/// provider-specific var is unset. The user setting it here is legitimate —
-/// unlike the agent's `manage_keys` tool, which protects it from
-/// self-clobbering. Kinds sharing a var (local + hosted Ollama) collapse to one
-/// row, since it is one secret either way.
+/// There is no generic row: every provider's key is its own. `REGENT_API_KEY`
+/// is listed only when config binds a provider to it (see `env_key_rows_with`),
+/// labelled with that provider. Kinds sharing a var (local + hosted Ollama)
+/// collapse to one row, since it is one secret either way.
 fn llm_keys() -> Vec<(&'static str, &'static str)> {
-    let mut rows = vec![("REGENT_API_KEY", "Default (generic fallback)")];
+    let mut rows = Vec::new();
     for kind in ProviderKind::ALL {
         let var = kind.key_env_var();
         if !rows.iter().any(|(existing, _)| *existing == var) {
@@ -35,6 +34,24 @@ fn llm_keys() -> Vec<(&'static str, &'static str)> {
         }
     }
     rows
+}
+
+/// A model key row's sub-label data (`{shape, url}`, from the one table on
+/// `ProviderKind`), `null` for keys that are not a provider's. A var shared by
+/// a local and a hosted kind (OLLAMA_API_KEY) is the hosted one's.
+fn key_hint(name: &str) -> serde_json::Value {
+    let mut kinds = ProviderKind::ALL
+        .into_iter()
+        .filter(|k| k.key_env_var() == name);
+    let Some(first) = kinds.next() else {
+        return serde_json::Value::Null;
+    };
+    let kind = std::iter::once(first)
+        .chain(kinds)
+        .find(|k| k.needs_key())
+        .unwrap_or(first);
+    let hint = kind.key_hint();
+    json!({ "shape": hint.shape, "url": hint.url })
 }
 
 /// Never writable through the UI: process runtime + model-routing (use
@@ -48,8 +65,9 @@ const BLOCKED: &[&str] = &[
     "PATH",
 ];
 
-use env_catalog::{auto_provider, env_key_rows, is_settable, numbered_base};
+use env_catalog::{auto_provider, env_key_rows_with, is_removable, is_settable, numbered_base};
 
+mod check;
 mod env_catalog;
 
 fn valid_env_value(value: &str) -> bool {
@@ -60,7 +78,14 @@ impl Dispatcher {
     /// `env.list` — the managed keys grouped for the UI, each with set-state +
     /// masked tail (no values).
     pub(super) fn env_list(&self, req: RpcRequest) {
-        self.send(ok_response(req.id, json!({ "keys": env_key_rows() })));
+        let (cfg, out_tx) = (self.config_snapshot(), self.out_tx.clone());
+        // Detached: it takes some 40 ms, and what is asked next must not wait.
+        tokio::task::spawn_blocking(move || {
+            let rows = env_key_rows_with(cfg.as_ref(), |v| std::env::var(v).ok());
+            if let Ok(line) = serde_json::to_string(&ok_response(req.id, json!({ "keys": rows }))) {
+                out_tx.send(line).ok();
+            }
+        });
     }
 
     /// `env.set {name, value}` — persist a key to `.env` (masked in the reply).
@@ -100,9 +125,10 @@ impl Dispatcher {
                 self.reapply_config();
                 // New key for an unconfigured provider kind → add its minimal
                 // `providers:` entry through the validated config path, so the
-                // provider shows up in Settings → Model right away. Best-effort:
+                // provider shows up in Settings, Model right away. Best-effort:
                 // the key save already succeeded; a failure here only warns.
-                let mut note = "saved to .env and applied — takes effect from your next message (open sessions re-route too)".to_owned();
+                let mut note =
+                    "Saved. It holds from your next message, in open chats too.".to_owned();
                 if let (Some(cfg), Ok(home)) =
                     (self.config_snapshot(), std::env::var("REGENT_HOME"))
                     && let Some((path, value)) = auto_provider(&cfg, &name)
@@ -112,7 +138,7 @@ impl Dispatcher {
                             let provider = path.trim_start_matches("providers.").to_owned();
                             self.apply_config(parsed);
                             note = format!(
-                                "saved to .env and applied — provider '{provider}' added to config.yaml; pick its model in Settings → Model"
+                                "Saved, and {provider} is now one of your providers. Pick its model in Settings, Model."
                             );
                         }
                         Err(error) => {
@@ -120,10 +146,16 @@ impl Dispatcher {
                         }
                     }
                 }
+                let started = self.start_with(numbered_base(&name).unwrap_or(&name));
+                if let Some(model) = &started {
+                    note = format!(
+                        "Saved. Regent answers with {model} from now on. Settings, Model has the others."
+                    );
+                }
                 let (_, masked) = env_var_status(&name);
                 self.send(ok_response(
                     req.id,
-                    json!({ "name": name, "masked": masked, "note": note }),
+                    json!({ "name": name, "masked": masked, "note": note, "started": started }),
                 ));
             }
             Err(e) => self.send(err_response(req.id, -32000, e)),
@@ -162,7 +194,7 @@ impl Dispatcher {
                 let (_, masked) = env_var_status(&name);
                 self.send(ok_response(
                     req.id,
-                    json!({ "name": name, "masked": masked, "note": "swapped and applied — takes effect from your next message (open sessions re-route too)" }),
+                    json!({ "name": name, "masked": masked, "note": "This key is used now, from your next message, in open chats too." }),
                 ));
             }
             Err(e) => self.send(err_response(req.id, -32000, e)),
@@ -176,7 +208,7 @@ impl Dispatcher {
             return;
         };
         let name = name.trim().to_uppercase();
-        if !is_settable(&name) {
+        if !is_removable(&name) {
             self.send(err_response(
                 req.id,
                 -32602,
@@ -200,3 +232,11 @@ impl Dispatcher {
 #[cfg(test)]
 #[path = "env_ops_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "env_ops/tests/provider_rows.rs"]
+mod provider_rows_tests;
+
+#[cfg(test)]
+#[path = "env_ops/tests/key_hints.rs"]
+mod key_hints_tests;

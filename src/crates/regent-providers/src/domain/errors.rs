@@ -26,6 +26,11 @@ pub enum ProviderError {
 
     #[error("{provider} returned an empty response")]
     Empty { provider: String },
+
+    /// The picked model's provider cannot run at all (no key, or not
+    /// configured). The message is written for the user and shown verbatim.
+    #[error("{0}")]
+    NotConfigured(String),
 }
 
 impl ProviderError {
@@ -35,6 +40,26 @@ impl ProviderError {
     pub fn is_retryable(&self) -> bool {
         matches!(self, Self::Network(_) | Self::RateLimited { .. })
             || matches!(self, Self::Api { status, .. } if *status >= 500)
+    }
+
+    /// Worth moving to the next link of a fallback chain: everything transient,
+    /// auth (a dead key on provider A says nothing about provider B), 402 (out
+    /// of credit) and 404 (a model this host no longer serves). Those last two
+    /// are one host's problem, so another provider would answer. Other 4xx
+    /// (400 bad request, 413 too large, parse) fail the same way everywhere:
+    /// surface them at once.
+    #[must_use]
+    pub fn should_failover(&self) -> bool {
+        self.is_retryable()
+            || matches!(
+                self,
+                Self::Auth { .. }
+                    | Self::Exhausted { .. }
+                    | Self::Api {
+                        status: 402 | 404,
+                        ..
+                    }
+            )
     }
 
     /// The server-requested retry delay, when the 429 carried one (gap P-retry:

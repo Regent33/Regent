@@ -52,7 +52,7 @@ pub fn register_review_memory_tools(
     store: Arc<Store>,
 ) -> Result<(), RegentError> {
     let mut definition = memory_definition();
-    definition.description = "Append one durable learning extracted from the reviewed conversation. Existing memory cannot be replaced or removed by a background review.".into();
+    definition.description = "Append one durable learning extracted from the reviewed conversation, with the learning itself in `content`. Example: memory(action='add', target='memory', content='<the learning, in one line>'). Existing memory cannot be replaced or removed by a background review.".into();
     definition.parameters["properties"]["action"]["enum"] = json!(["add"]);
     catalog.register(
         definition,
@@ -82,19 +82,22 @@ fn memory_definition() -> ToolDefinition {
         name: "memory".into(),
         description: "Save durable facts across sessions. Targets: 'memory' (environment, \
                       conventions, lessons) and 'user' (identity, preferences). Actions: add, \
-                      replace, remove — replace/remove match one entry by a unique substring \
-                      (old_text). Stores have hard char limits; on overflow, consolidate \
-                      existing entries in this same turn and retry."
+                      replace, remove — every call carries `content`: the entry text for add \
+                      and replace, the unique text of the entry to drop for remove; replace \
+                      also names the entry it changes in `old_text`. Example: memory(action='add', \
+                      target='memory', content='<the fact, in one line>'). Stores have hard char \
+                      limits; on overflow, consolidate existing entries in this same turn and \
+                      retry."
             .into(),
         parameters: json!({
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["add", "replace", "remove"]},
                 "target": {"type": "string", "enum": ["memory", "user"]},
-                "content": {"type": "string", "description": "Entry text (add/replace)."},
-                "old_text": {"type": "string", "description": "Unique substring of the entry to replace/remove."}
+                "content": {"type": "string", "description": "Entry text (add/replace), or the unique text of the entry to remove."},
+                "old_text": {"type": "string", "description": "replace only: unique substring of the entry to change."}
             },
-            "required": ["action", "target"]
+            "required": ["action", "target", "content"]
         }),
         toolset: "memory".into(),
     }
@@ -110,14 +113,19 @@ struct ReviewMemoryTool {
 
 #[async_trait]
 impl ToolExecutor for ReviewMemoryTool {
-    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, RegentError> {
-        if args.get("action").and_then(Value::as_str) != Some("add") {
+    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
+        if args.get("action").and_then(Value::as_str).map(str::trim) != Some("add") {
             return Ok(tool_error_json(
                 "background review memory is append-only; replace/remove are denied",
             ));
         }
         let graph = Arc::clone(&self.graph);
-        tokio::task::spawn_blocking(move || Ok(run_memory_action(&graph, &args, false)))
+        // The review runs in its session's context, so the review of a
+        // chat-platform session stages for approval exactly as that session's
+        // own `memory add` does. It used to pass `false` here: an outside
+        // sender reached long-term memory through the reviewer, unapproved.
+        let external = ctx.is_untrusted();
+        tokio::task::spawn_blocking(move || Ok(run_memory_action(&graph, &args, external)))
             .await
             .map_err(|e| RegentError::Tool {
                 tool: "memory".into(),
@@ -200,7 +208,8 @@ impl ToolExecutor for MemorySearchTool {
 use session_list::{SessionListTool, session_list_definition};
 use session_tools::{SessionSearchTool, session_search_definition};
 
-use actions::run_memory_action;
+use super::text_arg::text_arg;
+pub(crate) use actions::run_memory_action;
 
 mod actions;
 mod session_list;
@@ -209,3 +218,11 @@ mod session_tools;
 #[cfg(test)]
 #[path = "tests/memory_tools.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/review_memory_trust.rs"]
+mod review_trust_tests;
+
+#[cfg(test)]
+#[path = "tests/memory_payload.rs"]
+mod payload_tests;

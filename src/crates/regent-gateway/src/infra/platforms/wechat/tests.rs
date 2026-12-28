@@ -28,26 +28,26 @@ fn get_handshake_echoes_on_valid_signature() {
 #[test]
 fn verify_request_plaintext_checks_query_signature() {
     let adapter = WeChatAdapter::new("tok", None, None);
-    let sig = wechat_crypto::signature(&["tok", "1700000000", "n1"]);
-    let url = format!("https://x/webhook/wechat?signature={sig}&timestamp=1700000000&nonce=n1");
-    let ok = WebhookRequest {
-        url: &url,
-        body: b"<xml/>",
-        signature: None,
-        timestamp: None,
-        nonce: None,
+    let now = chrono::Utc::now().timestamp().to_string();
+    let url = |sig: &str, ts: &str| {
+        format!("https://x/webhook/wechat?signature={sig}&timestamp={ts}&nonce=n1")
     };
-    assert!(adapter.verify_request(&ok));
-
-    let bad_url = "https://x/webhook/wechat?signature=deadbeef&timestamp=1700000000&nonce=n1";
-    let bad = WebhookRequest {
-        url: bad_url,
-        body: b"<xml/>",
-        signature: None,
-        timestamp: None,
-        nonce: None,
+    let sign = |ts: &str| wechat_crypto::signature(&["tok", ts, "n1"]);
+    let accepts = |url: String| {
+        adapter.verify_request(&WebhookRequest {
+            url: &url,
+            body: b"<xml/>",
+            signature: None,
+            timestamp: None,
+            nonce: None,
+        })
     };
-    assert!(!adapter.verify_request(&bad));
+    assert!(accepts(url(&sign(&now), &now)));
+    assert!(!accepts(url("deadbeef", &now)));
+    // This signature doesn't cover the message, so an old address from a log
+    // could carry any words.
+    let old = "1700000000";
+    assert!(!accepts(url(&sign(old), old)), "recorded and sent again");
 }
 
 #[test]
@@ -58,8 +58,9 @@ fn encrypted_mode_verifies_and_decrypts_a_message() {
                  <MsgType><![CDATA[text]]></MsgType><Content><![CDATA[hello]]></Content></xml>";
     let blob = wechat_crypto::encrypt(&key, inner.as_bytes(), "wxappid");
     let body = format!("<xml><Encrypt><![CDATA[{blob}]]></Encrypt></xml>");
-    let sig = wechat_crypto::signature(&["tok", "1700000000", "n1", &blob]);
-    let url = format!("https://x/webhook/wechat?msg_signature={sig}&timestamp=1700000000&nonce=n1");
+    let now = chrono::Utc::now().timestamp();
+    let sig = wechat_crypto::signature(&["tok", &now.to_string(), "n1", &blob]);
+    let url = format!("https://x/webhook/wechat?msg_signature={sig}&timestamp={now}&nonce=n1");
 
     let req = WebhookRequest {
         url: &url,
@@ -77,7 +78,7 @@ fn encrypted_mode_verifies_and_decrypts_a_message() {
 }
 
 #[test]
-fn parses_plaintext_text_message_and_skips_non_text() {
+fn parses_plaintext_text_message_and_says_what_a_picture_is() {
     let adapter = WeChatAdapter::new("tok", None, None);
     let body = b"<xml><ToUserName><![CDATA[gh_1]]></ToUserName>\
         <FromUserName><![CDATA[openid1]]></FromUserName><MsgType><![CDATA[text]]></MsgType>\
@@ -88,7 +89,8 @@ fn parses_plaintext_text_message_and_skips_non_text() {
     assert_eq!(events[0].text, "hi there");
 
     let image = b"<xml><FromUserName><![CDATA[o]]></FromUserName><MsgType><![CDATA[image]]></MsgType></xml>";
-    assert!(adapter.parse_webhook(image).unwrap().is_empty());
+    let events = adapter.parse_webhook(image).unwrap();
+    assert!(events[0].text.contains("sent a picture"), "{events:?}");
 }
 
 #[test]

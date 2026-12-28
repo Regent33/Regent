@@ -4,7 +4,7 @@
 use crate::application::agent::Agent;
 use crate::domain::compression;
 use regent_kernel::{ChatMessage, RegentError, SessionId};
-use regent_providers::ChatRequest;
+use regent_providers::{ChatRequest, ChatResponse};
 use regent_store::StoreError;
 use std::sync::Arc;
 
@@ -16,6 +16,21 @@ pub const IDENTITY_REANCHOR: &str = "[Identity re-anchor: you are Regent — con
      character, values, and voice your system prompt and constitution define.]";
 
 impl Agent {
+    /// One call, to the owner's model for summaries where there is one. When
+    /// that one can't (its window is too small, its credit is used up), the
+    /// chat's own does it: a summary must never be what ends a chat.
+    async fn summarize(&self, request: &ChatRequest) -> Result<ChatResponse, RegentError> {
+        if let Some(own) = self.config.summary_model.get() {
+            match own.complete(request).await {
+                Ok(summary) => return Ok(summary),
+                Err(error) => {
+                    tracing::warn!(%error, model = own.model(), "the model for summaries failed; the chat's own takes over");
+                }
+            }
+        }
+        Ok(self.provider.complete(request).await?)
+    }
+
     /// Writes one row to the turns ledger. Recording failure is logged, not
     /// raised — it must never mask the turn's real result.
     pub(crate) async fn record_turn_outcome(
@@ -141,7 +156,7 @@ impl Agent {
             compression::SUMMARIZER_SYSTEM,
             vec![ChatMessage::user(compression::render_for_summary(&head))],
         );
-        let summary_response = self.provider.complete(&summary_request).await?;
+        let summary_response = self.summarize(&summary_request).await?;
         self.account_usage(&summary_response.usage).await?;
         let summary_text = summary_response
             .message
@@ -225,6 +240,7 @@ impl Agent {
         self.note_cache_reset("compaction");
         self.session_id = child_id;
         self.transcript = new_transcript;
+        self.context_notes.rearm(); // the history is a new, shorter one
         Ok(())
     }
 }

@@ -6,8 +6,8 @@
 //! Verification: Service Hooks authenticate the *subscription* with HTTP Basic
 //! over the request (no body HMAC). With a basic user+pass configured we require
 //! the inbound `Authorization` header to match `Basic base64(user:pass)`,
-//! compared in constant time (fail closed); unconfigured we accept and rely on a
-//! secret webhook URL. The reply uses a PAT as the Basic *password* (empty
+//! compared in constant time. Without them nothing is let in: the adapter can
+//! then only send. The reply uses a PAT as the Basic *password* (empty
 //! username). Nothing here logs the credentials or PAT.
 
 use crate::domain::contracts::{SendAuth, SendBody, SendRequest, WebhookAdapter};
@@ -59,10 +59,8 @@ impl WebhookAdapter for AzureDevOpsAdapter {
     }
 
     fn verify(&self, _body: &[u8], signature: Option<&str>, _timestamp: Option<&str>) -> bool {
-        // Unconfigured: accept and rely on a secret webhook URL. Configured: the
-        // Authorization header must equal our Basic creds.
         let (Some(user), Some(pass)) = (&self.basic_user, &self.basic_pass) else {
-            return true;
+            return false;
         };
         let Some(sig) = signature else {
             return false;
@@ -92,6 +90,12 @@ impl WebhookAdapter for AzureDevOpsAdapter {
                     .and_then(Value::as_str)
             })
             .unwrap_or("");
+        // The text only says that somebody commented; what they wrote is here.
+        let comment = value
+            .pointer("/resource/fields/System.History")
+            .and_then(Value::as_str)
+            .map(plain)
+            .unwrap_or_default();
         // `id` is a number for work items; `workItemId` is the fallback.
         let id = numeric_id(value.pointer("/resource/id").unwrap_or(&Value::Null))
             .or_else(|| {
@@ -106,7 +110,7 @@ impl WebhookAdapter for AzureDevOpsAdapter {
             platform: "azure_devops".to_owned(),
             chat_id: id,
             user_id: "azure_devops".to_owned(),
-            text: format!("[{event}] {summary}"),
+            text: format!("[{event}] {summary}\n{comment}").trim().to_owned(),
         }])
     }
 
@@ -130,6 +134,42 @@ impl WebhookAdapter for AzureDevOpsAdapter {
     fn signature_header(&self) -> Option<&str> {
         Some("authorization")
     }
+
+    fn max_text(&self) -> usize {
+        100_000
+    }
+
+    fn hears_itself(&self) -> bool {
+        true
+    }
+}
+
+/// A comment's words without its tags (`<div>hello</div>`).
+fn plain(html: &str) -> String {
+    let mut words = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => tag = true,
+            '>' if tag => {
+                tag = false;
+                words.push(' ');
+            }
+            c if !tag => words.push(c),
+            _ => {}
+        }
+    }
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let named = [
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&nbsp;", " "),
+        ("&amp;", "&"),
+    ];
+    named
+        .iter()
+        .fold(words, |text, (from, to)| text.replace(from, to))
 }
 
 /// Stringifies an id that may arrive as a JSON number or non-empty string.

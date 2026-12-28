@@ -1,5 +1,5 @@
 'use client';
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 const DEFAULT_MAX_ROWS = 7;
 
@@ -21,6 +21,7 @@ export interface PromptInputBarProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  readonly onPaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   readonly placeholder: string;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   readonly ariaLabel?: string;
@@ -89,10 +90,13 @@ function resizeTextarea(
 
   // Judged against a field a little narrower than the real one, so the
   // controls are already leaving by the time the message would have hit them.
-  const wrapped = heightAt(Math.max(narrowWidth - TRIGGER_MARGIN_PX, 0)) > oneRow + 1;
+  // No room at all is a "no", never a reason to look at the live width: that
+  // one changes with the answer, and the two would chase each other for ever.
+  const room = narrowWidth - TRIGGER_MARGIN_PX;
+  const wrapped = room <= 0 || heightAt(room) > oneRow + 1;
   // Only a wrapped message makes the controls leave, so only then does the
   // field gain their width.
-  const needed = heightAt(narrowWidth > 0 && wrapped ? narrowWidth + gain : narrowWidth);
+  const needed = heightAt(wrapped ? narrowWidth + gain : narrowWidth);
   el.style.height = `${Math.min(needed, maxHeight)}px`;
   el.style.overflowY = needed > maxHeight ? 'auto' : 'hidden';
   return wrapped;
@@ -102,6 +106,7 @@ export function PromptInputBar({
   value,
   onChange,
   onKeyDown,
+  onPaste,
   placeholder,
   textareaRef,
   ariaLabel,
@@ -113,26 +118,20 @@ export function PromptInputBar({
   collapsibleWidth,
 }: PromptInputBarProps) {
   const expandedRef = useRef(false);
-  const narrowWidthRef = useRef(0);
+  /** The field's width beside its controls; unknown until measured, and again
+   *  whenever the bar itself changes width. */
+  const narrowWidthRef = useRef<number | undefined>(undefined);
 
   const measure = (el: HTMLTextAreaElement) => {
-    // ALWAYS judged at the narrow width, collapsed or not. Measuring the
-    // collapsed state at its live width sounds equivalent — it is the narrow
-    // width, after all — but not while the controls are still sliding: the row
-    // sweeps between the two widths for 200ms, so a keystroke landing in that
-    // window gets judged at an in-between width and the answer changes with
-    // the frame it lands on.
-    const wrapped = resizeTextarea(el, maxRows, narrowWidthRef.current, collapsibleWidth ?? 0);
-    if (!expandedRef.current) {
-      // Only ever keep the SMALLER sample. For the 200ms after a collapse the
-      // controls are still sliding back in, so clientWidth reads too wide, and
-      // one too-wide sample would go on to judge a wrapped message as fitting.
-      // Erring narrow costs an early collapse; erring wide costs the flicker.
-      narrowWidthRef.current =
-        narrowWidthRef.current === 0
-          ? el.clientWidth
-          : Math.min(narrowWidthRef.current, el.clientWidth);
-    }
+    // ALWAYS judged at the narrow width, collapsed or not: the live width
+    // changes with the answer. While the controls are away it is worked out
+    // from what they give back, and only the SMALLER sample is kept: erring
+    // narrow costs an early collapse, erring wide costs a flicker.
+    const gain = collapsibleWidth ?? 0;
+    const known = narrowWidthRef.current;
+    if (!expandedRef.current) narrowWidthRef.current = Math.min(known ?? Infinity, el.clientWidth);
+    else narrowWidthRef.current = known ?? el.clientWidth - gain;
+    const wrapped = resizeTextarea(el, maxRows, narrowWidthRef.current, gain);
     if (wrapped !== expandedRef.current) {
       expandedRef.current = wrapped;
       onExpandedChange?.(wrapped);
@@ -151,30 +150,24 @@ export function PromptInputBar({
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (el === null) return;
-    // The controls take 200ms to slide away, and the field is re-laid-out on
-    // every frame of it — but nothing re-measured until the next keystroke, so
-    // the box kept the height it had BEFORE the controls moved: a two-row box
-    // holding one line of text, with the paperclip stranded at its bottom.
-    // Height changes fire this observer too, hence the width guard, or setting
-    // the height would call it straight back.
-    let lastWidth = el.clientWidth;
+    const bar = el.parentElement;
+    if (bar === null) return;
+    // The field changes width when its controls step aside, and the bar when a
+    // panel beside the chat opens or the window is resized. Height changes fire
+    // this too, hence the width guard, or setting the height would call it
+    // straight back.
+    let field = el.clientWidth;
+    let whole = bar.clientWidth;
     const observer = new ResizeObserver(() => {
-      if (el.clientWidth === lastWidth) return;
-      lastWidth = el.clientWidth;
+      if (el.clientWidth === field && bar.clientWidth === whole) return;
+      if (bar.clientWidth !== whole) narrowWidthRef.current = undefined;
+      field = el.clientWidth;
+      whole = bar.clientWidth;
       measureRef.current(el);
     });
     observer.observe(el);
-    // A window resize is the one width change that invalidates the learned
-    // narrow width rather than just needing a re-measure.
-    const onResize = () => {
-      narrowWidthRef.current = 0;
-      measureRef.current(el);
-    };
-    window.addEventListener('resize', onResize);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', onResize);
-    };
+    observer.observe(bar);
+    return () => observer.disconnect();
   }, [textareaRef]);
 
   return (
@@ -190,15 +183,16 @@ export function PromptInputBar({
       // `min-w-0` lets the row absorb the squeeze when the panel is dragged
       // narrow. Deliberately NOT `overflow-hidden` — that stopped the spill
       // but clipped SEND off the end.
-      className="flex min-w-0 items-end gap-1.5 rounded-2xl bg-bg px-2.5 py-2"
-      style={{ boxShadow: 'var(--shadow-prompt)' }}
+      className="glass-bar flex min-w-0 items-end gap-1 rounded-2xl p-2.75"
     >
       {left}
       <textarea
         ref={textareaRef}
+        dir="auto"
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
+        onPaste={onPaste}
         placeholder={placeholder}
         rows={1}
         aria-label={ariaLabel ?? placeholder}
@@ -206,7 +200,7 @@ export function PromptInputBar({
         // py-2 makes one row exactly as tall as the 36px buttons beside it, so
         // the text is centred against them on one line and sits level with the
         // last line on many.
-        className="min-w-0 flex-1 resize-none overflow-y-hidden bg-transparent px-1.5 py-2 text-sm text-text-primary outline-none placeholder:text-text-tertiary disabled:cursor-not-allowed disabled:opacity-60"
+        className="min-w-0 flex-1 resize-none overflow-y-hidden bg-transparent px-2 py-2 text-[15px] leading-5 text-text-primary outline-none placeholder:text-text-tertiary disabled:cursor-not-allowed disabled:opacity-60"
       />
       {right}
     </div>

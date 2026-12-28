@@ -109,6 +109,9 @@ impl ToolExecutor for WriteFileTool {
                 "missing required parameters: path, content",
             ));
         };
+        if let Some(refusal) = masked_secret_refusal(content) {
+            return Ok(refusal);
+        }
         let resolved = match ctx.resolve(path) {
             Ok(resolved) => resolved,
             Err(error) => return Ok(tool_error_json(error.to_string())),
@@ -146,6 +149,22 @@ impl ToolExecutor for WriteFileTool {
     }
 }
 
+/// The refusal for content carrying a value `redact_secrets` masked: it was
+/// hidden from the model, and writing it would replace the real one.
+pub(crate) fn masked_secret_refusal(text: &str) -> Option<String> {
+    regent_kernel::contains_masked_secret(text).then(|| {
+        tool_error_json(
+            "refusing to write a masked secret (***): the value was hidden from you, and \
+             writing it would replace the real one. Edit only the lines you need (read_file \
+             shows the file as it is), or ask the user to change that value.",
+        )
+    })
+}
+
 #[cfg(test)]
 #[path = "tests/files.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/masked_writes.rs"]
+mod masked_write_tests;

@@ -1,8 +1,12 @@
 'use client';
 // The chosen microphone for Butler Mode. Persisted to localStorage so the
-// pick survives restarts; Butler's getUserMedia reads it, the Voice settings
-// section writes it. Labels need an active mic permission to be non-empty, so
+// pick survives restarts; openMic reads it, the Voice settings section writes
+// it. Labels need an active mic permission to be non-empty, so
 // the picker enumerates after the first getUserMedia grant.
+
+import { t } from '@/shared/i18n/t';
+import { openChosen } from './openChosen';
+import { noteOpenMic } from './voice/openMics';
 
 const KEY = 'regent.mic.deviceId';
 
@@ -33,18 +37,16 @@ export async function enumerateMics(): Promise<readonly MicDevice[]> {
     const devices = await navigator.mediaDevices.enumerateDevices();
     return devices
       .filter((d) => d.kind === 'audioinput')
-      .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Microphone ${i + 1}` }));
+      .map((d, i) => ({ deviceId: d.deviceId, label: d.label || t().media.unnamed.microphone(i + 1) }));
   } catch {
     return [];
   }
 }
 
-/** The audio constraint for getUserMedia — pins the saved device when set.
- * Echo cancellation prevents Regent's voice from feeding back into barge-in;
+/** Echo cancellation prevents Regent's voice from feeding back into barge-in;
  * browser noise suppression removes steady room/fan noise before VAD and ASR.
  * Auto gain stays off because it raises quiet background along with speech. */
-export function micConstraint(): MediaTrackConstraints {
-  const id = getMicDeviceId();
+function micConstraint(): MediaTrackConstraints {
   const base: MediaTrackConstraints & { voiceIsolation?: boolean } = {
     echoCancellation: true,
     noiseSuppression: true,
@@ -61,7 +63,26 @@ export function micConstraint(): MediaTrackConstraints {
   ) {
     base.voiceIsolation = true;
   }
-  return id === undefined ? base : { ...base, deviceId: { exact: id } };
+  return base;
+}
+
+/** Opens the chosen microphone; the system's default when none was chosen or
+ * it is unplugged, until it is back. "Hey Regent" stays quiet meanwhile. */
+export async function openMic(): Promise<MediaStream> {
+  const stream = await open(micConstraint());
+  noteOpenMic(stream);
+  return stream;
+}
+
+/** The same microphone for "Hey Regent", open for hours: without echo
+ * cancellation Windows doesn't take it for a call and turn other sound down.
+ * It never runs while Regent speaks. */
+export function openWakeStream(): Promise<MediaStream> {
+  return open({ echoCancellation: false, noiseSuppression: true, autoGainControl: false });
+}
+
+async function open(want: MediaTrackConstraints): Promise<MediaStream> {
+  return (await openChosen('audio', want, getMicDeviceId())) ?? navigator.mediaDevices.getUserMedia({ audio: want });
 }
 // ponytail: no Bluetooth-HFP mic steering. Switching capture off the headset
 // to keep music in A2DP left the call capturing a mic the user wasn't speaking

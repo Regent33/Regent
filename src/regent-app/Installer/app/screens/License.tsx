@@ -1,5 +1,5 @@
-import { Button } from "@/app/ui/Button";
-import { PageHeader } from "@/app/ui/Logo";
+import { CARD, Step } from "@/app/ui/Step";
+import { Button } from "@/shared/ui/Button";
 
 const MIT = `MIT License
 
@@ -23,32 +23,33 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`;
 
-export function License({
-  onBack,
-  onNext,
-}: {
-  onBack: () => void;
-  onNext: () => void;
-}) {
+/** The text is wrapped at 80 characters; let the window wrap it instead. */
+const TEXT = MIT.replace(/([^\n])\n(?=[^\n])/g, "$1 ");
+
+export function License({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col">
-      <PageHeader
-        title="License"
-        subtitle="Regent is free and open source under the MIT License."
-      />
-      <div
-        tabIndex={0}
-        aria-label="MIT License text"
-        className="mt-5 flex-1 select-text overflow-y-auto whitespace-pre-wrap rounded-xl border border-stroke-tertiary bg-surface p-4 text-xs leading-relaxed text-text-secondary"
-      >
-        {MIT}
+    <Step
+      title="Free and open source"
+      lead="You can use, change and share Regent. It comes with no warranty. The full license is below."
+      footer={
+        <>
+          <Button data-words variant="ghost" onClick={onBack}>
+            Back
+          </Button>
+          <Button onClick={onNext}>Continue</Button>
+        </>
+      }
+    >
+      <div className={`${CARD} min-h-0 flex-1 overflow-hidden`}>
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="MIT License text"
+          className="soft-ends h-full overflow-y-auto px-5 py-4 text-[13px] leading-[1.6] whitespace-pre-wrap text-text-secondary select-text"
+        >
+          {TEXT}
+        </div>
       </div>
-      <div className="mt-4 flex items-center justify-between">
-        <Button variant="ghost" onClick={onBack}>
-          Back
-        </Button>
-        <Button onClick={onNext}>Continue</Button>
-      </div>
-    </div>
+    </Step>
   );
 }

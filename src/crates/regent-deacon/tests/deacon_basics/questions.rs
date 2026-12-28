@@ -52,7 +52,7 @@ fn asks_a_question() -> Arc<ScriptedProvider> {
 
 /// Pull notifications until one matches `method`, so unrelated `tool.start` /
 /// `turn.*` traffic can't make the assertion flaky.
-async fn wait_for(rx: &mut UnboundedReceiver<String>, method: &str) -> Value {
+pub(crate) async fn wait_for(rx: &mut UnboundedReceiver<String>, method: &str) -> Value {
     while let Some(line) = rx.recv().await {
         let value: Value = serde_json::from_str(&line).unwrap();
         if value["method"] == method {
@@ -70,7 +70,7 @@ async fn a_capable_client_gets_a_card_and_answers_it_typed() {
     assert!(sm.client_supports_questions());
 
     let manager = Arc::clone(&sm);
-    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None).await });
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
 
     let notification = wait_for(&mut rx, "question.request").await;
     let questionnaire = &notification["params"]["questionnaire"];
@@ -107,6 +107,37 @@ async fn a_capable_client_gets_a_card_and_answers_it_typed() {
     assert_eq!(plan, "PLAN: use spaces");
 }
 
+/// The App shows a coding task's question in the chat it works for, and answers
+/// for that chat.
+#[tokio::test]
+async fn an_answer_given_in_the_chat_reaches_the_coding_task_that_asked() {
+    let dir = TempDir::new().unwrap();
+    let (sm, mut rx) = make_session_manager(&dir, asks_a_question());
+    sm.declare_capabilities(&["questions".to_owned()]);
+    let chat = sm.create_session().await.unwrap();
+    let manager = Arc::clone(&sm);
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
+    let asked = wait_for(&mut rx, "question.request").await;
+    assert_ne!(asked["params"]["session_id"], chat.to_string());
+
+    let answer = |id: &str| regent_kernel::QuestionnaireAnswer {
+        questionnaire_id: id.to_owned(),
+        answers: vec![(
+            "style".to_owned(),
+            regent_kernel::Answer::Selected {
+                option_ids: vec!["space".to_owned()],
+            },
+        )],
+        cancelled: false,
+    };
+    // Some other question's answer is nobody's here.
+    assert!(!sm.resolve_question(&chat, answer("another")).await);
+    let id = asked["params"]["questionnaire"]["id"].as_str().unwrap();
+    assert!(sm.resolve_question(&chat, answer(id)).await);
+    let (_, plan) = turn.await.unwrap().expect("the turn goes on");
+    assert_eq!(plan, "PLAN: use spaces");
+}
+
 #[tokio::test]
 async fn an_old_client_gets_numbered_text_on_the_existing_channel() {
     let dir = TempDir::new().unwrap();
@@ -115,7 +146,7 @@ async fn an_old_client_gets_numbered_text_on_the_existing_channel() {
     assert!(!sm.client_supports_questions());
 
     let manager = Arc::clone(&sm);
-    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None).await });
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
 
     // The card is flattened onto `approval.request`, which every shipped
     // client already renders and can answer.
@@ -133,6 +164,7 @@ async fn an_old_client_gets_numbered_text_on_the_existing_channel() {
             &regent_kernel::SessionId::from_string(session_id),
             false,
             Some("2".to_owned()),
+            None,
         )
         .await
     );
@@ -147,7 +179,7 @@ async fn a_stale_answer_is_dropped_rather_than_put_in_the_users_mouth() {
     sm.declare_capabilities(&["questions".to_owned()]);
 
     let manager = Arc::clone(&sm);
-    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None).await });
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
     let notification = wait_for(&mut rx, "question.request").await;
     let session_id = notification["params"]["session_id"].as_str().unwrap();
 

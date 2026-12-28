@@ -3,7 +3,9 @@
 //! speak replies — lives in the [`voice`] submodule, so `MessageEvent` and the
 //! runner stay text-only.
 
+mod api;
 mod media;
+mod outbound;
 mod reactions;
 mod voice;
 mod wire;
@@ -11,38 +13,45 @@ mod wire;
 pub use reactions::{ALLOWED as ALLOWED_REACTIONS, nearest_allowed, set_reaction_payload};
 pub use wire::{parse_updates, send_payload};
 
+use crate::domain::auth::{AuthPolicy, Role};
 use crate::domain::contracts::PlatformAdapter;
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use api::LONG_POLL_SECS;
 use async_trait::async_trait;
 use regent_kernel::{AsrProvider, TtsProvider};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use wire::Me;
 
-const LONG_POLL_SECS: u64 = 30;
+/// Told after every poll whether Telegram could be reached (`None`), or why not.
+pub type Watch = Arc<dyn Fn(Option<&GatewayError>) + Send + Sync>;
 
 pub struct TelegramAdapter {
     token: String,
+    /// Whose servers: Telegram's, or a Bot API server of the owner's own.
+    base: String,
     client: reqwest::Client,
+    me: OnceLock<Me>,
+    watch: Option<Watch>,
     /// Highest update_id seen; getUpdates offset = this + 1.
     offset: AtomicI64,
     /// Speech for voice notes/replies; `None` until `with_speech` (see [`voice`]).
     asr: Option<Arc<dyn AsrProvider>>,
     tts: Option<Arc<dyn TtsProvider>>,
+    /// Who may have a file fetched or a note transcribed, and the Regent home
+    /// files go to; `None` until `with_auth`, and then nobody may.
+    people: Option<(Arc<AuthPolicy>, PathBuf)>,
     /// Chats whose last inbound was voice → reply is spoken (cleared on text).
     voice_chats: Mutex<HashSet<String>>,
     /// Newest inbound message id per chat, so `react` with no explicit id can
     /// target "the message that started this turn".
-    // ponytail: adapter-local last-seen, NOT a `message_id` on `MessageEvent` —
-    // that field would touch 26 construction sites across 22 files to serve one
-    // adapter. Ceiling: reacting to an ARBITRARY older message needs the id
-    // plumbed through the event, and a second message arriving mid-turn
-    // retargets the reaction to it. Add the field when replies or edits need it
-    // too, since all three want the same plumbing.
+    // ponytail: adapter-local last-seen, NOT a `message_id` on `MessageEvent`.
+    // Ceiling: reacting to an ARBITRARY older message needs the id plumbed
+    // through the event, as replies and edits would.
     last_message: Mutex<HashMap<String, String>>,
 }
 
@@ -51,10 +60,14 @@ impl TelegramAdapter {
     pub fn new(token: impl Into<String>) -> Self {
         Self {
             token: token.into(),
+            base: api::PUBLIC.to_owned(),
             client: reqwest::Client::new(),
+            me: OnceLock::new(),
+            watch: None,
             offset: AtomicI64::new(0),
             asr: None,
             tts: None,
+            people: None,
             voice_chats: Mutex::new(HashSet::new()),
             last_message: Mutex::new(HashMap::new()),
         }
@@ -69,50 +82,64 @@ impl TelegramAdapter {
         self
     }
 
-    fn url(&self, method: &str) -> String {
-        format!("https://api.telegram.org/bot{}/{method}", self.token)
+    /// Fetch attachments and transcribe notes for the people `auth` knows, into
+    /// `home`. A stranger's file costs nothing: only their words are passed on,
+    /// so that a pairing code still works.
+    #[must_use]
+    pub fn with_auth(mut self, auth: Arc<AuthPolicy>, home: PathBuf) -> Self {
+        self.people = Some((auth, home));
+        self
     }
 
-    async fn call(&self, method: &str, payload: Value) -> Result<Value, GatewayError> {
-        let response = self
-            .client
-            .post(self.url(method))
-            .timeout(Duration::from_secs(LONG_POLL_SECS + 15))
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        let body: Value = response
-            .json()
-            .await
-            .map_err(|e| GatewayError::Parse(e.to_string()))?;
-        if body.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Err(GatewayError::Transport(format!(
-                "telegram API error: {body}"
-            )));
+    /// Talk to the Bot API server at `base` instead of Telegram's.
+    #[must_use]
+    pub fn with_server(mut self, base: &str) -> Self {
+        base.trim_end_matches('/').clone_into(&mut self.base);
+        self
+    }
+
+    #[must_use]
+    pub fn with_watch(mut self, watch: Watch) -> Self {
+        self.watch = Some(watch);
+        self
+    }
+
+    /// What the sender is here, with the Regent home; `None` is a stranger.
+    fn sender(&self, user_id: &str) -> Option<(Role, &Path)> {
+        let (auth, home) = self.people.as_ref()?;
+        Some((auth.role(&format!("telegram:{user_id}"))?, home))
+    }
+
+    /// The next update, if one came in this long poll; whoever watches is told
+    /// how it went.
+    async fn poll(&self) -> Result<Option<Value>, GatewayError> {
+        let polled = async {
+            self.hello().await?;
+            let offset = self.offset.load(Ordering::Relaxed) + 1;
+            // One at a time: it is handled before the next one is asked for.
+            let ask = json!({"offset": offset, "timeout": LONG_POLL_SECS, "limit": 1});
+            self.call("getUpdates", ask).await
         }
-        Ok(body)
+        .await;
+        if let Some(watch) = &self.watch {
+            watch(polled.as_ref().err());
+        }
+        let body = polled?;
+        let update = body.pointer("/result/0").cloned();
+        // Past it whatever it was, a message or not (e.g. an edit).
+        if let Some(id) = update.as_ref().and_then(|u| u.get("update_id")?.as_i64()) {
+            self.offset.fetch_max(id, Ordering::Relaxed);
+        }
+        Ok(update)
     }
-}
 
-impl TelegramAdapter {
-    /// Record the newest `message_id` seen per chat in a `getUpdates` body.
-    fn remember_message_ids(&self, body: &Value) {
-        let Some(updates) = body.get("result").and_then(Value::as_array) else {
-            return;
-        };
-        let mut seen = self.last_message.lock().expect("last_message poisoned");
-        for update in updates {
-            let Some(message) = update.get("message") else {
-                continue;
-            };
-            let (Some(chat_id), Some(message_id)) = (
-                message.pointer("/chat/id").and_then(Value::as_i64),
-                message.get("message_id").and_then(Value::as_i64),
-            ) else {
-                continue;
-            };
-            seen.insert(chat_id.to_string(), message_id.to_string());
+    /// Remember what "react to that" means in the chat `message` is in.
+    fn remember_message_id(&self, message: &Value) {
+        let chat = message.pointer("/chat/id").and_then(Value::as_i64);
+        let id = message.get("message_id").and_then(Value::as_i64);
+        if let (Some(chat), Some(id)) = (chat, id) {
+            let mut seen = self.last_message.lock().expect("last_message poisoned");
+            seen.insert(chat.to_string(), id.to_string());
         }
     }
 
@@ -124,6 +151,35 @@ impl TelegramAdapter {
             .get(chat_id)
             .cloned()
     }
+
+    /// The turn `update` starts, if it starts one.
+    async fn event_of(&self, update: Value) -> Option<MessageEvent> {
+        if let Some(pressed) = wire::pressed(&update) {
+            self.put_buttons_away(&pressed).await;
+            return Some(pressed.event);
+        }
+        let message = update.get("message")?;
+        let me = self.me.get()?;
+        if !wire::is_for(message, me) {
+            return None;
+        }
+        self.remember_message_id(message);
+        let body = json!({ "result": [&update] });
+        // Text first; a chat that types again leaves voice mode.
+        let mut event = if let Some(event) = parse_updates(&body).into_iter().next() {
+            self.clear_voice(&event.chat_id);
+            event
+        } else if let Some(item) = media::parse_attachments(&body).into_iter().next() {
+            // Downloaded, so the turn names a path the agent can look at.
+            self.attachment_event(item).await
+        } else {
+            // Transcribed, and the chat remembered as one that spoke.
+            let note = voice::parse_voice(&body).into_iter().next()?;
+            self.voice_event(note).await
+        };
+        event.text = wire::without_name(&event.text, me);
+        Some(event)
+    }
 }
 
 #[async_trait]
@@ -134,73 +190,21 @@ impl PlatformAdapter for TelegramAdapter {
 
     async fn next_event(&self) -> Result<MessageEvent, GatewayError> {
         loop {
-            let offset = self.offset.load(Ordering::Relaxed) + 1;
-            let body = self
-                .call(
-                    "getUpdates",
-                    json!({"offset": offset, "timeout": LONG_POLL_SECS}),
-                )
-                .await?;
-            // Advance past everything we saw, message or not (e.g. edits).
-            if let Some(max_id) = body
-                .get("result")
-                .and_then(Value::as_array)
-                .and_then(|updates| {
-                    updates
-                        .iter()
-                        .filter_map(|u| u.get("update_id")?.as_i64())
-                        .max()
-                })
+            if let Some(update) = self.poll().await?
+                && let Some(event) = self.event_of(update).await
             {
-                self.offset.fetch_max(max_id, Ordering::Relaxed);
-            }
-            // Remember what to react to before any early return below.
-            self.remember_message_ids(&body);
-            // Text turns first; a chat that types again leaves voice mode.
-            if let Some(event) = parse_updates(&body).into_iter().next() {
-                self.clear_voice(&event.chat_id);
                 return Ok(event);
             }
-            // Attachments → download → a turn naming the local path, so the
-            // agent can actually look at what was sent.
-            if let Some(item) = media::parse_attachments(&body).into_iter().next() {
-                let text = self.receive_attachment(&item).await;
-                self.clear_voice(&item.chat_id);
-                return Ok(MessageEvent {
-                    platform: "telegram".to_owned(),
-                    chat_id: item.chat_id,
-                    user_id: item.user_id,
-                    text,
-                });
-            }
-            // Then voice notes → transcribe → text turn, remembering the chat
-            // spoke so its reply is spoken back.
-            if let Some((chat_id, user_id, file_id)) = voice::parse_voice(&body).into_iter().next()
-            {
-                let text = self.transcribe_voice(&file_id).await;
-                self.mark_voice(&chat_id);
-                return Ok(MessageEvent {
-                    platform: "telegram".to_owned(),
-                    chat_id,
-                    user_id,
-                    text,
-                });
-            }
-            // empty long-poll → poll again
         }
     }
 
     async fn send(&self, message: OutboundMessage) -> Result<(), GatewayError> {
-        // Spoken reply when the chat last sent voice and TTS is wired; fall back
-        // to text on any failure so a reply always lands.
-        if self.is_voice_chat(&message.chat_id) && self.tts.is_some() {
-            match self.send_voice_reply(&message).await {
-                Ok(()) => return Ok(()),
-                Err(error) => tracing::warn!(%error, "voice reply failed; sending text"),
-            }
-        }
-        self.call("sendMessage", send_payload(&message)).await?;
-        Ok(())
+        self.send_text(message).await
+    }
+
+    async fn ask(&self, message: OutboundMessage) -> Result<(), GatewayError> {
+        let sent = self.call("sendMessage", wire::ask_payload(&message)).await;
+        sent.map(drop)
     }
 
     async fn react(
@@ -217,22 +221,14 @@ impl PlatformAdapter for TelegramAdapter {
                 )
             })?,
         };
-        self.call(
-            "setMessageReaction",
-            set_reaction_payload(chat_id, &target, emoji),
-        )
-        .await?;
-        Ok(())
+        let payload = set_reaction_payload(chat_id, &target, emoji);
+        self.call("setMessageReaction", payload).await.map(drop)
     }
 
     async fn send_typing(&self, chat_id: &str) -> Result<(), GatewayError> {
         // Best-effort: a failed indicator must never break the turn.
-        let _ = self
-            .call(
-                "sendChatAction",
-                json!({"chat_id": chat_id, "action": "typing"}),
-            )
-            .await;
+        let typing = json!({"chat_id": chat_id, "action": "typing"});
+        let _ = self.call("sendChatAction", typing).await;
         Ok(())
     }
 
@@ -242,37 +238,10 @@ impl PlatformAdapter for TelegramAdapter {
         path: &Path,
         caption: &str,
     ) -> Result<(), GatewayError> {
-        let bytes = tokio::fs::read(path)
-            .await
-            .map_err(|e| GatewayError::Transport(format!("read {}: {e}", path.display())))?;
-        let filename = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file")
-            .to_owned();
-        let part = reqwest::multipart::Part::bytes(bytes).file_name(filename);
-        let mut form = reqwest::multipart::Form::new()
-            .text("chat_id", chat_id.to_owned())
-            .part("document", part);
-        if !caption.is_empty() {
-            form = form.text("caption", caption.to_owned());
-        }
-        let response = self
-            .client
-            .post(self.url("sendDocument"))
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        let body: Value = response
-            .json()
-            .await
-            .map_err(|e| GatewayError::Parse(e.to_string()))?;
-        if body.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Err(GatewayError::Transport(format!(
-                "sendDocument rejected: {body}"
-            )));
-        }
-        Ok(())
+        self.upload(chat_id, path, caption).await
     }
 }
+
+#[cfg(test)]
+#[path = "telegram/strangers_tests.rs"]
+mod strangers_tests;

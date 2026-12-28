@@ -7,7 +7,8 @@ use super::SessionManager;
 use crate::domain::errors::DeaconError;
 use regent_code::{Checkpoint, Verifier};
 use regent_kernel::SessionId;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 /// Result of `code.start`: the execute phase's report, the verify outcome (when
 /// a lane was detected), how many fix turns ran after a red verify, and whether
@@ -28,11 +29,13 @@ impl SessionManager {
     /// Plan-mode strips the catalog to read-only tools, so the turn cannot edit.
     /// `skill` names a library skill (bundled or on disk) whose body is appended
     /// to the session's system prompt at build; unknown names error out.
+    /// `from`: what may have asked for the task, when it wasn't the user.
     pub async fn code_plan(
         &self,
         task: &str,
         skill: Option<&str>,
         workspace: Option<PathBuf>,
+        from: Option<&'static str>,
     ) -> Result<(SessionId, String), DeaconError> {
         let session_id = self
             .create_session_keyed(
@@ -45,20 +48,17 @@ impl SessionManager {
         // Announce the plan session so a chat that routed here via code_task
         // can follow its read-only exploration live (same contract as
         // `code.started` below).
-        self.emit_code_event(
+        self.emit_event(
             "code.planning",
             serde_json::json!({"session_id": session_id.to_string()}),
         );
+        if let Some(from) = from {
+            self.heard(&session_id, from, task).await;
+        }
         let plan = self
             .run_turn(&session_id, &regent_code::plan_prompt(task))
             .await?;
         Ok((session_id, plan))
-    }
-
-    /// Fire-and-forget code-flow notification (planning/started/verify/revert
-    /// — the real-time surface a chat renders its code activity from).
-    fn emit_code_event(&self, method: &str, params: serde_json::Value) {
-        self.emit_event(method, params);
     }
 
     /// `code.start` — snapshot the tree, run the approved plan with the full
@@ -76,13 +76,11 @@ impl SessionManager {
         skill: Option<&str>,
         review_skills: &[String],
         workspace: Option<PathBuf>,
+        from: Option<&'static str>,
     ) -> Result<CodeStartResult, DeaconError> {
         // Snapshot/verify/diff/revert all act on the tree this run edits: the
         // caller's opened workspace when it has one, else the deacon's cwd.
         let cwd = workspace.clone().unwrap_or_else(|| self.cwd.clone());
-        let checkpoint = regent_code::GitCheckpoint::new(cwd.clone());
-        let snapshot = checkpoint.snapshot().await.map_err(DeaconError::Core)?;
-
         let session_id = self
             .create_session_keyed(
                 None,
@@ -91,13 +89,23 @@ impl SessionManager {
                 workspace.clone(),
             )
             .await?;
+        // Its git runs in the run's own sandbox (sandbox critic r2 CR3).
+        let sandbox = self.session_sandbox(&session_id).await;
+        let mut checkpoint = regent_code::GitCheckpoint::new(cwd.clone());
+        if let Some(sandbox) = sandbox.clone() {
+            checkpoint = checkpoint.with_sandbox(sandbox);
+        }
+        let snapshot = checkpoint.snapshot().await.map_err(DeaconError::Core)?;
         // Announce the run session BEFORE the (minutes-long) execute turn: the
         // client planned in a different, read-only session, and without this id
         // its Stop / approval / streaming bindings all target the wrong one.
-        self.emit_code_event(
+        self.emit_event(
             "code.started",
             serde_json::json!({"session_id": session_id.to_string()}),
         );
+        if let Some(from) = from {
+            self.heard(&session_id, from, plan).await;
+        }
         let mut report = self
             .run_turn(&session_id, &regent_code::execute_prompt(task, plan))
             .await?;
@@ -105,14 +113,16 @@ impl SessionManager {
         // Gap H4: a red verify feeds its failure output back into the SAME
         // session for a bounded fix turn (the session's context holds what it
         // just did); the pre-execute snapshot still backstops the whole run.
-        let mut verify = regent_code::VerifyRunner
-            .verify(&cwd)
-            .await
-            .map_err(DeaconError::Core)?;
+        let verifier = self.code_verifier(&session_id, workspace.as_deref())?;
+        // `Err` = the tests could not be run here: no verdict, nothing undone.
+        let (mut verify, mut unchecked) = match verifier.verify(&cwd).await {
+            Ok(verify) => (verify, None),
+            Err(why) => (None, Some(why)),
+        };
         let mut fix_attempts = 0;
         loop {
             if let Some(outcome) = &verify {
-                self.emit_code_event(
+                self.emit_event(
                     "code.verify",
                     serde_json::json!({
                         "session_id": session_id.to_string(),
@@ -135,10 +145,18 @@ impl SessionManager {
             report = self
                 .run_turn(&session_id, &regent_code::fix_prompt(&summary))
                 .await?;
-            verify = regent_code::VerifyRunner
-                .verify(&cwd)
-                .await
-                .map_err(DeaconError::Core)?;
+            match verifier.verify(&cwd).await {
+                Ok(again) => verify = again,
+                Err(why) => {
+                    // The red verdict stands: nothing has shown a fix.
+                    unchecked = Some(why);
+                    break;
+                }
+            }
+        }
+        if let Some(why) = unchecked {
+            tracing::warn!(session = %session_id, %why, "the tests could not be run");
+            report.push_str(&format!("\n\nNot checked: the tests weren't run. {why}"));
         }
 
         let reverted = match &verify {
@@ -147,7 +165,7 @@ impl SessionManager {
                     checkpoint.restore(id).await.map_err(DeaconError::Core)?;
                     // The backtracking moment, live: the tree is back at the
                     // pre-task snapshot.
-                    self.emit_code_event(
+                    self.emit_event(
                         "code.reverted",
                         serde_json::json!({"session_id": session_id.to_string()}),
                     );
@@ -162,7 +180,7 @@ impl SessionManager {
         // named review skill judges the surviving diff; findings append to
         // the report. Nothing to review after a revert.
         if !review_skills.is_empty() && !reverted {
-            match regent_code::git_diff(&cwd).await {
+            match regent_code::git_diff(&cwd, sandbox.as_deref()).await {
                 Some(diff) if !diff.trim().is_empty() => {
                     for name in review_skills {
                         let findings = self
@@ -182,6 +200,21 @@ impl SessionManager {
             fix_attempts,
             reverted,
         })
+    }
+
+    /// What runs the project's tests after a turn: the terminal of the session
+    /// that did the work, so its sandbox (the agent may have written those
+    /// tests a moment ago), and none of Regent's keys.
+    fn code_verifier(
+        &self,
+        session_id: &SessionId,
+        workspace: Option<&Path>,
+    ) -> Result<regent_code::VerifyRunner, DeaconError> {
+        let terminal = self
+            .terminal_backend(&Arc::new(OnceLock::from(session_id.to_string())))
+            .map_err(DeaconError::Core)?;
+        let ctx = self.tool_context(None, Arc::new(regent_tools::DenyAll), workspace);
+        Ok(regent_code::VerifyRunner::new(terminal, ctx))
     }
 
     /// One read-only review turn: a `CodePlan`-kind session (write tools

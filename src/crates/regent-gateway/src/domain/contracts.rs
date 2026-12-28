@@ -1,5 +1,6 @@
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+pub use crate::domain::wire::{SendAuth, SendBody, SendRequest, SyncReply, WebhookRequest};
 use async_trait::async_trait;
 use regent_kernel::RegentError;
 use std::path::Path;
@@ -12,14 +13,24 @@ use tokio_util::sync::CancellationToken;
 pub trait PlatformAdapter: Send + Sync {
     fn platform(&self) -> &str;
 
+    /// Whether the app shows markdown; elsewhere answers go out as plain text.
+    fn markdown(&self) -> bool {
+        false
+    }
+
     /// Blocks until the next inbound message arrives.
     async fn next_event(&self) -> Result<MessageEvent, GatewayError>;
 
     async fn send(&self, message: OutboundMessage) -> Result<(), GatewayError>;
 
-    /// Upload a local file to `chat_id` with an optional caption. Defaults to
-    /// "unsupported" so only platforms that implement an upload path advertise
-    /// it; text delivery (`send`) is unaffected.
+    /// A question that is answered with `/approve` or `/deny`. An app with
+    /// buttons puts them under it; the words work everywhere.
+    async fn ask(&self, message: OutboundMessage) -> Result<(), GatewayError> {
+        self.send(message).await
+    }
+
+    /// Upload a local file to `chat_id` with an optional caption. Declines
+    /// unless the platform has an upload path.
     async fn send_file(
         &self,
         _chat_id: &str,
@@ -37,9 +48,8 @@ pub trait PlatformAdapter: Send + Sync {
     /// it from the last inbound message it saw in that chat, because the
     /// platform's own message id never leaves the adapter.
     ///
-    /// Defaults to declining, exactly like [`PlatformAdapter::send_file`], so
-    /// the platforms with no reaction API keep compiling and keep working —
-    /// and the model is told in words rather than silently doing nothing.
+    /// Declines unless the platform has them: the model is told in words
+    /// rather than silently doing nothing.
     async fn react(
         &self,
         _chat_id: &str,
@@ -93,13 +103,9 @@ pub trait WebhookAdapter: Send + Sync {
     /// The platform's own `(chat_id, message_id)` for each message in a
     /// verified webhook body — what a later "react to that" has to name.
     ///
-    /// It is a separate pass rather than a field on [`MessageEvent`] because
-    /// that field would touch every construction site of the event across the
-    /// whole gateway to serve the handful of adapters with a reaction API.
-    /// Defaults to none, so the platforms without one are unaffected.
+    /// The route also uses it to drop a message the platform delivers twice.
     // ponytail: last-inbound-only. Ceiling: reacting to an ARBITRARY older
-    // message needs the id plumbed through the event. Add it when replies and
-    // edits want the same plumbing — all three do.
+    // message needs the id plumbed through the event, as replies and edits do.
     fn inbound_message_ids(&self, _body: &[u8]) -> Vec<(String, String)> {
         Vec::new()
     }
@@ -109,14 +115,12 @@ pub trait WebhookAdapter: Send + Sync {
     /// (Mattermost) — the route then passes `None` as the signature.
     fn signature_header(&self) -> Option<&str>;
 
-    /// Request header carrying the signing timestamp, for schemes that bind it
-    /// (Slack's `x-slack-request-timestamp`). `None` for the rest.
+    /// Request header with the signing timestamp, for schemes that bind it.
     fn timestamp_header(&self) -> Option<&str> {
         None
     }
 
-    /// Request header carrying the signing nonce (Feishu's
-    /// `x-lark-request-nonce`). `None` for the rest.
+    /// Request header carrying the signing nonce (Feishu's). `None` for the rest.
     fn nonce_header(&self) -> Option<&str> {
         None
     }
@@ -148,6 +152,24 @@ pub trait WebhookAdapter: Send + Sync {
     /// inline and returns [`WebhookAdapter::sync_response`] rather than spawning
     /// a delivery.
     fn sync_reply(&self) -> bool {
+        false
+    }
+
+    /// The longest message the platform takes, counted as it counts: a longer
+    /// answer is sent in parts.
+    fn max_text(&self) -> usize {
+        4096
+    }
+
+    /// Whether the app shows markdown. Elsewhere an answer goes out as plain
+    /// text, so nobody reads `**stars**`.
+    fn markdown(&self) -> bool {
+        false
+    }
+
+    /// Whether the platform reports Regent's own words back to it: a Trello
+    /// comment comes in like anybody's, and answering it would never end.
+    fn hears_itself(&self) -> bool {
         false
     }
 
@@ -208,55 +230,6 @@ pub trait WebhookReactor: Send + Sync {
         message_id: Option<&str>,
         emoji: &str,
     ) -> Result<(), GatewayError>;
-}
-
-/// The raw HTTP request context handed to [`WebhookAdapter::verify_request`].
-/// `url` is the full request URL the platform called (scheme://host/path?query),
-/// needed by schemes (Twilio) that fold it into the signature; body-only
-/// schemes ignore it.
-pub struct WebhookRequest<'a> {
-    pub url: &'a str,
-    pub body: &'a [u8],
-    pub signature: Option<&'a str>,
-    pub timestamp: Option<&'a str>,
-    /// The platform's signing nonce (Feishu's `X-Lark-Request-Nonce`, WeCom's
-    /// `nonce` query param). `None` for schemes that don't use one.
-    pub nonce: Option<&'a str>,
-}
-
-/// How a reply request authenticates. Most platforms use a bearer token;
-/// Twilio and Azure DevOps use HTTP Basic.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SendAuth {
-    None,
-    Bearer(String),
-    Basic { username: String, password: String },
-}
-
-/// A reply request's body and its wire encoding. JSON for most platforms;
-/// form-urlencoded for Twilio's REST API.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SendBody {
-    Json(serde_json::Value),
-    Form(Vec<(String, String)>),
-}
-
-/// A platform-agnostic description of the HTTP call that delivers a reply —
-/// built purely (testable), executed by a thin shared sender.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SendRequest {
-    pub url: String,
-    pub auth: SendAuth,
-    pub body: SendBody,
-}
-
-/// The synchronous HTTP reply body for a [`WebhookAdapter::sync_reply`] platform,
-/// with its wire encoding: JSON for Teams/Google Chat, XML (TwiML) for Twilio
-/// Voice. The route renders it with the matching `Content-Type`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SyncReply {
-    Json(serde_json::Value),
-    Xml(String),
 }
 
 /// The agent side of the gateway, kept behind a contract so the runner is

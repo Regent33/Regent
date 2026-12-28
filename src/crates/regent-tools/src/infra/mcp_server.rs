@@ -114,10 +114,13 @@ pub async fn build_server<T: McpTransport>(
                 let (cat, ctx, name) = (Arc::clone(&cat), ctx.clone(), name.clone());
                 async move {
                     let out = cat.dispatch(&name, &args.to_string(), &ctx).await;
-                    // The catalog always returns JSON; pass it through, or wrap
-                    // a non-JSON string defensively.
-                    Ok(serde_json::from_str::<Value>(&out)
-                        .unwrap_or_else(|_| json!({ "text": out })))
+                    let failed = serde_json::from_str::<Value>(&out)
+                        .is_ok_and(|out| out.get("error").is_some());
+                    // The shape every client expects of an answer.
+                    Ok(json!({
+                        "content": [{ "type": "text", "text": out }],
+                        "isError": failed,
+                    }))
                 }
             })
             .await?;
@@ -132,10 +135,14 @@ pub async fn serve_catalog<T: McpTransport>(
     ctx: ToolContext,
     card: ServerCard,
 ) -> Result<(), McpError> {
-    build_server(transport, catalog, ctx, card)
+    match build_server(transport, catalog, ctx, card)
         .await?
         .serve()
         .await
+    {
+        Err(McpError::Transport(reason)) if reason == "stdin closed" => Ok(()),
+        other => other,
+    }
 }
 
 #[cfg(test)]

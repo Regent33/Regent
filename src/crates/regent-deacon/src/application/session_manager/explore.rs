@@ -18,6 +18,7 @@ impl SessionManager {
         &self,
         question: &str,
         context: Option<&str>,
+        caller: &ToolContext,
     ) -> Result<String, DeaconError> {
         let provider = self.provider();
         let sid_cell: Arc<OnceLock<String>> = Arc::new(OnceLock::new());
@@ -29,10 +30,13 @@ impl SessionManager {
             max_iterations: 15,
             max_turn_tokens: Some(60_000),
             source: "explore".to_owned(),
-            ..self.agent_template.clone()
+            ..self.template()
         };
-        // Read-only toolset → nothing to approve; deny-by-default is safe.
-        let ctx = ToolContext::new(self.cwd.clone(), Arc::new(regent_tools::DenyAll));
+        // The CALLER's context — its jail, trust, and interrupt — so a scout can
+        // never read what the session that sent it could not. Read-only toolset
+        // → nothing to approve; deny-by-default is safe.
+        let mut ctx = caller.clone();
+        ctx.approval = Arc::new(regent_tools::DenyAll);
         let mut agent = Agent::new(
             provider,
             Arc::new(catalog),

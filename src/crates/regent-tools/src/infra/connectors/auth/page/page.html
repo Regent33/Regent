@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} · Regent</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face { font-family: Chorus; src: url(data:font/otf;base64,{chorus}); font-weight: 900 }
+@font-face { font-family: Archivo; src: url(data:font/woff2;base64,{archivo}); font-weight: 100 900 }
+/* How big the dots of the headline are: at 5px they run together. */
+@property --r { syntax: "<length>"; inherits: false; initial-value: 5.2px }
+:root {
+  color-scheme: light dark;
+  --page: #fcfcfb; --ink: #171918; --quiet: #4f5453; --teal: #0b8173; --paper: #17191866;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #121211; --ink: #ece9e1; --quiet: #b9b8b2; --teal: #35b5a4; --paper: #ece9e1a6 }
+  .him .day { display: none }
+}
+@media (prefers-color-scheme: light) { .him .night { display: none } }
+* { margin: 0; box-sizing: border-box }
+body {
+  min-height: 100dvh; overflow-x: hidden;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4vw;
+  padding-inline: clamp(28px, 7.5vw, 128px) clamp(0px, 5vw, 88px);
+  background: var(--page); color: var(--ink);
+  font: 400 clamp(18px, 1.4vw, 21px)/1.5 Archivo, system-ui, sans-serif;
+}
+/* The dotted paper of the App. It leaves room for the words and for him. */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: radial-gradient(circle, var(--paper) .85px, transparent 1.35px) 50% 0 / 25px 25px;
+  mask: radial-gradient(48vw 44vh at 26% 50%, transparent 58%, #000), radial-gradient(28vw 52vh at 76% 78%, transparent 70%, #000);
+  mask-composite: intersect;
+}
+h1 {
+  font: 900 clamp(84px, 12.5vw, 196px)/.84 Chorus, Archivo, system-ui, sans-serif;
+  letter-spacing: .01em; text-wrap: balance; padding: .24em .04em .06em 0; margin: -.24em 0 0 -.016em;
+  background: radial-gradient(circle, var(--ink) calc(var(--r) - .5px), transparent var(--r)) 0 0 / 6.5px 6.5px;
+  background-clip: text; -webkit-background-clip: text; color: transparent;
+  animation: press .9s cubic-bezier(.23, 1, .32, 1) backwards;
+}
+.long h1 { font-size: clamp(60px, 8.8vw, 140px) }
+/* Chorus has Latin letters only, and they are narrow. */
+:is(:lang(ru), :lang(zh), :lang(ja)) :is(.long, body) h1 { font-size: clamp(34px, 3.9vw, 72px); line-height: 1.12; word-break: keep-all }
+p { display: flex; gap: 12px; margin-top: 28px; max-width: 34ch; color: var(--quiet); text-wrap: pretty }
+.tick { flex: none; width: 24px; height: 1.5em; fill: none; stroke: var(--teal); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round }
+.failed .tick { display: none }
+.him { --tall: min(84dvh, 47vw); align-self: end; height: var(--tall); animation: come .7s .15s cubic-bezier(.23, 1, .32, 1) backwards }
+.him svg { height: var(--tall); display: block; fill: none; stroke: var(--ink); stroke-linecap: round; stroke-dasharray: 0 1 }
+/* Nothing to smile about: he only looks over the edge. */
+.failed .him { height: calc(var(--tall) * .445); overflow: hidden }
+.him .night { stroke: url(#sheen) }
+@keyframes press { from { --r: 1.2px } }
+@keyframes come { from { opacity: 0; transform: translateY(14px) } }
+@media (max-width: 760px) {
+  body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; padding: 13dvh 28px 0 }
+  body::before { mask: linear-gradient(transparent 45%, #000) }
+  .him { --tall: min(52dvh, 104vw); justify-self: center }
+}
+@media (prefers-reduced-motion: reduce) { h1, .him { animation: none } }
+@media (forced-colors: active) { h1 { background: none; color: CanvasText } }
+</style>
+</head>
+<body class="{state}">
+<main role="status">
+<h1>{title}</h1>
+<p><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg><span>{text}</span></p>
+</main>
+<div class="him">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="60" y2="100"><stop stop-color="#ece9e1"/><stop offset=".3" stop-color="#e4efdf"/><stop offset=".5" stop-color="#f1f0d6"/><stop offset=".68" stop-color="#f3e0e6"/><stop offset=".84" stop-color="#e2e6ec"/><stop offset="1" stop-color="#eeecdc"/></linearGradient></svg>
+{day}{night}</div>
+<script>{script}</script>
+</body>
+</html>

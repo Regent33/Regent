@@ -5,7 +5,8 @@
 // reason verbatim on rejection, which we surface unmodified. Writes are
 // optimistic on the local copy and re-synced from disk if the deacon rejects.
 import { useCallback, useEffect, useState } from 'react';
-import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { deaconRead, deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { t } from '@/shared/i18n/t';
 import { getPath, setPath } from './configPath';
 
 export interface ConfigState {
@@ -13,7 +14,7 @@ export interface ConfigState {
   readonly loading: boolean;
   /** config.get load failure, verbatim. */
   readonly error?: string;
-  /** Note from the last successful config.set, verbatim. */
+  /** Said after a save that worked. */
   readonly note?: string;
   /** Reason from the last rejected config.set, verbatim. */
   readonly writeError?: string;
@@ -41,10 +42,7 @@ export function useConfig(): ConfigState {
       setLoading(false);
       return;
     }
-    let alive = true;
-    setLoading(true);
-    void deaconRequest('config.get', {}).then((result) => {
-      if (!alive) return;
+    return deaconRead('config.get', {}, (result) => {
       if (!result.ok) {
         setError(result.error.message);
         setLoading(false);
@@ -54,9 +52,6 @@ export function useConfig(): ConfigState {
       setError(undefined);
       setLoading(false);
     });
-    return () => {
-      alive = false;
-    };
   }, []);
 
   const get = useCallback(
@@ -78,8 +73,7 @@ export function useConfig(): ConfigState {
         void fetchConfig().then((fresh) => fresh !== undefined && setConfig(fresh));
         return;
       }
-      const v = result.value as Record<string, unknown>;
-      setNote(typeof v.note === 'string' ? v.note : undefined);
+      setNote(t().settings.saved);
     });
   }, []);
 
