@@ -1,0 +1,22 @@
+export const turnError = {
+  turnError: {
+    anotherModel: 'Anderes Modell wählen',
+    keys: 'API-Schlüssel',
+    no_key: (name: string): string => `Regent hat noch keinen Schlüssel für ${name} und kann deshalb nicht antworten.`,
+    locked_key: (why: string): string => `Der Schlüssel für dieses Modell ist gesperrt. ${why}`,
+    bad_key: 'Der KI-Anbieter hat den Schlüssel nicht angenommen. Prüf ihn oder nimm einen anderen.',
+    no_credit: 'Laut KI-Anbieter hat dein Konto kein Guthaben mehr. Lade es dort auf und versuch es noch einmal.',
+    credit_busy: 'Dein Guthaben ist durch laufende Anfragen gebunden. Warte ein paar Sekunden und versuch es noch einmal.',
+    key_limit: 'Dieser Schlüssel hat sein eigenes Ausgabenlimit erreicht. Erhöhe es beim Anbieter oder nimm einen anderen Schlüssel.',
+    plan_limit: 'Du hast aufgebraucht, was dein ChatGPT-Abo gerade hergibt. Nimm bis zum Neustart ein anderes Modell.',
+    too_many: 'Der KI-Anbieter bekommt zu viele Anfragen. Warte ein paar Sekunden und versuch es noch einmal.',
+    privacy: 'Die Datenschutzeinstellungen bei OpenRouter sperren dieses Modell: Kostenlose Modelle lernen aus dem, was du schreibst. Erlaube das unter openrouter.ai/settings/privacy oder nimm das bezahlte.',
+    not_for_you: 'Laut KI-Anbieter ist dieses Modell für dein Konto nicht verfügbar. Schalte es dort frei oder nimm ein anderes.',
+    no_such_model: 'Der KI-Anbieter kennt dieses Modell nicht. Der Name oder die Adresse des Anbieters könnte falsch sein.',
+    too_slow: 'Der KI-Anbieter hat zu lange gebraucht. Versuch es noch einmal oder nimm ein schnelleres Modell.',
+    server_off: 'Der Modellserver auf diesem Computer läuft nicht. Starte ihn und versuch es noch einmal.',
+    offline: 'Regent erreicht den KI-Anbieter nicht. Prüf deine Internetverbindung und versuch es noch einmal.',
+    their_trouble: (code: string): string => `Der KI-Anbieter hat selbst ein Problem (Fehler ${code}). Versuch es gleich noch einmal oder nimm ein anderes Modell.`,
+    other: (what: string): string => `Das Modell hat nicht geantwortet. ${what}`,
+  },
+};

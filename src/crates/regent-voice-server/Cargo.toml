@@ -1,6 +1,6 @@
 [package]
 name = "regent-voice-server"
-description = "Local speech server — OpenAI-compatible ASR/TTS endpoints + the hands-free browser call (Rust port of python-voice-server)"
+description = "Local speech server — OpenAI-compatible ASR/TTS endpoints + the hands-free browser call"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -11,12 +11,13 @@ version.workspace = true
 # model download. Default — `regent call` runs on Rust + ONNX. Build without
 # it for a lightweight server that proxies nothing and reports why.
 default = ["local-onnx"]
-local-onnx = ["dep:sherpa-rs", "dep:reqwest", "dep:tar", "dep:bzip2"]
+local-onnx = ["dep:sherpa-onnx", "dep:sherpa-onnx-sys", "dep:flate2", "dep:ureq", "dep:zip", "dep:fs2", "dep:sha2", "dep:reqwest", "dep:tar", "dep:bzip2", "dep:tonic", "regent-speech/riva"]
 
 [dependencies]
 axum = { workspace = true, features = ["multipart", "query"] }
 base64.workspace = true
 bzip2 = { workspace = true, optional = true }
+fs2 = { version = "0.4", optional = true }
 futures.workspace = true
 rand.workspace = true
 regent-kernel = { path = "../regent-kernel" }
@@ -26,10 +27,31 @@ reqwest = { workspace = true, features = ["blocking"], optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_yaml.workspace = true
-sherpa-rs = { workspace = true, optional = true }
+rustls.workspace = true
+sha2 = { workspace = true, optional = true }
+sherpa-onnx = { workspace = true, optional = true }
+# Only so that this package's build.rs runs after the one that unpacks sherpa-onnx.
+sherpa-onnx-sys = { version = "=1.13.8", default-features = false, optional = true }
 tar = { workspace = true, optional = true }
 tokio.workspace = true
+tokio-tungstenite.workspace = true
+tonic = { workspace = true, optional = true }
+
+# build.rs: Microsoft's ONNX Runtime in place of the one sherpa-onnx brings.
+[build-dependencies]
+flate2 = { version = "1", optional = true }
+sha2 = { workspace = true, optional = true }
+tar = { workspace = true, optional = true }
+ureq = { version = "2.12", features = ["proxy-from-env"], optional = true }
+zip = { version = "9.1", default-features = false, features = ["deflate"], optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
 tower.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+
+# A sandboxed caller must get no call token (sandbox critic C3).
+[target.'cfg(windows)'.dev-dependencies]
+regent-sandbox = { path = "../regent-sandbox" }

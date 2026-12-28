@@ -13,6 +13,36 @@ pub(crate) fn regent_home() -> PathBuf {
     PathBuf::from(user).join(".regent")
 }
 
+/// A live setting: the settings pickers write `$REGENT_HOME/.env` while this
+/// server runs, and the file wins over the (spawn-time) process env, so a
+/// change speaks on the very next reply with no restart. Reading a tiny file
+/// per spoken sentence is free next to synthesizing it.
+#[cfg(feature = "local-onnx")]
+pub(crate) fn live_env(key: &str) -> Option<String> {
+    live_env_from(&regent_home(), key)
+}
+
+#[cfg(feature = "local-onnx")]
+fn live_env_from(home: &Path, key: &str) -> Option<String> {
+    let prefix = format!("{key}=");
+    let saved = std::fs::read_to_string(home.join(".env"))
+        .ok()
+        .and_then(|dotenv| {
+            dotenv.lines().find_map(|line| {
+                let rest = line.trim().strip_prefix(&prefix)?;
+                Some(rest.trim().trim_matches('"').to_owned())
+            })
+        });
+    match saved {
+        // A locked key that can't be opened is no key: never the locked text.
+        Some(value) => regent_kernel::key_lock::open(key, &value)
+            .ok()
+            .map(|value| value.into_owned()),
+        None => std::env::var(key).ok(),
+    }
+}
+
+/// Values go on as they stand, locked ones too: the deacon opens its own.
 pub(super) fn brain_env_from(home: &Path) -> HashMap<String, String> {
     let mut extra = HashMap::new();
     extra.insert("REGENT_HOME".into(), home.to_string_lossy().into_owned());
@@ -78,6 +108,20 @@ mod tests {
             Some("nvidia-secret")
         );
         assert!(!env.contains_key("REGENT_API_KEY"));
+    }
+
+    /// A call's voice reads its key from the file on every sentence: a locked
+    /// one arrives opened, and one that can't be opened is no key at all.
+    #[cfg(all(windows, feature = "local-onnx"))]
+    #[test]
+    fn a_locked_key_is_opened_and_a_broken_one_is_no_key() {
+        let home = tempfile::tempdir().unwrap();
+        let sealed = regent_kernel::key_lock::seal("made-up-voice").unwrap();
+        let text = format!("FISH_API_KEY={sealed}\nFISH_API_KEY_2=enc:v1:AAAA\n");
+        std::fs::write(home.path().join(".env"), text).unwrap();
+        let key = |name| live_env_from(home.path(), name);
+        assert_eq!(key("FISH_API_KEY").as_deref(), Some("made-up-voice"));
+        assert_eq!(key("FISH_API_KEY_2"), None);
     }
 
     #[test]

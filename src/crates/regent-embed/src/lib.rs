@@ -7,7 +7,7 @@
 //! crate — only the trait — so the model is swappable from the composition
 //! root.
 
-use fastembed::{EmbeddingModel, InitOptions, TextEmbedding};
+use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
 use regent_kernel::{EmbeddingProvider, RegentError};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -42,6 +42,15 @@ fn cache_dir() -> PathBuf {
     home.join("models").join("fastembed")
 }
 
+/// Whether the weights are here. The library links a file into `snapshots` once
+/// it is whole; what it is still fetching lies in `blobs`.
+#[must_use]
+pub fn is_downloaded() -> bool {
+    std::fs::read_dir(cache_dir()).is_ok_and(|mut models| {
+        models.any(|m| m.is_ok_and(|m| m.path().join("snapshots").is_dir()))
+    })
+}
+
 pub struct FastEmbedProvider {
     /// `TextEmbedding::embed` takes `&mut self` (it mutates the ONNX session),
     /// so a single instance is serialised behind a mutex. Embedding is
@@ -55,10 +64,15 @@ impl FastEmbedProvider {
     /// use. Subsequent runs are offline.
     pub fn new() -> Result<Self, RegentError> {
         let cache = cache_dir();
+        let failed =
+            |e: &dyn std::fmt::Display| RegentError::Provider(format!("embedding model init: {e}"));
+        let shared = regent_onnx::environment().map_err(|e| failed(&e))?;
         let model = TextEmbedding::try_new(
-            InitOptions::new(EmbeddingModel::AllMiniLML6V2).with_cache_dir(cache.clone()),
+            TextInitOptions::new(EmbeddingModel::AllMiniLML6V2)
+                .with_cache_dir(cache.clone())
+                .with_environment(shared.clone()),
         )
-        .map_err(|e| RegentError::Provider(format!("embedding model init: {e}")))?;
+        .map_err(|e| failed(&e))?;
         tracing::info!(
             model = MODEL_ID,
             dim = MODEL_DIM,

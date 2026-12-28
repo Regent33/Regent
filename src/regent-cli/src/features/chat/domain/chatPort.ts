@@ -11,18 +11,67 @@ export interface UnreportedJob {
   readonly delivered?: boolean;
 }
 
+/** What `session.rewind` did: `removed` false when there weren't that many
+ * turns; `text` is the first dropped message as the deacon stored it. */
+export interface Rewound {
+  readonly removed: boolean;
+  readonly text?: string;
+}
+
+/** Where `attachment.put` staged a file, for the next prompt to cite. */
+export interface Staged {
+  readonly path: string;
+  readonly bytes: number;
+}
+
+/** One file the last turn changed, and what `session.rollback` undoes. */
+export interface TurnChange {
+  readonly path: string;
+  readonly change: "modified" | "created" | "deleted" | "unchanged";
+}
+
+/** `context.budget`: what every request starts with, in tokens (estimated).
+ *  `tool_defs` is null while a turn runs. */
+export interface ContextBudget {
+  readonly segments: readonly { readonly name: string; readonly est_tokens: number }[];
+  readonly tool_defs: { readonly est_tokens: number } | null;
+}
+
 export interface ChatPort {
-  /** Submit a prompt; resolves when the turn ends (no client-side timeout). */
-  submit(text: string): Promise<Result<unknown, RpcFailure>>;
+  /** Submit a prompt, with any staged files; resolves when the turn ends
+   *  (no client-side timeout). */
+  submit(text: string, attachments?: readonly string[]): Promise<Result<unknown, RpcFailure>>;
+  /** `/btw`: a side question about this conversation, answered even while a
+   *  turn runs, with no tools; nothing is saved. */
+  aside(text: string): Promise<Result<{ answer: string }, RpcFailure>>;
+  /** Stage a file (`/image`, `/paste`) for the next prompt to carry. */
+  stage(name: string, base64: string): Promise<Result<Staged, RpcFailure>>;
   /** Interrupt the in-flight turn. */
   interrupt(): Promise<Result<unknown, RpcFailure>>;
   /** Answer a pending approval request. `feedback` rides a denial: the
    *  deny-reason for a tool gate, or the free-text answer to `ask_user`. */
-  respondApproval(approved: boolean, feedback?: string): Promise<Result<unknown, RpcFailure>>;
+  respondApproval(
+    approved: boolean,
+    feedback?: string,
+    card?: string,
+  ): Promise<Result<unknown, RpcFailure>>;
   /** Answer a pending structured question card. Separate from `respondApproval`
    *  because the answer is typed: a JSON blob stuffed into `feedback` would
    *  reach the model as a string it has to re-parse. */
   respondQuestion(answer: QuestionnaireAnswer): Promise<Result<unknown, RpcFailure>>;
+  /** Drop the session's last `turns` turns (`/undo`, `/retry`). */
+  rewind(turns: number): Promise<Result<Rewound, RpcFailure>>;
+  /** `/steer`: words for the running turn, read before its next step.
+   *  `heard` false: no turn is running. With `toGoal` (`/subgoal`) they are
+   *  part of the running goal too, and `heard` false: there is none. */
+  steer(text: string, toGoal?: boolean): Promise<Result<{ heard: boolean }, RpcFailure>>;
+  /** `/branch`: a copy of this chat as it is saved now. */
+  branch(): Promise<Result<{ session_id: string; title: string | null }, RpcFailure>>;
+  /** The files `/rollback` would put back; with `apply`, puts them back. */
+  rollback(apply: boolean): Promise<Result<{ changes: TurnChange[] }, RpcFailure>>;
+  contextBudget(): Promise<Result<ContextBudget, RpcFailure>>;
+  /** Moves this chat's work to another folder (`/worktree`). */
+  workIn(root: string): Promise<Result<{ root: string }, RpcFailure>>;
   /** Subscribe to deacon turn events; returns an unsubscribe function. */
   onEvent(handler: (event: RpcNotification) => void): () => void;
   /** Background jobs that finished while nobody was listening. `job.finished`

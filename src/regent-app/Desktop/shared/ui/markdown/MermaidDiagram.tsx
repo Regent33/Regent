@@ -1,21 +1,22 @@
 'use client';
-// Fenced ```mermaid blocks — rendered to inline SVG entirely client-side (no
-// CSP change, no consent gate: nothing leaves the app). Drawn at FULL height:
-// collapsing a diagram to a fixed height the way a long code block does just
-// clips it into something unreadable (a half-mindmap), so it renders whole and
-// offers click-to-zoom for detail instead. A parse error (common mid-stream,
-// since a partial fence is invalid mermaid) falls back to the raw source with
-// the error message underneath.
-import { useEffect, useState } from 'react';
+// ```mermaid blocks: the common kinds are read into Regent's own diagrams and
+// drawn in dots (fromMermaid); the rest is drawn by Mermaid, on this computer.
+// What can't be drawn, as every block half way through being written, is shown
+// as the text it is.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fromMermaid } from '@/shared/diagram/fromMermaid';
 import { t } from '@/shared/i18n/t';
+import { ExpandIcon } from '@/shared/ui/icons';
 import { DiagramLightbox } from '@/shared/ui/markdown/DiagramLightbox';
 import { renderMermaid } from '@/shared/ui/markdown/mermaidLoader';
+import { SpecDiagram } from '@/shared/ui/markdown/SpecDiagram';
+import { useInnerHtml } from '@/shared/ui/useInnerHtml';
 
 function RawSource({ code, error }: { code: string; error?: string }) {
   const s = t().chat.markdown;
   return (
     <div className="my-2 overflow-hidden rounded-md bg-hover">
-      <div className="px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.04em] text-text-tertiary">
+      <div className="px-3 py-1.5 font-mono text-xs text-text-tertiary">
         mermaid
       </div>
       {error !== undefined && (
@@ -30,15 +31,22 @@ function RawSource({ code, error }: { code: string; error?: string }) {
 
 export function MermaidDiagram({ code }: { code: string }) {
   const trimmed = code.replace(/\n+$/, '');
+  const spec = useMemo(() => fromMermaid(trimmed), [trimmed]);
+  return spec === null ? <ByMermaid code={trimmed} /> : <SpecDiagram spec={spec} />;
+}
+
+function ByMermaid({ code }: { code: string }) {
+  const s = t().chat.markdown;
   const [svg, setSvg] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [zoomed, setZoomed] = useState(false);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
     let alive = true;
     setSvg(undefined);
     setError(undefined);
-    renderMermaid(trimmed).then(
+    renderMermaid(code).then(
       (result) => {
         if (alive) setSvg(result);
       },
@@ -49,21 +57,27 @@ export function MermaidDiagram({ code }: { code: string }) {
     return () => {
       alive = false;
     };
-  }, [trimmed]);
+  }, [code]);
+  const html = useInnerHtml(svg ?? '');
 
-  if (error !== undefined) return <RawSource code={trimmed} error={error} />;
-  if (svg === undefined) return <RawSource code={trimmed} />;
-
+  if (svg === undefined) return <RawSource code={code} error={error} />;
   return (
-    <div className="my-2 overflow-hidden rounded-md bg-hover p-3">
+    <figure className="relative my-5">
+      <div className="[&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={html} />
       <button
         type="button"
-        aria-label={t().chat.markdown.openDiagram}
-        onClick={() => setZoomed(true)}
-        className="block w-full cursor-zoom-in [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
-        dangerouslySetInnerHTML={{ __html: svg }}
-      />
-      {zoomed && <DiagramLightbox code={trimmed} onClose={() => setZoomed(false)} />}
-    </div>
+        aria-label={s.openDiagram}
+        title={s.openDiagram}
+        onClick={() => setOpen(true)}
+        className="absolute -top-1.5 right-0 grid size-8 cursor-pointer place-items-center rounded-lg text-text-tertiary transition-colors hover:bg-hover hover:text-text-primary active:scale-[0.95]"
+      >
+        <ExpandIcon className="size-4" />
+      </button>
+      {open && (
+        <DiagramLightbox title="" onClose={close}>
+          {() => <div className="flex h-full w-full items-center justify-center [&_svg]:h-full [&_svg]:max-h-full [&_svg]:max-w-full!" dangerouslySetInnerHTML={html} />}
+        </DiagramLightbox>
+      )}
+    </figure>
   );
 }

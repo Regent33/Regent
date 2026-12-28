@@ -55,3 +55,23 @@ fn list_reports_checkpoints_and_unknown_rollback_errors() {
 
     assert!(store.rollback("ckpt_does_not_exist").is_err());
 }
+
+/// What a job's diff reads: each covered path and its snapshot copy, `None`
+/// for a file that did not exist yet.
+#[test]
+fn files_lists_each_path_with_its_snapshot_copy() {
+    let (dir, store) = store();
+    let kept = dir.path().join("kept.txt");
+    let fresh = dir.path().join("fresh.txt");
+    fs::write(&kept, "before").unwrap();
+    let id = store
+        .snapshot("job", &[kept.clone(), fresh.clone()])
+        .unwrap();
+
+    let files = store.files(&id).unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].0, kept);
+    let copy = files[0].1.as_ref().expect("an existing file has a copy");
+    assert_eq!(fs::read_to_string(copy).unwrap(), "before");
+    assert_eq!(files[1], (fresh, None));
+}

@@ -66,6 +66,13 @@ impl ToolExecutor for SendFileTool {
         };
         let caption = args.get("caption").and_then(Value::as_str).unwrap_or("");
         let target = args.get("target").and_then(Value::as_str).unwrap_or("");
+        // A chat-platform session may send only what it may reach: the same
+        // jail and own-artifacts rule every file tool uses (critic I1).
+        if ctx.is_untrusted()
+            && let Err(e) = ctx.resolve(path)
+        {
+            return Ok(tool_error_json(e.to_string()));
+        }
         let resolved = match resolve_sendable(path, &ctx.cwd) {
             Ok(p) => p,
             Err(e) => return Ok(tool_error_json(e)),

@@ -8,9 +8,21 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
+mod asked;
+mod own_cli;
+use asked::wanted_by_a_page;
+use own_cli::{invokes_regent_cli, is_deacon_free_regent_command, unlocks_the_keys};
+
 const DEFAULT_TIMEOUT_SECS: u64 = 60;
 const MAX_TIMEOUT_SECS: u64 = 600;
 const MAX_STREAM_CHARS: usize = 24_000;
+/// STATUS_DLL_INIT_FAILED.
+const NEVER_STARTED: i32 = 0xC000_0142_u32 as i32;
+
+#[cfg(windows)]
+const SHELL: &str = " in cmd.exe (dir, type, findstr)";
+#[cfg(not(windows))]
+const SHELL: &str = "";
 
 // How to launch a desktop app / open a file or URL, per OS — surfaced in the
 // tool description so the agent knows it *can* open things on the machine.
@@ -26,15 +38,14 @@ pub fn definition() -> ToolDefinition {
     ToolDefinition {
         name: "terminal".into(),
         description: format!(
-            "Run a shell command and return its exit code, stdout, and stderr. Commands run in \
-             the session working directory unless cwd is given. To open a desktop app, file, or \
+            "Run a shell command{SHELL} and return its exit code, stdout, and stderr. To open a desktop app, file, or \
              URL on this machine, use the OS launcher: {LAUNCH_HINT}."
         ),
         parameters: json!({
             "type": "object",
             "properties": {
                 "command": {"type": "string", "description": "The command to run."},
-                "cwd": {"type": "string", "description": "Working directory (optional)."},
+                "cwd": {"type": "string", "description": "Working directory (default: the session's)."},
                 "timeout_secs": {"type": "integer", "description": "Kill after N seconds (default 60, max 600)."}
             },
             "required": ["command"]
@@ -103,8 +114,21 @@ impl ToolExecutor for TerminalTool {
                  in-chat `/<command>`) to run themselves.",
             ));
         }
-        if let Some(reason) = detect_dangerous_command(command) {
-            let decision = ctx.approval.request("terminal", command, reason).await;
+        // Not even with an approval: the owner types this one themselves.
+        if unlocks_the_keys(command) {
+            return Ok(tool_error_json(
+                "Only the owner unlocks Regent's keys: tell them to run \
+                 `regent keys unlock` in their own terminal.",
+            ));
+        }
+        let reason = detect_dangerous_command(command).or_else(|| wanted_by_a_page(command, ctx));
+        if reason.is_none()
+            && let Some(refusal) = self.may_send(command, ctx).await
+        {
+            return Ok(refusal);
+        }
+        if let Some(reason) = reason {
+            let decision = ctx.ask_final("terminal", command, reason).await;
             if decision.denied() {
                 let message = match decision.feedback() {
                     Some(feedback) => format!("command denied: {feedback}"),
@@ -127,82 +151,31 @@ impl ToolExecutor for TerminalTool {
             .min(MAX_TIMEOUT_SECS);
 
         let started = std::time::Instant::now();
-        match self
-            .backend
-            .run(command, &cwd, Duration::from_secs(timeout_secs))
-            .await
-        {
+        let timeout = Duration::from_secs(timeout_secs);
+        match self.backend.run_for(command, &cwd, timeout, ctx).await {
             Err(error) => Ok(tool_error_json(error.to_string())),
-            Ok(output) => Ok(json!({
-                "exit_code": output.exit_code,
-                "stdout": truncate_stream(&output.stdout),
-                "stderr": truncate_stream(&output.stderr),
-                "duration_ms": started.elapsed().as_millis() as u64,
-                "backend": self.backend.describe(),
-            })
-            .to_string()),
+            Ok(output) => {
+                let mut result = json!({
+                    "exit_code": output.exit_code,
+                    "stdout": truncate_stream(&output.stdout),
+                    "stderr": truncate_stream(&output.stderr),
+                    "duration_ms": started.elapsed().as_millis() as u64,
+                    "backend": self.backend.describe(),
+                });
+                if cfg!(windows) && output.exit_code == Some(NEVER_STARTED) {
+                    result["hint"] = "This program can't start in the Windows sandbox. Git's Unix \
+                        tools (pwd, ls, cat, grep, sh) can't: use cmd's own (cd, dir, type, \
+                        findstr), PowerShell or Python."
+                        .into();
+                }
+                // The model must know it ran sandboxed and what that means.
+                if let Some(note) = output.sandbox {
+                    result["sandbox"] = note.into();
+                }
+                Ok(result.to_string())
+            }
         }
     }
-}
-
-/// Whether `command` invokes the `regent` CLI — as the first word of the command
-/// or of any `&&`/`||`/`|`/`;`/newline-separated segment. The agent is the deacon,
-/// so this would deadlock a second deacon on the shared store; we short-circuit it.
-fn invokes_regent_cli(command: &str) -> bool {
-    command
-        .split([';', '\n', '|', '&'])
-        .map(str::trim)
-        .filter_map(|seg| seg.split_whitespace().next())
-        .any(|first| {
-            let token = first.trim_matches(|c| c == '"' || c == '\'');
-            let name = token.rsplit(['/', '\\']).next().unwrap_or(token);
-            name.eq_ignore_ascii_case("regent") || name.eq_ignore_ascii_case("regent.exe")
-        })
-}
-
-/// `regent` subcommands the CLI dispatches WITHOUT a deacon client, so running
-/// them cannot spawn a second deacon or touch the shared store — the only
-/// reason [`invokes_regent_cli`] blocks the CLI at all.
-///
-/// `gateway` is here because "set up Telegram for me" is a thing users ask,
-/// and it is pure work the agent can do: it upserts `$REGENT_HOME/.env` and
-/// spawns the separate gateway binary (`router.ts` → `gatewayCommand`, no
-/// `withClient`). Anything needing the deacon stays blocked. Interactive
-/// commands (`setup`, `chat`) must never be added — they would hang on stdin.
-const DEACON_FREE: &[&str] = &["gateway"];
-
-fn is_deacon_free_regent_command(command: &str) -> bool {
-    // Every segment must be safe — `regent gateway status && regent chat`
-    // is still a blocked command.
-    command
-        .split([';', '\n', '|', '&'])
-        .map(str::trim)
-        .filter(|seg| !seg.is_empty())
-        .all(|seg| {
-            let mut words = seg.split_whitespace();
-            let Some(first) = words.next() else {
-                return true;
-            };
-            let token = first.trim_matches(|c| c == '"' || c == '\'');
-            let name = token.rsplit(['/', '\\']).next().unwrap_or(token);
-            if !(name.eq_ignore_ascii_case("regent") || name.eq_ignore_ascii_case("regent.exe")) {
-                return true; // not a regent call at all
-            }
-            // Skip global flags to find the real subcommand — including the
-            // VALUE of `-p work`, which is not itself a subcommand.
-            let mut skip_value = false;
-            let sub = words.find(|w| {
-                if std::mem::take(&mut skip_value) {
-                    return false;
-                }
-                if w.starts_with('-') {
-                    skip_value = matches!(*w, "-p" | "--profile");
-                    return false;
-                }
-                true
-            });
-            sub.is_some_and(|s| DEACON_FREE.contains(&s.to_ascii_lowercase().as_str()))
-        })
 }
 
 fn truncate_stream(text: &str) -> String {
@@ -216,3 +189,7 @@ fn truncate_stream(text: &str) -> String {
 #[cfg(test)]
 #[path = "tests/terminal.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/terminal_outside.rs"]
+mod outside_tests;

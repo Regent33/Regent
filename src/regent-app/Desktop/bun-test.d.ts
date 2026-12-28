@@ -8,6 +8,7 @@
 // nothing checked them and editors flagged every import as unresolved.
 declare module 'bun:test' {
   interface Matchers {
+    toThrow(expected?: unknown): void;
     toBe(expected: unknown): void;
     toEqual(expected: unknown): void;
     toMatchObject(expected: object): void;

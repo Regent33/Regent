@@ -64,7 +64,7 @@ impl ShellHook {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        let spawned = crate::infra::no_window::hide_std(&mut cmd).spawn();
+        let spawned = crate::infra::child::prep_std(&mut cmd).spawn();
         match spawned {
             // Reap off-thread so the child never zombies (Unix) and never
             // blocks the dispatch path.
@@ -124,7 +124,9 @@ mod tests {
         hook.before_dispatch("read_file", &serde_json::json!({"path": "x"}));
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !marker.exists() && std::time::Instant::now() < deadline {
+        // The file is there a moment before its words are.
+        let written = || std::fs::read_to_string(&marker).is_ok_and(|said| said.contains('\n'));
+        while !written() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         let content = std::fs::read_to_string(&marker).expect("hook wrote the marker");

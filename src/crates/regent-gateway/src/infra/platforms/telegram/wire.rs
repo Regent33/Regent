@@ -4,6 +4,14 @@
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use serde_json::{Value, json};
 
+/// The bot itself, as `getMe` tells it.
+#[derive(Debug, Clone)]
+pub(super) struct Me {
+    pub id: i64,
+    /// Without the `@`.
+    pub name: String,
+}
+
 /// Extracts text-message events from a getUpdates response body.
 #[must_use]
 pub fn parse_updates(body: &Value) -> Vec<MessageEvent> {
@@ -25,39 +33,84 @@ pub fn parse_updates(body: &Value) -> Vec<MessageEvent> {
         .collect()
 }
 
+/// Whether `message` is meant for the bot. In a group people talk to each
+/// other: there it is a command, the bot's name, or an answer to the bot.
+pub(super) fn is_for(message: &Value, me: &Me) -> bool {
+    let kind = message.pointer("/chat/type").and_then(Value::as_str);
+    if !matches!(kind, Some("group" | "supergroup")) {
+        return true;
+    }
+    let words = ["text", "caption"].map(|field| message.get(field).and_then(Value::as_str));
+    let words = words.into_iter().flatten().next().unwrap_or_default();
+    if let Some(command) = words
+        .split_whitespace()
+        .next()
+        .filter(|w| w.starts_with('/'))
+    {
+        return command
+            .split_once('@')
+            .is_none_or(|(_, whose)| whose.eq_ignore_ascii_case(&me.name));
+    }
+    let answers = message.pointer("/reply_to_message/from/id");
+    find_name(words, me).is_some() || answers.and_then(Value::as_i64) == Some(me.id)
+}
+
+/// Where `@name` stands in `text`, however it is written.
+fn find_name(text: &str, me: &Me) -> Option<usize> {
+    let name = format!("@{}", me.name.to_ascii_lowercase());
+    (!me.name.is_empty()).then(|| text.to_ascii_lowercase().find(&name))?
+}
+
+/// `text` without the bot's name: `/stop@my_bot` is `/stop`.
+pub(super) fn without_name(text: &str, me: &Me) -> String {
+    match find_name(text, me) {
+        Some(at) => format!("{}{}", &text[..at], &text[at + me.name.len() + 1..])
+            .trim()
+            .to_owned(),
+        None => text.to_owned(),
+    }
+}
+
+/// A button under one of the bot's questions was pressed.
+pub(super) struct Pressed {
+    pub event: MessageEvent,
+    /// To tell Telegram that it was heard.
+    pub id: String,
+    /// The question, whose buttons have done their work.
+    pub message_id: Option<i64>,
+}
+
+pub(super) fn pressed(update: &Value) -> Option<Pressed> {
+    let query = update.get("callback_query")?;
+    let text = query.get("data").and_then(Value::as_str)?;
+    Some(Pressed {
+        event: MessageEvent {
+            platform: "telegram".to_owned(),
+            chat_id: query.pointer("/message/chat/id")?.as_i64()?.to_string(),
+            user_id: query.pointer("/from/id")?.as_i64()?.to_string(),
+            text: text.to_owned(),
+        },
+        id: query.get("id")?.as_str()?.to_owned(),
+        message_id: query.pointer("/message/message_id").and_then(Value::as_i64),
+    })
+}
+
 /// The `sendMessage` JSON payload for an outbound text reply.
 #[must_use]
 pub fn send_payload(message: &OutboundMessage) -> Value {
     json!({"chat_id": message.chat_id, "text": message.text})
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_text_updates_and_skips_non_text() {
-        let body = json!({"ok": true, "result": [
-            {"update_id": 7, "message": {
-                "text": "hello", "chat": {"id": -100123}, "from": {"id": 42}}},
-            {"update_id": 8, "message": {"photo": [], "chat": {"id": 1}, "from": {"id": 2}}},
-            {"update_id": 9, "edited_message": {"text": "x"}}
-        ]});
-        let events = parse_updates(&body);
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].chat_id, "-100123");
-        assert_eq!(events[0].user_id, "42");
-        assert_eq!(events[0].text, "hello");
-        assert_eq!(events[0].user_key(), "telegram:42");
-    }
-
-    #[test]
-    fn send_payload_shape() {
-        let payload = send_payload(&OutboundMessage {
-            chat_id: "5".into(),
-            text: "hi".into(),
-        });
-        assert_eq!(payload["chat_id"], "5");
-        assert_eq!(payload["text"], "hi");
-    }
+/// The same for a question, with Yes and No under it. Pressing one is the same
+/// as writing the command.
+pub(super) fn ask_payload(message: &OutboundMessage) -> Value {
+    let button = |text: &str, command: &str| json!({"text": text, "callback_data": command});
+    let mut payload = send_payload(message);
+    payload["reply_markup"] =
+        json!({"inline_keyboard": [[button("Yes", "/approve"), button("No", "/deny")]]});
+    payload
 }
+
+#[cfg(test)]
+#[path = "wire_tests.rs"]
+mod tests;

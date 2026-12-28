@@ -67,11 +67,17 @@ impl Agent {
     /// second, longer episode — superseding rather than duplicating. If that
     /// noise ever matters, the upgrade is an update-by-name in the graph
     /// store, not a flag on the agent that a restart would forget.
-    pub(crate) fn record_session_episode(&self) {
+    pub(crate) fn record_session_episode(&mut self) {
         let Some(graph) = self.graph.clone() else {
             return;
         };
-        let summary = extractive_summary(self.transcript.messages());
+        let messages = self.transcript.messages();
+        // Nothing was said since: five idle chats were saved again every
+        // minute, all day (3,369 times on 2026-12-26).
+        if std::mem::replace(&mut self.episode_len, messages.len()) == messages.len() {
+            return;
+        }
+        let summary = extractive_summary(messages);
         if summary.len() < MIN_SUMMARY_CHARS {
             return;
         }

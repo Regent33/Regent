@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { API_KEY_GROUPS, toKey, visibleApiKeys } from './useApiKeys';
+import { API_KEY_GROUPS, type EnvKey, savedFirst, toKey, visibleApiKeys } from './useApiKeys';
 
 describe('API key grouping', () => {
   test('keeps messaging available to Gateway but out of the API Keys sections', () => {
@@ -23,5 +23,19 @@ describe('API key grouping', () => {
   test('messaging-only data leaves the API Keys page visibly empty', () => {
     const messaging = toKey({ name: 'SLACK_BOT_TOKEN', group: 'messaging' });
     expect(visibleApiKeys(messaging === undefined ? [] : [messaging])).toEqual([]);
+  });
+});
+
+describe('the order of the page', () => {
+  const key = (name: string, set: boolean): EnvKey => ({ name, label: name, set, group: 'llm' });
+
+  test('what Regent cannot answer without comes first', () => {
+    expect(API_KEY_GROUPS.slice(0, 4)).toEqual(['llm', 'vision', 'speech', 'search']);
+    expect(API_KEY_GROUPS.at(-1)).toBe('gatekeeper');
+  });
+
+  test('saved keys lead their group, both halves in the order they came', () => {
+    const rows = savedFirst([key('A', false), key('B', true), key('C', false), key('D', true)]);
+    expect(rows.map((k) => k.name)).toEqual(['B', 'D', 'A', 'C']);
   });
 });

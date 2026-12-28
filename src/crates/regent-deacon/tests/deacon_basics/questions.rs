@@ -52,7 +52,7 @@ fn asks_a_question() -> Arc<ScriptedProvider> {
 
 /// Pull notifications until one matches `method`, so unrelated `tool.start` /
 /// `turn.*` traffic can't make the assertion flaky.
-async fn wait_for(rx: &mut UnboundedReceiver<String>, method: &str) -> Value {
+pub(crate) async fn wait_for(rx: &mut UnboundedReceiver<String>, method: &str) -> Value {
     while let Some(line) = rx.recv().await {
         let value: Value = serde_json::from_str(&line).unwrap();
         if value["method"] == method {
@@ -70,7 +70,7 @@ async fn a_capable_client_gets_a_card_and_answers_it_typed() {
     assert!(sm.client_supports_questions());
 
     let manager = Arc::clone(&sm);
-    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None).await });
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
 
     let notification = wait_for(&mut rx, "question.request").await;
     let questionnaire = &notification["params"]["questionnaire"];
@@ -115,7 +115,7 @@ async fn an_old_client_gets_numbered_text_on_the_existing_channel() {
     assert!(!sm.client_supports_questions());
 
     let manager = Arc::clone(&sm);
-    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None).await });
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
 
     // The card is flattened onto `approval.request`, which every shipped
     // client already renders and can answer.
@@ -133,6 +133,7 @@ async fn an_old_client_gets_numbered_text_on_the_existing_channel() {
             &regent_kernel::SessionId::from_string(session_id),
             false,
             Some("2".to_owned()),
+            None,
         )
         .await
     );
@@ -147,7 +148,7 @@ async fn a_stale_answer_is_dropped_rather_than_put_in_the_users_mouth() {
     sm.declare_capabilities(&["questions".to_owned()]);
 
     let manager = Arc::clone(&sm);
-    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None).await });
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
     let notification = wait_for(&mut rx, "question.request").await;
     let session_id = notification["params"]["session_id"].as_str().unwrap();
 

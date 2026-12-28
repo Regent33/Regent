@@ -12,11 +12,14 @@ regent-store = { path = "../regent-store" }
 regent-providers = { path = "../regent-providers" }
 regent-tools = { path = "../regent-tools" }
 regent-agent = { path = "../regent-agent" }
+# Regent's own git runs inside a session's sandbox when it has one (`Wrap`).
+regent-sandbox = { path = "../regent-sandbox" }
 async-trait.workspace = true
 serde_json.workspace = true
+# A commit's message and pathspecs reach git in a file, not on a command line.
+tempfile.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 or-core.workspace = true
-tempfile.workspace = true

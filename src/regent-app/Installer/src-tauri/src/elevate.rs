@@ -40,7 +40,7 @@ pub fn ensure_elevated() -> bool {
     // prompt at all, so there is nothing to test for first. The path travels by
     // environment rather than interpolation: it is not ours to trust as a
     // quoted literal.
-    let handed_over = std::process::Command::new("powershell")
+    let handed_over = std::process::Command::new(crate::launch::windows_program("powershell.exe"))
         .args([
             "-NoProfile",
             "-WindowStyle",

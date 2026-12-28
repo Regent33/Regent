@@ -10,6 +10,7 @@ use crate::domain::contracts::{
 };
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::infra::send::{accepted, at};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -90,6 +91,14 @@ impl WebhookAdapter for MattermostAdapter {
     fn signature_header(&self) -> Option<&str> {
         None
     }
+
+    fn max_text(&self) -> usize {
+        16_000
+    }
+
+    fn markdown(&self) -> bool {
+        true
+    }
 }
 
 /// Mattermost file send is two calls: upload the bytes to `/api/v4/files`
@@ -119,17 +128,12 @@ impl WebhookFileSender for MattermostAdapter {
             .text("channel_id", chat_id.to_owned())
             .part("files", part);
         let resp = client
-            .post(format!("{base}/api/v4/files"))
+            .post(at(&format!("{base}/api/v4/files")))
             .bearer_auth(&self.bot_token)
             .multipart(form)
             .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        let status = resp.status();
-        let parsed: Value = resp
-            .json()
-            .await
-            .map_err(|e| GatewayError::Parse(e.to_string()))?;
+            .await?;
+        let parsed = accepted(resp).await?;
         let file_id = parsed
             .get("file_infos")
             .and_then(Value::as_array)
@@ -137,21 +141,18 @@ impl WebhookFileSender for MattermostAdapter {
             .and_then(|f| f.get("id"))
             .and_then(Value::as_str)
             .ok_or_else(|| {
-                GatewayError::Transport(format!(
-                    "mattermost file upload failed ({status}): {parsed}"
-                ))
+                GatewayError::Transport(format!("mattermost file upload failed: {parsed}"))
             })?;
 
         // 2. Post a message referencing the uploaded file.
         let body = json!({"channel_id": chat_id, "message": caption, "file_ids": [file_id]});
-        client
-            .post(format!("{base}/api/v4/posts"))
+        let resp = client
+            .post(at(&format!("{base}/api/v4/posts")))
             .bearer_auth(&self.bot_token)
             .json(&body)
             .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        Ok(())
+            .await?;
+        accepted(resp).await.map(drop)
     }
 }
 
