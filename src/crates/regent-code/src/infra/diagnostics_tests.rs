@@ -16,7 +16,8 @@ fn patch_path_finds_update_and_add_headers() {
 fn command_selection_respects_manifests() {
     let dir = tempfile::tempdir().unwrap();
     // No manifests at all → rust/ts checks unavailable, node/py still apply.
-    let d = Diagnostics::detect(dir.path());
+    let detect = || Diagnostics::detect(dir.path(), Arc::new(regent_tools::LocalBackend));
+    let d = detect();
     assert_eq!(d.command_for("src/main.rs"), None);
     assert_eq!(d.command_for("app.ts"), None);
     assert!(d.command_for("app.js").is_some());
@@ -25,10 +26,35 @@ fn command_selection_respects_manifests() {
 
     std::fs::write(dir.path().join("Cargo.toml"), "[package]").unwrap();
     std::fs::write(dir.path().join("tsconfig.json"), "{}").unwrap();
-    let d = Diagnostics::detect(dir.path());
-    assert_eq!(
-        d.command_for("src/main.rs").unwrap()[..2],
-        ["cargo".to_owned(), "check".to_owned()]
-    );
-    assert_eq!(d.command_for("app.ts").unwrap()[0], "tsc");
+    let d = detect();
+    assert_eq!(d.command_for("src/main.rs").unwrap().0, "cargo");
+    assert_eq!(d.command_for("app.ts").unwrap().0, "tsc");
+}
+
+/// The file's name goes on a shell line, and the model chose it.
+#[test]
+fn only_a_plain_name_inside_the_project_reaches_the_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Diagnostics::detect(dir.path(), Arc::new(regent_tools::LocalBackend));
+    let line = |path: &str| d.command_for(path).map(|(_, args)| args);
+
+    let spaced = Some("--check \"./my app/a (1).js\"".to_owned());
+    assert_eq!(line("my app/a (1).js"), spaced);
+    let whole = dir.path().join("my app").join("a (1).js");
+    assert_eq!(line(whole.to_str().unwrap()), spaced);
+
+    for hostile in [
+        "a\" & calc & \".js",
+        "$(calc).js",
+        "`calc`.js",
+        "%PATH%.js",
+        "a;calc.js",
+        "a|calc.js",
+        "a\ncalc.js",
+        "../outside.js",
+    ] {
+        assert_eq!(line(hostile), None, "{hostile}");
+    }
+    let elsewhere = std::env::temp_dir().join("elsewhere.js");
+    assert_eq!(line(elsewhere.to_str().unwrap()), None);
 }

@@ -1,56 +1,42 @@
 'use client';
-// The learning-reviewer picker (config model.review): the model the background
-// review loop runs on instead of inheriting each session's chat model. "Inherit
-// chat model" clears it (writes null). Options come from model.list — the same
-// catalog the composer picker offers — plus the stored value if it's a custom
-// ref not in that list, so a hand-set model shows instead of resetting.
-import { useEffect, useState } from 'react';
-import { deaconRequest } from '@/shared/infrastructure/rpc/client';
+// A model of its own for work behind the chats: a cheap one for summaries, a
+// strong one to learn with. Unset, the chat's model does it. The terminal has
+// the same as `regent model jobs`.
 import { t } from '@/shared/i18n/t';
 import { FieldRow, SelectField } from '@/features/settings/presentation/primitives';
 import type { ConfigState } from '@/features/settings/viewmodels/useConfig';
+import { type NamedModel, named } from '@/features/settings/viewmodels/useNamedModels';
 
-interface ModelRow {
-  readonly id: string;
-  readonly display_name: string;
-}
+const SAME = '';
+const JOBS = ['summary', 'agents', 'review'] as const;
 
-// Sentinel for "no override" — writes null so the reviewer inherits chat.
-const INHERIT = '__inherit__';
-
-export function AuxiliaryModelsSection({ cfg }: { cfg: ConfigState }) {
-  const s = t().settings.model;
-  const [models, setModels] = useState<readonly ModelRow[]>([]);
-
-  useEffect(() => {
-    void deaconRequest<ModelRow[]>('model.list', {}).then((r) => {
-      if (r.ok && Array.isArray(r.value)) setModels(r.value);
-    });
-  }, []);
-
-  const current = cfg.get('model.review');
-  const value = typeof current === 'string' && current !== '' ? current : INHERIT;
-  const options = [
-    { value: INHERIT, label: s.reviewInherit },
-    // A stored ref that model.list doesn't carry (custom / failover id) stays
-    // selectable instead of silently snapping back to Inherit.
-    ...(value !== INHERIT && !models.some((m) => m.id === value) ? [{ value, label: value }] : []),
-    ...models.map((m) => ({ value: m.id, label: m.display_name })),
-  ];
-
-  return (
-    <FieldRow
-      label={s.reviewLabel}
-      description={s.reviewHint}
-      control={
-        <SelectField
-          label={s.reviewLabel}
-          value={value}
-          options={options}
-          disabled={cfg.savingPath === 'model.review'}
-          onChange={(next) => cfg.set('model.review', next === INHERIT ? null : next)}
-        />
-      }
-    />
-  );
+export function AuxiliaryModelsSection({ cfg, models }: { cfg: ConfigState; models: readonly NamedModel[] }) {
+  const s = t().settings.model.jobs;
+  return JOBS.map((job) => {
+    const path = `model.${job}`;
+    const own = cfg.get(path);
+    const value = typeof own === 'string' ? own.trim() : SAME;
+    const options = [
+      { value: SAME, label: s.same },
+      // One set in the terminal that no list has stays the one that is shown.
+      ...(value !== SAME && !models.some((m) => m.value === value) ? [named(value)] : []),
+      ...models,
+    ];
+    return (
+      <FieldRow
+        key={job}
+        label={s[job].label}
+        description={s[job].hint}
+        control={
+          <SelectField
+            label={s[job].label}
+            value={value}
+            options={options}
+            disabled={cfg.savingPath === path}
+            onChange={(next) => cfg.set(path, next === SAME ? null : next)}
+          />
+        }
+      />
+    );
+  });
 }

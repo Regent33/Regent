@@ -4,8 +4,6 @@ import {
   createVisualReadyGate,
   expectsVisualExplanation,
   fallbackPresentSpec,
-  isConversationalTurn,
-  isSmallTalk,
 } from './visualReady';
 
 describe('visual-ready gate', () => {
@@ -87,81 +85,6 @@ describe('deterministic explainer fallback', () => {
   });
 });
 
-// Field report, with screenshots: closing a call drew a flowchart reading
-// "You're welcome" -> "Glad that helped" -> "If anything else comes up".
-// Nothing asked whether the TURN deserved a picture before staging one.
-describe('a turn that is only pleasantries never earns a diagram', () => {
-  for (const closing of [
-    'Okay, thank you. Thank you',
-    'thanks',
-    'thank you so much',
-    'got it, cheers',
-    'alright, that s all',
-    'ok bye',
-    'perfect, appreciate it',
-  ]) {
-    test(`"${closing}"`, () => {
-      expect(isConversationalTurn(closing)).toBe(true);
-    });
-  }
-
-  // The guard must not swallow a real request that merely opens politely.
-  for (const real of [
-    'great, now explain the stages of mitosis',
-    'thanks - can you walk me through the water cycle',
-    'ok so how did the Japanese and Americans fight in World War II',
-    'compare a cat and a dog',
-  ]) {
-    test(`but not "${real}"`, () => {
-      expect(isConversationalTurn(real)).toBe(false);
-    });
-  }
-});
-
-// Field report: "oh" produced a flowchart; a later request that genuinely
-// wanted one produced none. Both were this file's predicates, not the model.
-describe('a greeting prefix does not disqualify a real request', () => {
-  for (const real of [
-    'hey, explain the history of the Roman Empire',
-    'hi Regent, walk me through how an engine works',
-    'hello, compare Ollama and NVIDIA',
-    'yo, give me an overview of transformers',
-    'good morning, break down the deployment steps',
-  ]) {
-    test(`"${real}" is a real ask`, () => {
-      expect(isConversationalTurn(real)).toBe(false);
-      // The filler cue reads the same predicate, so it was suppressed too.
-      expect(expectsVisualExplanation(real)).toBe(true);
-    });
-  }
-
-  // The intersection the first attempt missed: a greeting FOLLOWED BY a
-  // pleasantry. `replace` strips only the first alternative, so "hey, how are
-  // you" left a three-word remainder and read as a real request — the most
-  // common voice opener there is.
-  for (const chat of [
-    'hey, how are you',
-    'hi how are you doing today',
-    'hello, how are things going',
-    'good morning, how are you today',
-    "hey how's it going",
-    'hey there, thanks again',
-  ]) {
-    test(`"${chat}" is a greeting, not a request`, () => {
-      expect(isSmallTalk(chat)).toBe(true);
-      expect(isConversationalTurn(chat)).toBe(true);
-      expect(expectsVisualExplanation(chat)).toBe(false);
-    });
-  }
-
-  // Pins the behavior the fix must not break: a bare greeting is still speech.
-  for (const chat of ['hey there', 'hi Regent', 'how are you doing today', 'hello']) {
-    test(`"${chat}" is still conversational`, () => {
-      expect(isConversationalTurn(chat)).toBe(true);
-    });
-  }
-});
-
 describe('a backchannel earns no last-resort diagram', () => {
   test('"oh" gets no fallback visual', () => {
     expect(
@@ -214,15 +137,5 @@ describe('an ordinary turn earns no last-resort diagram', () => {
     expect(
       fallbackPresentSpec('what are the parts of a cell', 'The membrane holds it together. The nucleus stores DNA. Mitochondria make energy.'),
     ).not.toBeNull();
-  });
-});
-
-// isSmallTalk runs on raw ASR text. Peeling one greeting per call was
-// quadratic and overflowed the stack past ~20k tokens, so the peel is bounded.
-describe('greeting peeling is bounded', () => {
-  test('a pathological greeting run stays fast and terminates', () => {
-    const started = performance.now();
-    expect(isSmallTalk('hi there, '.repeat(20_000))).toBe(false);
-    expect(performance.now() - started).toBeLessThan(500);
   });
 });

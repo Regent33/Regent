@@ -59,7 +59,7 @@ export function CustomInputRow({
         />
       )}
       {open && (
-        <div className="mt-1.5 rounded-md border border-stroke-tertiary bg-surface p-2">
+        <div className="mt-1.5 rounded-md bg-well p-2 shadow-[inset_0_0_0_1px_var(--stroke-secondary)] focus-within:shadow-[inset_0_0_0_1px_var(--accent)]">
           <textarea
             ref={boxRef}
             rows={2}

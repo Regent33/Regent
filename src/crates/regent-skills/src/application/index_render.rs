@@ -113,6 +113,10 @@ impl SkillLibrary {
         name: &str,
         bump: impl FnOnce(&mut crate::domain::entities::UsageRecord),
     ) -> Result<(), SkillError> {
+        // Two skills opened at once each wrote what they had read: one count
+        // was lost.
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = ONE_AT_A_TIME.lock();
         let mut usage = self.repository.load_usage()?;
         usage.touch(name, (self.now)(), bump);
         self.repository.save_usage(&usage)

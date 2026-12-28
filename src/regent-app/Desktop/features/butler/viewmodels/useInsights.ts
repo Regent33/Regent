@@ -2,7 +2,7 @@
 // Usage rollup for the Insights window — one `insights.get` fetch (real data:
 // sessions/turns/tokens across the whole store).
 import { useEffect, useState } from 'react';
-import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { deaconRead, isTauri } from '@/shared/infrastructure/rpc/client';
 
 export interface Insights {
   readonly sessions: number;
@@ -32,9 +32,7 @@ export function useInsights(): InsightsState {
       setState({ loading: false });
       return;
     }
-    let alive = true;
-    void deaconRequest<Record<string, unknown>>('insights.get', {}).then((r) => {
-      if (!alive) return;
+    return deaconRead<Record<string, unknown>>('insights.get', {}, (r) => {
       if (!r.ok) {
         setState({ loading: false, error: r.error.message });
         return;
@@ -55,9 +53,6 @@ export function useInsights(): InsightsState {
         },
       });
     });
-    return () => {
-      alive = false;
-    };
   }, []);
 
   return state;

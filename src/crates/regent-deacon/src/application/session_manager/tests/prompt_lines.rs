@@ -24,8 +24,8 @@ const PERSONA_HEADING_CHARS: usize = 400;
 /// own constants rather than trusted.
 ///
 /// The comment used to claim personas cost 28k against a 36,000 ceiling. They
-/// cost 36,000 — `persona_budget` grants constitution 12k, soul 8k, about 6k
-/// and 2k to each of the five facets — so a persona written to exactly the
+/// cost 36,000 — the constitution up to 12k with the owner's additions, soul 8k,
+/// about 6k and 2k to each of the five facets — so a persona written to exactly the
 /// limit the write gate advertises filled Tier 1 by itself, and `cap_tier1`
 /// then deleted the skills index and the memory block with no marker and no
 /// log. Nobody would have connected "Regent forgot everything" to a persona
@@ -47,6 +47,7 @@ fn the_tier1_ceiling_covers_every_store_budget_at_once() {
     )
     .map(|key| persona_budget(&key))
     .sum::<usize>()
+        + regent_kernel::constitution::constitution_block().len()
         + PERSONA_HEADING_CHARS;
 
     // Graph budgets live in `GraphMemory::new`, not in a constant, and the

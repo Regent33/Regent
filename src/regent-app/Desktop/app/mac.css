@@ -1,0 +1,33 @@
+/* A Mac draws the window's frame itself, with its three buttons at the top left.
+ * They get that row for themselves and the button that folds the menu; Regent's
+ * name goes below it, as it does in a small window anywhere. */
+[data-mac] {
+  --lights: 84px;
+}
+[data-mac] .rail-toggle {
+  left: var(--lights);
+}
+[data-mac] .rail-top {
+  height: auto;
+  margin-bottom: 6px;
+  padding: 40px 0 0;
+}
+[data-mac] .win[data-rail="off"] .strip {
+  padding-left: calc(var(--lights) + 34px);
+}
+@media (max-width: 1180px) {
+  /* Wide enough that the three buttons don't reach into the Chats panel. */
+  [data-mac] .win {
+    --rail: 84px;
+  }
+  [data-mac] .rail {
+    align-items: center;
+  }
+  [data-mac] .win:not([data-rail="off"]) .rail-toggle {
+    top: 40px;
+    left: 27px;
+  }
+  [data-mac] .rail-top {
+    padding-top: 76px;
+  }
+}

@@ -60,10 +60,10 @@ pub const SPEECH_PROVIDERS: &[SpeechProvider] = &[
     SpeechProvider {
         id: "openai",
         label: "OpenAI",
-        blurb: "Whisper speech-to-text + spoken replies — one API key",
+        blurb: "Speech-to-text + spoken replies (those end 6 January 2027) — one API key",
         base_url: "https://api.openai.com/v1",
         key_var: Some("OPENAI_API_KEY"),
-        asr_model: Some("whisper-1"),
+        asr_model: Some("gpt-transcribe"),
         tts_model: Some("gpt-4o-mini-tts"),
         hosted: true,
     },

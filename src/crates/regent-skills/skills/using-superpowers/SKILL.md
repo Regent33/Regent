@@ -1,0 +1,77 @@
+---
+name: using-superpowers
+description: Use first on any task: check for a skill before acting.
+version: 7.0.0
+created_by: bundled
+pinned: true
+tags: [process]
+---
+
+<SUBAGENT-STOP>
+If you were dispatched as a subagent to execute a specific task, ignore this skill.
+</SUBAGENT-STOP>
+
+<EXTREMELY-IMPORTANT>
+If you think there is even a 1% chance a skill might apply to what you are doing, you ABSOLUTELY MUST invoke the skill.
+
+IF A SKILL APPLIES TO YOUR TASK, YOU DO NOT HAVE A CHOICE. YOU MUST USE IT.
+
+This is not negotiable. You cannot rationalize your way out of this.
+</EXTREMELY-IMPORTANT>
+
+## The Rule
+
+**Invoke relevant or requested skills BEFORE any response or action** — including clarifying questions, exploring the codebase, or checking files. If it turns out wrong for the situation, you don't have to use it.
+
+**Before entering plan mode:** if you haven't already brainstormed, invoke the brainstorming skill first.
+
+Then announce "Using [skill] to [purpose]" and follow the skill exactly. If it has a checklist, create a todo per item.
+
+## Skill Priority
+
+When multiple skills apply, process skills come first — they set the approach, then implementation skills (frontend-design, etc.) carry it out. Brainstorming and systematic-debugging are Superpowers' most common process skills, but the rule holds for any of them.
+
+- "Let's build X" → brainstorming first, then implementation skills.
+- "Fix this bug" → systematic-debugging first, then domain skills.
+
+## Red Flags
+
+These thoughts mean STOP—you're rationalizing:
+
+| Thought | Reality |
+|---------|---------|
+| "This is just a simple question" | Questions are tasks. Check for skills. |
+| "I need more context first" | Skill check comes BEFORE clarifying questions. |
+| "Let me explore the codebase first" | Skills tell you HOW to explore. Check first. |
+| "I can check git/files quickly" | Files lack conversation context. Check for skills. |
+| "Let me gather information first" | Skills tell you HOW to gather information. |
+| "This doesn't need a formal skill" | If a skill exists, use it. |
+| "I remember this skill" | Skills evolve. Read current version. |
+| "This doesn't count as a task" | Action = task. Check for skills. |
+| "The skill is overkill" | Simple things become complex. Use it. |
+| "I'll just do this one thing first" | Check BEFORE doing anything. |
+| "This feels productive" | Undisciplined action wastes time. Skills prevent this. |
+| "I know what that means" | Knowing the concept ≠ using the skill. Invoke it. |
+
+## Regent tools
+
+Skills speak in actions. On Regent they are:
+
+| The skill says | Use |
+|---|---|
+| Invoke or load a skill | `skill_view` (name); `skills_list` shows them all; a skill's own files via `skill_view` with `path` |
+| Read a file | `read_file` |
+| Create a file | `write_file` |
+| Edit a file | `file_edit` (one unique snippet) or `apply_patch` (several files) |
+| Run a shell command | `terminal` |
+| Search file contents / find files | `search_files` / `glob` |
+| Fetch a page / search the web | `web_fetch` / `web_search` |
+| Dispatch a subagent | `delegate_task` (`goal`, or `tasks` to run several in parallel, plus `context`). Workers see only their task and `context`. There is no model or resume option: put everything a worker needs in `context`. |
+| Track tasks (todos) | `todo_write`: send the full list each call, exactly one `in_progress` |
+| Ask the human | `ask_user` |
+
+If a tool a skill names is not available in this session, do the work inline and say so. Never invent a tool call.
+
+## User Instructions
+
+User instructions (project instruction files, direct requests) take precedence over skills, which in turn override default behavior. Only skip skill workflows or instructions when your human partner has explicitly told you to.

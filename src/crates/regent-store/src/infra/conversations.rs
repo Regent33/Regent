@@ -39,11 +39,52 @@ impl Store {
             .optional()
         })
     }
+
+    /// The conversation `session_id` belongs to, itself or through the session
+    /// it was split from; `None` for a session no platform started.
+    pub fn conversation_of(&self, session_id: &str) -> Result<Option<String>, StoreError> {
+        self.with_read(|conn| {
+            conn.query_row(
+                "WITH RECURSIVE line(id) AS (
+                     SELECT ?1
+                     UNION
+                     SELECT s.parent_session_id FROM sessions s JOIN line ON s.id = line.id
+                     WHERE s.parent_session_id IS NOT NULL
+                 )
+                 SELECT conversation_key FROM conversation_sessions
+                 WHERE session_id IN (SELECT id FROM line) LIMIT 1",
+                params![session_id],
+                |row| row.get(0),
+            )
+            .optional()
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_knows_its_conversation_and_so_does_its_child() {
+        use regent_kernel::SessionId;
+        let store = Store::open_in_memory().unwrap();
+        let (own, child, local) = (
+            SessionId::generate(),
+            SessionId::generate(),
+            SessionId::generate(),
+        );
+        for (id, parent) in [(&own, None), (&child, Some(&own)), (&local, None)] {
+            store
+                .create_session(id, "deacon", None, None, parent)
+                .unwrap();
+        }
+        store.bind_conversation("slack:C1", own.as_str()).unwrap();
+        let of = |id: &SessionId| store.conversation_of(id.as_str()).unwrap();
+        assert_eq!(of(&own).as_deref(), Some("slack:C1"));
+        assert_eq!(of(&child).as_deref(), Some("slack:C1"));
+        assert_eq!(of(&local), None);
+    }
 
     #[test]
     fn bind_lookup_and_rebind() {

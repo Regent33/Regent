@@ -53,8 +53,11 @@ const announced = new Set<string>();
  * work, so the replay reads the ledger instead of trusting a live event to have
  * been seen. It self-terminates: the next successful turn marks those delivered
  * and they stop coming back. */
-export function useJobNotices(dispatch: TranscriptDispatch, aliveRef: Ref<boolean>): void {
+/// Not in a chat where nothing was said yet: the news stood there alone, over
+/// something unrelated that was about to begin. It comes with the first words.
+export function useJobNotices(dispatch: TranscriptDispatch, aliveRef: Ref<boolean>, begun: boolean): void {
   useEffect(() => {
+    if (!begun) return;
     const s = t().chat.transcript;
     const announce = (label: unknown, state: unknown, id: unknown): void => {
       if (!aliveRef.current) return;
@@ -63,11 +66,9 @@ export function useJobNotices(dispatch: TranscriptDispatch, aliveRef: Ref<boolea
         if (announced.has(id)) return;
         announced.add(id);
       }
-      dispatch({
-        type: 'notice',
-        text: s.jobFinished(label, typeof state === 'string' ? state : 'finished'),
-        tone: toneFor(state),
-      });
+      // One whose work nobody could check has an answer all the same.
+      const came = typeof state !== 'string' || state === 'inconclusive' ? 'finished' : state;
+      dispatch({ type: 'notice', text: s.jobFinished(label, came), tone: toneFor(came) });
     };
 
     void (async () => {
@@ -87,5 +88,5 @@ export function useJobNotices(dispatch: TranscriptDispatch, aliveRef: Ref<boolea
       const { label, state, job_id: jobId } = event.params;
       announce(label, state, jobId);
     });
-  }, [dispatch, aliveRef]);
+  }, [dispatch, aliveRef, begun]);
 }

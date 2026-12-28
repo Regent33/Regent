@@ -22,26 +22,26 @@ pub fn decode_packet(raw: &str) -> Result<JsonRpcPacket, McpError> {
     serde_json::from_str(raw).map_err(|error| McpError::Serialization(error.to_string()))
 }
 
-pub fn decode_streamable_body(raw: &str) -> Result<Option<JsonRpcMessage>, McpError> {
-    if raw.trim().is_empty() {
-        return Ok(None);
+/// Every message in an answer, in order: plain JSON, or a stream of events.
+/// A server may send notices before the reply itself.
+pub fn decode_streamable_body(raw: &str) -> Result<Vec<JsonRpcMessage>, McpError> {
+    let messages = |raw: &str| {
+        decode_packet(raw).map(|packet| match packet {
+            JsonRpcPacket::Single(message) => vec![message],
+            JsonRpcPacket::Batch(messages) => messages,
+        })
+    };
+    if raw.trim_start().starts_with(['{', '[']) {
+        return messages(raw);
     }
-    if raw.trim_start().starts_with('{') || raw.trim_start().starts_with('[') {
-        return decode_packet(raw).map(|packet| match packet {
-            JsonRpcPacket::Single(message) => Some(message),
-            JsonRpcPacket::Batch(mut messages) => messages.drain(..).next(),
-        });
-    }
-
-    let mut payload = String::new();
-    for line in raw.lines() {
-        if let Some(data) = line.strip_prefix("data:") {
-            payload.push_str(data.trim());
+    // An event ends at an empty line, and its data may take several.
+    let mut all = Vec::new();
+    for event in raw.replace("\r\n", "\n").split("\n\n") {
+        let lines = event.lines().filter_map(|line| line.strip_prefix("data:"));
+        let data = lines.map(str::trim).collect::<Vec<_>>().join("\n");
+        if !data.is_empty() {
+            all.extend(messages(&data)?);
         }
     }
-    if payload.is_empty() {
-        Ok(None)
-    } else {
-        decode_message(&payload).map(Some)
-    }
+    Ok(all)
 }

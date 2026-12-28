@@ -3,8 +3,10 @@
 //! fails with a sentence, not a blank file.
 
 use super::theme::ThemeChoice;
+use super::workbook::Workbook;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// The four office formats we can synthesize in-process.
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -251,21 +253,23 @@ pub struct DocumentSpec {
     pub slides: Vec<Slide>,
     #[serde(default)]
     pub sheets: Vec<Sheet>,
-    /// PDF only: a complete HTML document to render INSTEAD of the built-in
-    /// report template.
-    ///
-    /// The template gives every PDF the same skeleton — cover, then sections
-    /// with an accent-underlined heading and dot bullets — and varies only its
-    /// palette. That's right for a quick report and wrong for everything whose
-    /// shape IS the point: a pitch deck, an invoice, a résumé, a one-pager. So
-    /// the model can hand over real markup and own the layout, exactly the way
-    /// it would if it were writing a web page.
-    ///
-    /// `sections` is still worth sending alongside: it's what a fallback
-    /// native render (no browser present) uses, and what `operation:"edit"`
-    /// merges against.
+    /// PDF, PowerPoint and Word: the document as the model designed it, used
+    /// INSTEAD of `sections`/`slides` (see `authored`). Those are still worth
+    /// sending for a machine without a browser, where the native writers use them.
     #[serde(default)]
     pub html: Option<String>,
+    /// The design for `html`.
+    #[serde(default)]
+    pub css: Option<String>,
+    /// Pictures `html` names: `<img src="hero">` → `images.hero`.
+    #[serde(default)]
+    pub images: BTreeMap<String, ImageSource>,
+    /// Excel: the workbook as the model designed it, used INSTEAD of `sheets`.
+    #[serde(default)]
+    pub workbook: Option<Workbook>,
+    /// Those pictures as data URIs. Never comes from JSON.
+    #[serde(skip)]
+    pub images_render: BTreeMap<String, String>,
 }
 
 // `DocumentSpec::validate` (per-format presence + PPTX layout checks) lives in

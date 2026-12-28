@@ -3,6 +3,7 @@
 // Mermaid render independently. The timeout is only a deadlock fuse.
 
 import type { PresentSpec } from '@/shared/diagram/presentSpec';
+import { isConversationalTurn } from '@/features/butler/domain/smallTalk';
 import { explanationPoints } from '@/features/butler/domain/explanationPoints';
 
 export interface VisualReadyGate {
@@ -34,94 +35,26 @@ export function createVisualReadyGate(timeoutMs = 12_000): VisualReadyGate {
   };
 }
 
+/** "Can you", "do you know": a way to ask, not talk about Regent. */
+const POLITE = /\b(?:(?:can|could|would|will|did|do) you|thank you|if you (?:can|could|want))\b/gi;
+const ABOUT_REGENT = /\b(?:you|u|your|yours|yourself)\b/i;
+const EXPLAIN = /\b(?:diagram|visuali[sz]e|explain|teach|walk me through|compare|overview|break ?down|map|draw)\b/i;
+
 /** Requests where a visual-first answer is especially important. The model
  * may still volunteer a diagram for any other request; this early signal only
  * holds a slow-turn filler until the first real reply makes that decision. */
-// Greetings / small talk collide with the explainer cues below ("how are you"
-// trips "how are…"), but they want plain speech, not a diagram. The OBJECT
-// disambiguates: "how are YOU / things / everyone" is a greeting; "how are these
-// RELATED" is a real ask — so only the greeting objects short-circuit, and the
-// `^` anchor keeps a greeting buried mid-request from suppressing it.
-const SMALL_TALK =
-  /^(?:hi|hey+|hello|yo|hiya|howdy|sup|greetings|good (?:morning|afternoon|evening|day)|how (?:are|is|r) (?:you|u|ya|things|it going|everyone|everything)|how (?:you|ya|u) (?:doing|been)|how'?s it going|how do you do|how have you been|nice to (?:meet|see) you|long time no see)\b/i;
-
-/** Greetings and pleasantries: they want speech, not a picture. Exported so
- * the sinks can veto a spec the MODEL volunteered for a turn like that. */
-export function isSmallTalk(heard: string): boolean {
-  let said = heard.trim();
-  // Bounded loop, not recursion: this runs on raw ASR text, and peeling one
-  // greeting per call made a pathological "hi there, hi there, …" quadratic —
-  // 9s of main thread at 12k tokens, and a stack overflow past ~20k. Nobody
-  // greets four times and then asks a question, so four peels is the whole
-  // useful range.
-  for (let peel = 0; peel < 4; peel += 1) {
-    if (!SMALL_TALK.test(said)) return false;
-    // A greeting is small talk only when nothing substantive follows it. The
-    // `^` anchor alone made "hey, explain the history of Rome" small talk, and
-    // callers read that as "this turn wants speech" — the model's own spec was
-    // vetoed (butlerSinks.ts:158), the last-resort visual never ran
-    // (butlerSinks.ts:187), and the filler cue was suppressed too. Callers
-    // address this surface as "hey Regent, ...", so a greeting-prefixed real
-    // request is the COMMON spoken shape, not the edge case.
-    //
-    // "there" belongs to the greeting it follows ("hey there"), but SMALL_TALK
-    // matches only the greeting token, so it would otherwise count as the first
-    // word of a "real request".
-    const rest = said
-      .replace(SMALL_TALK, '')
-      .replace(/^[\s,.!?-]+/, '')
-      .replace(/^there\b[\s,.!?-]*/i, '');
-    // `replace` strips only the FIRST matching alternative, so "hey, how are
-    // you" leaves "how are you" — three words, which a bare word-count test
-    // calls a real request. That is the most common voice opener there is. So
-    // peel and re-test: a greeting's remainder is very often another greeting.
-    if (rest === '') return true;
-    if (rest.split(/\s+/).filter(Boolean).length <= 2) return true;
-    if (isPleasantry(rest)) return true;
-    if (rest === said) return false;
-    said = rest;
-  }
-  return false;
-}
-
-/** Words a turn made ENTIRELY of pleasantries can be built from. */
-const PLEASANTRY_WORDS =
-  /^(?:ok|okay|alright|cool|nice|great|perfect|awesome|lovely|thanks|thank|you|ty|got|it|understood|makes|sense|never|mind|nvm|bye|goodbye|see|ya|later|good|night|that|s|all|is|much|lot|so|very|again|no|problem|yeah|yep|yes|sure|right|fine|helpful|appreciate|cheers)$/;
-
-/** True when the whole utterance is thanks or a sign-off — "okay, thank you.
- * Thank you", "got it, cheers".
- *
- * Field report, with screenshots: closing a call produced a flowchart reading
- * "You're welcome" → "Glad that helped" → "If anything else comes up". A model
- * will happily volunteer a spec for a turn like that, and nothing checked
- * whether the TURN deserved a picture before putting it on the stage.
- *
- * Every word must be a pleasantry, so "great, now explain the stages" is not
- * one — a prefix match on "great" would have swallowed a real request. Bounded
- * in length because a long message containing only these words is a sentence
- * doing something else. */
-export function isPleasantry(heard: string): boolean {
-  const words = heard
-    .toLowerCase()
-    .replace(/[^a-z\s]/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
-  return words.length > 0 && words.length <= 8 && words.every((w) => PLEASANTRY_WORDS.test(w));
-}
-
-/** A turn that wants speech, never a diagram: greetings and sign-offs. */
-export function isConversationalTurn(heard: string): boolean {
-  return isSmallTalk(heard) || isPleasantry(heard);
-}
-
 export function expectsVisualExplanation(heard: string): boolean {
-  if (isSmallTalk(heard)) return false;
+  if (isConversationalTurn(heard)) return false;
+  // "Why are you so slow", "how is your voice now": a talk between the two of
+  // us holds the same cue words, and its answer came back in boxes.
+  if (!EXPLAIN.test(heard) && ABOUT_REGENT.test(heard.replace(POLITE, ' '))) return false;
   return /\b(?:diagram|visuali[sz]e|explain|teach|walk me through|tell me about|why|compare|comparison|versus|vs\.?|difference|different|how (?:does|do|is|are)|process|workflow|flow|steps?|stages?|parts|components|history|chronology|timeline|sequence|cycle|overview|architecture|relationship|break ?down|pros and cons|proportion|percentage|distribution|matrix|journey|interaction|concept map)\b/i.test(
     heard,
   );
 }
 
-type VisualType = PresentSpec['type'];
+// Sentences can never make a figure, a state machine, a class, a chart or a grid.
+type VisualType = Extract<PresentSpec['type'], 'flow' | 'concept' | 'cycle' | 'timeline' | 'compare' | 'mindmap' | 'pie' | 'sequence' | 'journey' | 'quadrant'>;
 
 /** Deterministic last-resort visual. Models normally provide the richer spec,
  * but an explainer must never become prose-only because a weaker provider

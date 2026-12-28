@@ -12,6 +12,8 @@ interface GitToolbarProps {
   readonly status?: GitStatus;
   readonly busy: boolean;
   readonly error?: string;
+  /** Why git can't be read right now. Nothing to dismiss: it goes when git answers. */
+  readonly unread?: string;
   readonly onClearError: () => void;
   readonly onCommit: (message: string) => Promise<boolean>;
   readonly onPush: () => Promise<boolean>;
@@ -23,6 +25,7 @@ export function GitToolbar({
   status,
   busy,
   error,
+  unread,
   onClearError,
   onCommit,
   onPush,
@@ -32,9 +35,18 @@ export function GitToolbar({
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState<'push' | 'commitPush'>();
 
-  if (status === undefined) return null;
+  // The first look at a big folder takes a while, and it can fail.
+  if (status === undefined) {
+    return unread === undefined ? (
+      <p role="status" className="wait-in px-3.5 pt-2.5 pb-3 text-xs text-text-tertiary">{s.readingGit}</p>
+    ) : (
+      <div className="px-3 pt-2.5 pb-3">
+        <ErrorState compact description={unread} />
+      </div>
+    );
+  }
   if (!status.isRepo) {
-    return <p className="px-2 py-1.5 text-[11px] text-text-tertiary">{s.notARepo}</p>;
+    return <p className="px-3.5 pt-2.5 pb-3 text-xs text-text-tertiary">{s.notARepo}</p>;
   }
 
   const canCommit = status.dirty && message.trim() !== '' && !busy;
@@ -47,15 +59,15 @@ export function GitToolbar({
   };
 
   return (
-    <div className="border-t border-stroke-tertiary px-2 py-2">
-      <div className="mb-1.5 flex items-center gap-1.5 text-[11px] text-text-tertiary">
-        <span className="truncate">{status.branch ?? s.detached}</span>
+    <div className="px-3 pt-2.5 pb-3">
+      <div className="mb-2 flex items-center gap-2 px-0.5 text-xs text-text-tertiary">
+        <span className="truncate font-[550] text-text-secondary">{status.branch ?? s.detached}</span>
         {status.ahead > 0 && <span>↑{status.ahead}</span>}
         {status.behind > 0 && <span>↓{status.behind}</span>}
         {status.dirty && (
           <button
             type="button"
-            className="cursor-pointer text-accent underline-offset-2 hover:underline"
+            className="ml-auto shrink-0 cursor-pointer text-accent-hover underline-offset-2 hover:underline"
             title={s.changesTitle}
             onClick={onShowChanges}
           >
@@ -67,9 +79,10 @@ export function GitToolbar({
       <input
         value={message}
         placeholder={s.commitPlaceholder}
+        aria-label={s.commitPlaceholder}
         disabled={busy}
         onChange={(e) => setMessage(e.target.value)}
-        className="mb-1.5 w-full rounded-sm bg-hover px-2 py-1 text-[12px] text-text-primary outline-none placeholder:text-text-tertiary"
+        className="mb-2 w-full rounded-md bg-well px-2.5 py-1.5 text-[13px] text-text-primary shadow-[inset_0_0_0_1px_var(--stroke-secondary)] outline-none transition-shadow duration-150 placeholder:text-text-tertiary focus:shadow-[inset_0_0_0_1px_var(--accent)]"
       />
 
       <div className="flex flex-wrap gap-1.5">
@@ -89,10 +102,11 @@ export function GitToolbar({
         </Button>
       </div>
 
+      {unread !== undefined && <ErrorState compact description={unread} />}
       {error !== undefined && (
         <div className="mt-1.5">
           <ErrorState compact description={error} />
-          <button type="button" className="mt-1 text-[11px] text-text-tertiary" onClick={onClearError}>
+          <button type="button" className="mt-1 cursor-pointer text-xs text-text-tertiary hover:text-text-primary" onClick={onClearError}>
             {s.dismiss}
           </button>
         </div>

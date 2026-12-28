@@ -122,3 +122,18 @@ async fn a_candidate_that_cannot_launch_reports_why_without_leaking() {
     };
     assert!(reason.starts_with("spawn failed:"), "{reason}");
 }
+
+#[test]
+fn voice_commands_start_in_artifacts_not_the_protected_profile() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = voice_workspace(temp.path()).unwrap();
+    assert!(dir.is_dir());
+    assert_eq!(
+        dir,
+        temp.path()
+            .canonicalize()
+            .unwrap()
+            .join("artifacts")
+            .join("voice")
+    );
+}

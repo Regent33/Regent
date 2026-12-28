@@ -3,7 +3,7 @@
 // row, memory.forget removes it. The two-click "are you sure" confirm for
 // forget is presentation-layer state (this hook just executes once asked).
 import { useCallback, useEffect, useState } from 'react';
-import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { deaconRead, deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
 
 export interface MemoryNode {
   readonly id: string;
@@ -17,8 +17,11 @@ export interface MemoryListState {
   readonly nodes: readonly MemoryNode[];
   readonly loading: boolean;
   readonly error?: string;
+  /** Why the last pin or forget did not happen. */
+  readonly refused?: string;
   readonly togglePin: (node: MemoryNode) => void;
   readonly forget: (id: string) => void;
+  readonly refetch: () => void;
 }
 
 function toNode(value: unknown): MemoryNode | undefined {
@@ -39,6 +42,7 @@ export function useMemoryList(): MemoryListState {
   const [nodes, setNodes] = useState<readonly MemoryNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [refused, setRefused] = useState<string>();
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -46,10 +50,7 @@ export function useMemoryList(): MemoryListState {
       setLoading(false);
       return;
     }
-    let alive = true;
-    setLoading(true);
-    void deaconRequest('memory.list', {}).then((result) => {
-      if (!alive) return;
+    return deaconRead('memory.list', {}, (result) => {
       if (!result.ok) {
         setError(result.error.message);
         setLoading(false);
@@ -60,39 +61,38 @@ export function useMemoryList(): MemoryListState {
       setError(undefined);
       setLoading(false);
     });
-    return () => {
-      alive = false;
-    };
   }, [reload]);
 
   const refetch = useCallback(() => setReload((n) => n + 1), []);
+
+  const act = useCallback(
+    (method: string, id: string) => {
+      setRefused(undefined);
+      void deaconRequest(method, { id }).then((result) => {
+        if (result.ok) return;
+        setRefused(result.error.message);
+        refetch(); // it is still there
+      });
+    },
+    [refetch],
+  );
 
   const togglePin = useCallback(
     (node: MemoryNode) => {
       const method = node.pinned ? 'memory.unpin' : 'memory.pin';
       setNodes((prev) => prev.map((n) => (n.id === node.id ? { ...n, pinned: !n.pinned } : n)));
-      void deaconRequest(method, { id: node.id }).then((result) => {
-        if (!result.ok) {
-          setError(result.error.message);
-          refetch();
-        }
-      });
+      act(method, node.id);
     },
-    [refetch],
+    [act],
   );
 
   const forget = useCallback(
     (id: string) => {
       setNodes((prev) => prev.filter((n) => n.id !== id));
-      void deaconRequest('memory.forget', { id }).then((result) => {
-        if (!result.ok) {
-          setError(result.error.message);
-          refetch();
-        }
-      });
+      act('memory.forget', id);
     },
-    [refetch],
+    [act],
   );
 
-  return { nodes, loading, error, togglePin, forget };
+  return { nodes, loading, error, refused, togglePin, forget, refetch };
 }

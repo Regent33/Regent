@@ -7,110 +7,117 @@
 //! failure carrying git's own stderr — not-a-repo, nothing-to-commit, no
 //! upstream, auth, network. Those aren't client mistakes, and the fix is in
 //! git's own wording.
+//!
+//! Status, diff and commit run in the session's sandbox when it has one
+//! (sandbox critic r2 CR3); push signs in as the owner, so it stays on the
+//! host.
+//!
+//! Each answers from a task of its own: requests are read one at a time, and
+//! git, or the sandbox made for a folder's first one, can take seconds to
+//! minutes. Awaited in line, opening a big folder froze the whole App.
 
 use super::Dispatcher;
+use crate::application::session_manager::SessionManager;
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
 use regent_kernel::SessionId;
-use serde_json::json;
+use regent_sandbox::Wrap;
+use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The result, or an error's code and message.
+type Answer = Result<Value, (i32, String)>;
+
+fn failed(why: impl std::fmt::Display) -> (i32, String) {
+    (-32000, why.to_string())
+}
 
 impl Dispatcher {
     /// `git.status { session_id }` → branch/upstream/ahead/behind + changed paths.
-    pub(super) async fn git_status(&self, req: RpcRequest) {
-        let Some(root) = self.workspace_for(&req).await else {
-            return;
-        };
-        match regent_code::git_status(&root).await {
-            Ok(status) => self.send(ok_response(
-                req.id,
-                json!({
-                    "is_repo": status.is_repo,
-                    "branch": status.branch,
-                    "upstream": status.upstream,
-                    "ahead": status.ahead,
-                    "behind": status.behind,
-                    "dirty": status.dirty(),
-                    "entries": status.entries.iter().map(|e| json!({
-                        "path": e.path, "status": e.status, "staged": e.staged,
-                    })).collect::<Vec<_>>(),
-                }),
-            )),
-            Err(e) => self.send(err_response(req.id, -32000, e.to_string())),
-        }
-    }
-
     /// `git.diff { session_id }` → the working tree's diff against HEAD.
-    pub(super) async fn git_diff(&self, req: RpcRequest) {
-        let Some(root) = self.workspace_for(&req).await else {
-            return;
-        };
-        match regent_code::git_diff(&root).await {
-            Some(diff) => self.send(ok_response(req.id, json!({"is_repo": true, "diff": diff}))),
-            None => self.send(ok_response(req.id, json!({"is_repo": false, "diff": ""}))),
-        }
-    }
-
     /// `git.commit { session_id, message }` → `{sha}`. Stages everything first.
-    pub(super) async fn git_commit(&self, req: RpcRequest) {
-        let message = req
-            .params
-            .get("message")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_owned();
-        if message.is_empty() {
-            self.send(err_response(req.id, -32602, "missing commit message"));
-            return;
-        }
-        let Some(root) = self.workspace_for(&req).await else {
-            return;
-        };
-        match regent_code::git_commit(&root, &message).await {
-            Ok(sha) => self.send(ok_response(req.id, json!({"sha": sha}))),
-            Err(e) => self.send(err_response(req.id, -32000, e.to_string())),
-        }
-    }
-
-    /// `git.push { session_id }` — DETACHED, like `code.start`: a push over a
-    /// slow link can take a while, and the dispatcher's read loop is serial, so
-    /// awaiting it here would freeze every other request behind it. The response
-    /// still carries the original request id (stdio JSON-RPC matches by id).
-    pub(super) async fn git_push(&self, req: RpcRequest) {
-        let Some(root) = self.workspace_for(&req).await else {
-            return;
-        };
-        let out_tx = self.out_tx.clone();
+    /// `git.push { session_id }` → `{ok, summary}`.
+    pub(super) fn git_request(&self, req: RpcRequest) {
+        let (sessions, out_tx) = (Arc::clone(&self.sessions), self.out_tx.clone());
         tokio::spawn(async move {
-            let resp = match regent_code::git_push(&root).await {
-                Ok(summary) => ok_response(req.id, json!({"ok": true, "summary": summary})),
-                Err(e) => err_response(req.id, -32000, e.to_string()),
+            let answer = match req.method.as_str() {
+                "git.status" => status(&sessions, &req).await,
+                "git.diff" => diff(&sessions, &req).await,
+                "git.commit" => commit(&sessions, &req).await,
+                _ => push(&sessions, &req).await,
             };
-            if let Ok(line) = serde_json::to_string(&resp) {
+            let reply = match answer {
+                Ok(value) => ok_response(req.id, value),
+                Err((code, message)) => err_response(req.id, code, message),
+            };
+            if let Ok(line) = serde_json::to_string(&reply) {
                 out_tx.send(line).ok();
             }
         });
     }
+}
 
-    /// The session's workspace root, replying -32602 and yielding `None` when
-    /// `session_id` is missing or names a session that isn't live.
-    async fn workspace_for(&self, req: &RpcRequest) -> Option<PathBuf> {
-        let Some(raw) = req.params.get("session_id").and_then(|v| v.as_str()) else {
-            self.send(err_response(req.id.clone(), -32602, "missing session_id"));
-            return None;
-        };
-        match self
-            .sessions
-            .workspace_root(&SessionId::from_string(raw))
-            .await
-        {
-            Some(root) => Some(root),
-            None => {
-                self.send(err_response(req.id.clone(), -32602, "unknown session"));
-                None
-            }
-        }
+async fn status(sessions: &SessionManager, req: &RpcRequest) -> Answer {
+    let (root, sandbox) = sandboxed_workspace(sessions, req).await?;
+    let status = regent_code::git_status(&root, sandbox.as_deref())
+        .await
+        .map_err(failed)?;
+    Ok(json!({
+        "is_repo": status.is_repo,
+        "branch": status.branch,
+        "upstream": status.upstream,
+        "ahead": status.ahead,
+        "behind": status.behind,
+        "dirty": status.dirty(),
+        "entries": status.entries.iter().map(|e| json!({
+            "path": e.path, "status": e.status, "staged": e.staged,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+async fn diff(sessions: &SessionManager, req: &RpcRequest) -> Answer {
+    let (root, sandbox) = sandboxed_workspace(sessions, req).await?;
+    let diff = regent_code::git_diff(&root, sandbox.as_deref()).await;
+    Ok(json!({"is_repo": diff.is_some(), "diff": diff.unwrap_or_default()}))
+}
+
+async fn commit(sessions: &SessionManager, req: &RpcRequest) -> Answer {
+    let message = req.params.get("message").and_then(Value::as_str);
+    let message = message.map(str::trim).unwrap_or_default();
+    if message.is_empty() {
+        return Err((-32602, "missing commit message".to_owned()));
     }
+    let (root, sandbox) = sandboxed_workspace(sessions, req).await?;
+    let sha = regent_code::git_commit(&root, message, sandbox.as_deref()).await;
+    Ok(json!({"sha": sha.map_err(failed)?}))
+}
+
+async fn push(sessions: &SessionManager, req: &RpcRequest) -> Answer {
+    let (_, root) = workspace(sessions, req).await?;
+    let summary = regent_code::git_push(&root).await.map_err(failed)?;
+    Ok(json!({"ok": true, "summary": summary}))
+}
+
+/// [`workspace`] and the session's sandbox for git, if any.
+async fn sandboxed_workspace(
+    sessions: &SessionManager,
+    req: &RpcRequest,
+) -> Result<(PathBuf, Option<Arc<dyn Wrap>>), (i32, String)> {
+    let (sid, root) = workspace(sessions, req).await?;
+    Ok((root, sessions.session_sandbox(&sid).await))
+}
+
+/// The session and its workspace root, or -32602 when `session_id` is missing
+/// or names a session that isn't live.
+async fn workspace(
+    sessions: &SessionManager,
+    req: &RpcRequest,
+) -> Result<(SessionId, PathBuf), (i32, String)> {
+    let refused = |why: &str| (-32602, why.to_owned());
+    let raw = req.params.get("session_id").and_then(Value::as_str);
+    let sid = SessionId::from_string(raw.ok_or_else(|| refused("missing session_id"))?);
+    let root = sessions.workspace_root(&sid).await;
+    Ok((sid, root.ok_or_else(|| refused("unknown session"))?))
 }
 
 /// Validate a client-supplied workspace path for `session.create`: it must
