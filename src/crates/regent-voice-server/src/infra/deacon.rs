@@ -1,12 +1,12 @@
 //! The agentic brain: a newline-delimited JSON-RPC 2.0 client over the
-//! regent-deacon's stdio — the SAME transport the CLI uses. Port of
-//! web_call.py's `_DaemonRpc`: a reader task demuxes responses (by id) from
-//! streamed notifications; `stream_turn` yields the reply token-by-token and
-//! a new turn first interrupts any in-flight one (latest-wins).
+//! regent-deacon's stdio — the SAME transport the CLI uses. A reader task
+//! demuxes responses (by id) from streamed notifications; `stream_turn` yields
+//! the reply token-by-token and a new turn first interrupts any in-flight one
+//! (latest-wins).
 
 use crate::domain::rpc::{RpcEvent, classify};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -14,6 +14,10 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+pub mod files;
+pub mod keep;
+mod mailboxes;
+mod sessions;
 mod stream;
 
 const VOICE_CONVERSATION_KEY: &str = "butler:voice";
@@ -23,15 +27,24 @@ const VOICE_CONVERSATION_KEY: &str = "butler:voice";
 /// number — see ADR-046.
 const QUESTION_CAPABILITY: [&str; 1] = ["questions"];
 
+/// A request made ahead: its id, and who hears the answer.
+type Ahead = (u64, mpsc::UnboundedSender<Option<String>>);
+
 pub struct DeaconRpc {
     writer: Mutex<Box<dyn AsyncWrite + Send + Unpin>>,
     pending: Arc<StdMutex<HashMap<i64, oneshot::Sender<Value>>>>,
-    events: Mutex<mpsc::UnboundedReceiver<RpcEvent>>,
+    events: Arc<mailboxes::Mailboxes>,
     next_id: AtomicI64,
     session: Mutex<Option<String>>,
+    /// Every session this server started (see `sessions.rs`).
+    own: Mutex<HashSet<String>>,
+    /// What each call was handed and not asked about yet (see `files.rs`).
+    files: files::Files,
     /// Last model confirmed on this child. Butler rereads main chat's persisted
     /// provider/model before every turn, but only sends `model.set` on change.
     model: Mutex<Option<String>>,
+    /// Who waits for the words of the latest request made ahead.
+    ahead: Arc<StdMutex<Option<Ahead>>>,
     /// Set when the deacon's stdout closes (process died) — the turn path
     /// checks this and respawns instead of echoing forever.
     dead: Arc<std::sync::atomic::AtomicBool>,
@@ -44,12 +57,15 @@ impl DeaconRpc {
         reader: impl AsyncRead + Send + Unpin + 'static,
         writer: impl AsyncWrite + Send + Unpin + 'static,
     ) -> Arc<Self> {
-        let (etx, erx) = mpsc::unbounded_channel();
+        let events = Arc::new(mailboxes::Mailboxes::default());
+        let etx = events.clone();
         let pending: Arc<StdMutex<HashMap<i64, oneshot::Sender<Value>>>> =
             Arc::new(StdMutex::new(HashMap::new()));
         let pending_reader = Arc::clone(&pending);
         let dead = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let dead_reader = Arc::clone(&dead);
+        let ahead: Arc<StdMutex<Option<Ahead>>> = Arc::default();
+        let ahead_reader = Arc::clone(&ahead);
         tokio::spawn(async move {
             let mut lines = BufReader::new(reader).lines();
             while let Ok(Some(line)) = lines.next_line().await {
@@ -60,25 +76,36 @@ impl DeaconRpc {
                     RpcEvent::Response(id) => {
                         if let Some(tx) = pending_reader.lock().unwrap().remove(&id) {
                             tx.send(msg).ok();
+                        } else if msg.get("error").is_some() {
+                            etx.failed(Some(id));
                         }
                     }
                     RpcEvent::Ignore => {}
+                    RpcEvent::Words(id, words) => {
+                        let waiting = ahead_reader.lock().unwrap();
+                        if let Some((_, tx)) = waiting.as_ref().filter(|(n, _)| *n == id) {
+                            tx.send(words).ok();
+                        }
+                    }
                     event => {
-                        etx.send(event).ok();
+                        etx.route(event);
                     }
                 }
             }
             dead_reader.store(true, Ordering::SeqCst);
-            etx.send(RpcEvent::End(String::new(), Some("deacon exited".into())))
-                .ok();
+            etx.failed(None);
+            pending_reader.lock().unwrap().clear();
         });
         Arc::new(Self {
             writer: Mutex::new(Box::new(writer)),
             pending,
-            events: Mutex::new(erx),
+            events,
             next_id: AtomicI64::new(0),
             session: Mutex::new(None),
+            own: Mutex::new(HashSet::new()),
+            files: Default::default(),
             model: Mutex::new(None),
+            ahead,
             dead,
         })
     }
@@ -122,77 +149,9 @@ impl DeaconRpc {
         }
     }
 
-    /// Hand a typed questionnaire answer back to the paused turn. Called by
-    /// `/call/answer` when the caller taps a card in Butler.
-    pub async fn answer_question(&self, answer: Value) -> bool {
-        let Some(sid) = self.session.lock().await.clone() else {
-            return false;
-        };
-        self.call(
-            "question.respond",
-            json!({"session_id": sid, "answer": answer}),
-            Duration::from_secs(10),
-        )
-        .await
-        .and_then(|r| r.get("result")?.get("resolved")?.as_bool())
-        .unwrap_or(false)
-    }
-
-    pub async fn ensure_session(&self) -> Option<String> {
-        let mut session = self.session.lock().await;
-        if session.is_none() {
-            let resp = self
-                .call(
-                    "session.create",
-                    json!({
-                        "conversation_key": VOICE_CONVERSATION_KEY,
-                        "capabilities": QUESTION_CAPABILITY,
-                    }),
-                    Duration::from_secs(30),
-                )
-                .await?;
-            *session = resp
-                .get("result")
-                .and_then(|r| r.get("session_id"))
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned);
-        }
-        session.clone()
-    }
-
-    /// Start one distinct Butler call session. The voice server outlives the
-    /// modal, so a permanent `butler:voice` binding collapses every opening
-    /// into one stale rail row/title. Interrupt the prior call, then create an
-    /// unkeyed session; subsequent turns reuse it through `ensure_session`.
-    pub async fn begin_session(&self) -> Option<String> {
-        let mut session = self.session.lock().await;
-        if let Some(previous) = session.as_deref() {
-            let _ = self
-                .call(
-                    "turn.interrupt",
-                    json!({"session_id": previous}),
-                    Duration::from_secs(5),
-                )
-                .await;
-        }
-        let response = self
-            .call(
-                "session.create",
-                json!({"capabilities": QUESTION_CAPABILITY}),
-                Duration::from_secs(30),
-            )
-            .await?;
-        *session = response
-            .get("result")
-            .and_then(|result| result.get("session_id"))
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
-        session.clone()
-    }
-
-    /// Match this child deacon to main chat's exact provider/model pair. The
-    /// first call probes its current model; later calls are no-ops until the
-    /// persisted chat selection changes.
+    /// Match this child deacon to the exact provider/model pair calls use. The
+    /// first call probes its current model; later calls are no-ops until that
+    /// choice changes. Never saved: it is the model of calls, not of chat.
     pub async fn sync_model(&self, desired: &str) -> Result<(), String> {
         let desired = desired.trim();
         if desired.is_empty() || desired.len() > 512 || desired.chars().any(char::is_control) {
@@ -222,7 +181,7 @@ impl DeaconRpc {
         let response = self
             .call(
                 "model.set",
-                json!({"model": desired}),
+                json!({"model": desired, "save": false}),
                 Duration::from_secs(10),
             )
             .await
@@ -245,3 +204,7 @@ impl DeaconRpc {
 #[cfg(test)]
 #[path = "deacon_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "deacon/tests/fake.rs"]
+pub(crate) mod fake;

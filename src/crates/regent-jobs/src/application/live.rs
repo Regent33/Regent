@@ -29,7 +29,9 @@ impl JobLedger {
             .live_jobs()
             .unwrap_or_default()
             .into_iter()
-            .filter(|job| job.deadline_at.is_some_and(|deadline| now >= deadline))
+            .filter(|job| {
+                !super::is_paused(job) && job.deadline_at.is_some_and(|deadline| now >= deadline)
+            })
             .collect()
     }
 

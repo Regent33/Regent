@@ -1,0 +1,120 @@
+/* Diagrams on the paper (shared/diagram, shared/ui/markdown/Drawing). The dots
+   lie on a canvas, the words and filled shapes over it in one SVG; both take
+   the drawing's own proportions, so no box stands around it. */
+.drawing {
+  position: relative;
+  aspect-ratio: var(--w) / var(--h);
+  /* As high as the window has room for, but never so small that its words are hard to read. */
+  width: min(100%, var(--w) * 1px, max(66dvh * var(--w) / var(--h), var(--w) * 0.88px));
+  margin-inline: auto;
+}
+.drawing > canvas,
+.drawing > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.drawing > svg {
+  overflow: visible;
+  font-family: var(--font-body);
+}
+.drawing .mono {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  white-space: pre;
+}
+.drawing text[data-clear] {
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.drawing g[data-piece] {
+  transition: opacity 0.28s;
+}
+.drawing g.fresh {
+  animation: piece-in 0.42s cubic-bezier(0.23, 1, 0.32, 1) var(--at) backwards;
+}
+@keyframes piece-in {
+  from {
+    opacity: 0;
+  }
+}
+/* While Regent talks about one piece, the others step back. */
+.drawing svg[data-lit] g[data-piece]:not(.lit) {
+  opacity: 0.68;
+}
+
+.drawing-3d {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: min(460px, 58dvh);
+}
+.drawing-3d > canvas {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  cursor: grab;
+  touch-action: pan-y;
+  border-radius: 12px;
+  outline-offset: -6px;
+}
+.drawing-3d > canvas:active {
+  cursor: grabbing;
+}
+.drawing-3d > p {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 17px;
+  font-weight: 640;
+  color: var(--text-secondary);
+}
+.drawing-3d > p > span:last-child {
+  font-size: 22px;
+  color: var(--text-primary);
+}
+
+/* Butler's stage: as large as fits between the title and what is said. What is
+   larger than that, fades out softly at the top and the bottom. */
+.drawing-window {
+  --edge: 18px;
+  mask-image: linear-gradient(transparent, #000 var(--edge), #000 calc(100% - var(--edge)), transparent);
+}
+.drawing-stage {
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: safe center;
+  padding-block: 22px;
+}
+/* Never so small that its words can't be read: a tall one is moved instead, to
+   the piece Regent talks about (Drawing). */
+.drawing-stage .drawing {
+  width: min(100cqw, var(--w) * 1.5px, max(100cqh * var(--w) / var(--h), var(--w) * 0.8px));
+  transition: translate 0.6s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.drawing-stage .drawing-3d {
+  height: 100cqh;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawing-stage .drawing {
+    transition: none;
+  }
+}
+/* Beside the pointer, over another app: small. */
+.drawing-card .drawing {
+  /* Low where it can be; a tall one gets the height its words need. */
+  width: min(100%, var(--w) * 1px, max(42dvh * var(--w) / var(--h), min(var(--w) * 0.86px, 70dvh * var(--w) / var(--h))));
+}
+.drawing-card .drawing-3d {
+  height: min(340px, 42dvh);
+}
+/* Room for a diagram whose code is still on its way. */
+.drawing-wait {
+  height: 220px;
+}

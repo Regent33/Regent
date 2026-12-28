@@ -100,9 +100,9 @@ impl<T: McpTransport> NexusServer<T> {
             "initialize" => Ok(serde_json::json!({
                 "protocolVersion": self.server_card.protocol_version,
                 "serverInfo": { "name": self.server_card.name, "version": self.server_card.version },
-                "capabilities": { "tools": {}, "prompts": {}, "resources": {} }
+                "capabilities": { "tools": {} }
             })),
-            "ping" => Ok(serde_json::json!({ "pong": true })),
+            "ping" => Ok(serde_json::json!({})),
             "tools/list" => {
                 let tools = self
                     .tools

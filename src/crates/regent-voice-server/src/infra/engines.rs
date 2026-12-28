@@ -12,17 +12,81 @@ pub trait AsrEngine: Send + Sync {
     /// Transcribe an audio container's bytes (WAV from the call UI).
     /// `language` is a hint, `None` = auto.
     fn transcribe(&self, audio: &[u8], language: Option<&str>) -> Result<String, String>;
+
+    /// An interactive turn may have already prepared a local result.
+    fn transcribe_call(
+        &self,
+        audio: &[u8],
+        language: Option<&str>,
+        prepared: &mut dyn FnMut() -> Option<String>,
+    ) -> Result<String, String> {
+        prepared().map_or_else(|| self.transcribe(audio, language), Ok)
+    }
+
+    /// Local-only recognizer and language setting. Never speculate on a hosted provider.
+    fn local_preview(&self) -> Option<(Arc<dyn AsrEngine>, Option<String>)> {
+        None
+    }
+
+    /// The recognizer on this computer, whichever one calls use.
+    fn on_this_computer(&self) -> Option<Arc<dyn AsrEngine>> {
+        None
+    }
+
+    /// True while turns go to a hosted listener: the startup warm-up then
+    /// skips, so it never spends the owner's key on silence.
+    fn hosted_active(&self) -> bool {
+        false
+    }
+
+    /// A turn is coming: open the connection it will need. Blocks.
+    fn warm(&self) {}
+
+    /// Give the model's memory back; the next turn loads it again.
+    fn unload(&self) {}
+
+    /// Load it again now, before a turn has to wait for it. Blocks.
+    fn wake(&self) {}
+}
+
+pub enum CallAudio {
+    Whole(AudioBuffer),
+    Stream(Box<dyn Iterator<Item = Result<AudioBuffer, String>> + Send>),
+}
+
+impl From<AudioBuffer> for CallAudio {
+    fn from(audio: AudioBuffer) -> Self {
+        Self::Whole(audio)
+    }
 }
 
 /// Text → speech. Blocking (called via `spawn_blocking`).
 pub trait TtsEngine: Send + Sync {
     fn synthesize(&self, text: &str) -> Result<AudioBuffer, String>;
 
+    /// A call can start playing before the whole sentence is ready. `soon`:
+    /// the caller is about to hear nothing.
+    fn sentence(&self, text: &str, _soon: bool) -> Result<CallAudio, String> {
+        self.synthesize(text).map(Into::into)
+    }
+
+    /// A sentence is coming: open the connection it will need. Blocks.
+    fn warm(&self) {}
+
+    /// Startup must never spend a hosted key or invoke a cloud fallback.
+    fn local_warmup(&self) -> Option<&dyn TtsEngine> {
+        None
+    }
+
     /// Stable identity for audio that may be cached. Engines with live voice
     /// settings must include every setting that changes synthesized output.
     fn cache_key(&self) -> String {
         "default".to_owned()
     }
+
+    /// Both as in [`AsrEngine`].
+    fn unload(&self) {}
+    fn wake(&self) {}
 }
 
 /// The loaded engine pair — either may be absent, with the reason kept for
@@ -50,6 +114,31 @@ impl Engines {
         self.asr.is_some() && self.tts.is_some()
     }
 
+    /// A turn is coming: whoever is on the network gets their connection now.
+    pub fn warm(&self) {
+        if let Some(asr) = self.asr.clone() {
+            tokio::task::spawn_blocking(move || asr.warm());
+        }
+        if let Some(tts) = self.tts.clone() {
+            tokio::task::spawn_blocking(move || tts.warm());
+        }
+    }
+
+    /// The local models leave memory, or come back in the background.
+    pub fn unload(&self) {
+        self.asr.iter().for_each(|asr| asr.unload());
+        self.tts.iter().for_each(|tts| tts.unload());
+    }
+
+    pub fn wake(&self) {
+        if let Some(asr) = self.asr.clone() {
+            tokio::task::spawn_blocking(move || asr.wake());
+        }
+        if let Some(tts) = self.tts.clone() {
+            tokio::task::spawn_blocking(move || tts.wake());
+        }
+    }
+
     /// Load the local engines this build carries. Heavy (model load + a
     /// possible first-run download) — call off the request path. `progress`
     /// receives live status lines (surfaced via /health and the call UI).
@@ -58,7 +147,7 @@ impl Engines {
     pub fn from_env_with(progress: &dyn Fn(String)) -> Self {
         #[cfg(feature = "local-onnx")]
         {
-            load_local(progress)
+            super::local::load(progress)
         }
         #[cfg(not(feature = "local-onnx"))]
         {
@@ -122,80 +211,6 @@ pub fn probe_whisper(dir: &Path) -> Option<ModelFiles> {
     })
 }
 
-#[cfg(feature = "local-onnx")]
-fn load_local(progress: &dyn Fn(String)) -> Engines {
-    use crate::infra::sherpa::{KokoroEngine, WhisperAsr};
-
-    let base = models_dir();
-    let size = std::env::var("REGENT_WHISPER_SIZE").unwrap_or_else(|_| "small".into());
-    // First run: fetch the sherpa bundles (skips folders that exist).
-    let mut notes: Vec<String> = crate::infra::download::ensure_models(&base, &size, progress);
-    progress("loading local engines (whisper + kokoro)…".into());
-
-    let whisper_dir = std::env::var("REGENT_WHISPER_DIR").map_or_else(
-        |_| base.join(format!("sherpa-onnx-whisper-{size}")),
-        PathBuf::from,
-    );
-    let asr: Option<Arc<dyn AsrEngine>> = match probe_whisper(&whisper_dir) {
-        Some(files) => match WhisperAsr::load(&files) {
-            Ok(engine) => Some(Arc::new(engine)),
-            Err(e) => {
-                notes.push(format!("whisper load failed: {e}"));
-                None
-            }
-        },
-        None => {
-            notes.push(format!(
-                "no whisper model in {} (put an extracted sherpa-onnx whisper release there, \
-                 or set REGENT_WHISPER_DIR)",
-                whisper_dir.display()
-            ));
-            None
-        }
-    };
-
-    let kokoro_dir = std::env::var("REGENT_KOKORO_DIR")
-        .map_or_else(|_| base.join("kokoro-en-v0_19"), PathBuf::from);
-    let tts: Option<Arc<dyn TtsEngine>> = match KokoroEngine::load(&kokoro_dir) {
-        Ok(engine) => Some(Arc::new(engine)),
-        Err(e) => {
-            notes.push(format!(
-                "{e} (extract a sherpa-onnx kokoro release there, or set \
-                                REGENT_KOKORO_DIR)"
-            ));
-            None
-        }
-    };
-
-    Engines {
-        asr,
-        tts,
-        note: if notes.is_empty() {
-            "local engines ready".into()
-        } else {
-            notes.join(" · ")
-        },
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn whisper_probe_prefers_int8_and_needs_all_three_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let touch = |n: &str| std::fs::write(dir.path().join(n), b"x").unwrap();
-        touch("tiny.en-encoder.onnx");
-        touch("tiny.en-decoder.onnx");
-        assert!(probe_whisper(dir.path()).is_none(), "tokens missing");
-        touch("tiny.en-tokens.txt");
-        touch("tiny.en-encoder.int8.onnx");
-        let files = probe_whisper(dir.path()).unwrap();
-        assert!(
-            files.encoder.ends_with("tiny.en-encoder.int8.onnx"),
-            "int8 preferred"
-        );
-        assert!(files.decoder.ends_with("tiny.en-decoder.onnx"));
-    }
-}
+#[path = "tests/engines.rs"]
+mod tests;

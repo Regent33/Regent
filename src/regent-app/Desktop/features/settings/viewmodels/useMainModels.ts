@@ -1,11 +1,11 @@
 'use client';
 // Main models — the Primary + ordered Fallbacks chain the deacon runs chat
-// through (config `agents_defaults`). Each entry is a {provider, model} where
-// provider is a NAME from config.providers (carrying its base_url + key). Reads
-// config.get once; writes the whole primary/fallbacks value via the validated
-// config.set. Applies on the next deacon start (its note renders verbatim).
-import { useCallback, useEffect, useState } from 'react';
-import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+// through (config `agents_defaults`). Each entry is a {provider, model}; provider
+// is a NAME from config.providers (carrying its base_url + key). Reads config.get
+// once; writes the whole value via config.set, which holds from the next message.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { deaconRead, deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { t } from '@/shared/i18n/t';
 import { subscribe } from '@/shared/state/deaconBus';
 
 export interface ModelRef {
@@ -20,7 +20,12 @@ export interface ProviderOption {
   readonly models: readonly string[];
   /** The env var this provider reads its key from (config api_key_env). */
   readonly keyEnv?: string;
+  /** Signed in to, not keyed: the owner's ChatGPT plan. */
+  readonly plan?: boolean;
 }
+
+/** What a provider is called in a list. */
+export const providerName = (p: ProviderOption): string => (p.plan === true ? t().settings.plans.name : p.name);
 
 export interface KeySlot {
   readonly slot: number;
@@ -36,6 +41,7 @@ export interface MainModelsState {
   readonly note?: string;
   readonly setPrimary: (ref: ModelRef) => void;
   readonly setFallbacks: (refs: readonly ModelRef[]) => void;
+  readonly refresh: () => void; // re-read config + catalogs (a provider was added)
   /** Stored key slots for a provider (slot 1 = active); >1 enables the picker. */
   readonly keySlotsFor: (provider: string) => readonly KeySlot[];
   /** Swap numbered slot N into the provider's active key (env.activate). */
@@ -66,14 +72,11 @@ interface EnvRow {
   readonly masked?: string;
 }
 
-/** Effective model catalogs per provider name from the deacon `providers.models`
- *  op. Empty when the op is missing (older deacon) or errors — the caller then
- *  falls back to config-listed models only, surfacing no error. */
-async function fetchCatalog(): Promise<Record<string, readonly string[]>> {
-  const r = await deaconRequest('providers.models', {});
-  if (!r.ok || typeof r.value !== 'object' || r.value === null) return {};
+/** Model lists per provider name, from `providers.models`. */
+function toCatalog(raw: unknown): Record<string, readonly string[]> {
+  if (typeof raw !== 'object' || raw === null) return {};
   const out: Record<string, readonly string[]> = {};
-  for (const [name, models] of Object.entries(r.value as Record<string, unknown>)) {
+  for (const [name, models] of Object.entries(raw as Record<string, unknown>)) {
     if (Array.isArray(models)) {
       // Blanks render as an unpickable empty option (bug #9's poisoned-config
       // symptom) — drop them here too so older deacons stay clean.
@@ -84,7 +87,14 @@ async function fetchCatalog(): Promise<Record<string, readonly string[]>> {
 }
 
 export function useMainModels(): MainModelsState {
-  const [providers, setProviders] = useState<readonly ProviderOption[]>([]);
+  const [configured, setConfigured] = useState<readonly ProviderOption[]>([]);
+  const [catalog, setCatalog] = useState<Record<string, readonly string[]>>({});
+  // The effective list per provider (its own `models:` first, then what its kind
+  // offers); until it is there, or with an older engine, the config's own.
+  const providers = useMemo(
+    () => configured.map((p) => ({ ...p, models: catalog[p.name] ?? p.models })),
+    [configured, catalog],
+  );
   const [primary, setPrimaryState] = useState<ModelRef>();
   const [fallbacks, setFallbacksState] = useState<readonly ModelRef[]>([]);
   const [envKeys, setEnvKeys] = useState<readonly EnvRow[]>([]);
@@ -107,9 +117,8 @@ export function useMainModels(): MainModelsState {
   // Stored key rows — which slots exist per env var (masked only, no values).
   useEffect(() => {
     if (!isTauri()) return;
-    let alive = true;
-    void deaconRequest('env.list', {}).then((r) => {
-      if (!alive || !r.ok) return;
+    return deaconRead('env.list', {}, (r) => {
+      if (!r.ok) return;
       const v = (r.value ?? {}) as Record<string, unknown>;
       const list = Array.isArray(v.keys) ? v.keys : [];
       setEnvKeys(
@@ -121,9 +130,6 @@ export function useMainModels(): MainModelsState {
         }),
       );
     });
-    return () => {
-      alive = false;
-    };
   }, [envReload]);
 
   useEffect(() => {
@@ -131,35 +137,26 @@ export function useMainModels(): MainModelsState {
       setLoading(false);
       return;
     }
-    let alive = true;
-    void deaconRequest('config.get', {}).then(async (r) => {
-      if (!alive) return;
+    // The lists of models follow: servers on this computer are asked for them,
+    // and the page need not wait for one that doesn't answer.
+    const stopCatalog = deaconRead('providers.models', {}, (r) => setCatalog(r.ok ? toCatalog(r.value) : {}));
+    const stopConfig = deaconRead<Record<string, unknown>>('config.get', {}, (r) => {
       if (!r.ok) {
         setError(r.error.message);
         setLoading(false);
         return;
       }
-      const cfg = r.value as Record<string, unknown>;
-      const map = (cfg.providers ?? {}) as Record<string, { models?: unknown; api_key_env?: unknown }>;
-      // Effective per-provider catalog (deacon `providers.models`): the
-      // provider's own `models:` entries first, then its KIND's curated
-      // defaults merged in (ollama.com-based providers get the hosted list) —
-      // so the dropdown always offers the full pickable catalog. An older
-      // deacon lacks this op (method-not-found) → we keep the config-listed
-      // models only, no error.
-      const catalog = await fetchCatalog();
-      if (!alive) return;
-      setProviders(
-        Object.entries(map).map(([name, spec]) => {
-          const configured = Array.isArray(spec?.models)
+      const cfg = r.value;
+      const map = (cfg.providers ?? {}) as Record<string, { models?: unknown; api_key_env?: unknown; kind?: unknown }>;
+      setConfigured(
+        Object.entries(map).map(([name, spec]) => ({
+          name,
+          models: Array.isArray(spec?.models)
             ? spec.models.filter((m): m is string => typeof m === 'string' && m.trim() !== '')
-            : [];
-          return {
-            name,
-            models: catalog[name] ?? configured,
-            keyEnv: typeof spec?.api_key_env === 'string' ? spec.api_key_env : undefined,
-          };
-        }),
+            : [],
+          plan: spec?.kind === 'chatgpt',
+          keyEnv: typeof spec?.api_key_env === 'string' ? spec.api_key_env : undefined,
+        })),
       );
       const ad = (cfg.agents_defaults ?? {}) as Record<string, unknown>;
       const primaryRef = toRef(ad.primary);
@@ -183,7 +180,8 @@ export function useMainModels(): MainModelsState {
       setLoading(false);
     });
     return () => {
-      alive = false;
+      stopCatalog();
+      stopConfig();
     };
   }, [cfgReload]);
 
@@ -192,7 +190,7 @@ export function useMainModels(): MainModelsState {
     void deaconRequest('config.set', { path, value }).then((r) => {
       if (!r.ok) setError(r.error.message);
       else {
-        setNote((r.value as { note?: string }).note);
+        setNote(t().settings.saved);
         setCfgReload((n) => n + 1); // pick up an adopted custom model
       }
     });
@@ -208,6 +206,7 @@ export function useMainModels(): MainModelsState {
     [write],
   );
 
+  const refresh = useCallback(() => setCfgReload((n) => n + 1), []);
   const keySlotsFor = useCallback(
     (provider: string): readonly KeySlot[] => {
       const base = providers.find((p) => p.name === provider)?.keyEnv;
@@ -227,7 +226,7 @@ export function useMainModels(): MainModelsState {
     if (base === undefined) return;
     void deaconRequest('env.activate', { name: base, slot }).then((r) => {
       if (!r.ok) setError(r.error.message);
-      else setNote((r.value as { note?: string }).note);
+      else setNote(t().settings.saved);
       setEnvReload((n) => n + 1); // masks moved between slots — resync
     });
   }, [providers]);
@@ -241,6 +240,7 @@ export function useMainModels(): MainModelsState {
     note,
     setPrimary,
     setFallbacks,
+    refresh,
     keySlotsFor,
     activateKey,
   };

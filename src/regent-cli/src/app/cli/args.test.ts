@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { extractProfile, looksLikeOption, parseFlags, unknownFlags } from "./args.ts";
+import { extractSpace, looksLikeOption, parseFlags, unknownFlags } from "./args.ts";
 
 const ok = (profile: string, rest: string[], commandIsLiteral = false) => ({
   profile,
@@ -8,35 +8,35 @@ const ok = (profile: string, rest: string[], commandIsLiteral = false) => ({
   error: null,
 });
 
-test("extractProfile pulls -p, --profile, and --profile=, leaving the rest", () => {
-  expect(extractProfile(["-p", "work", "model", "set", "x"])).toEqual(
+test("extractSpace pulls -p, --profile, and --profile=, leaving the rest", () => {
+  expect(extractSpace(["-p", "work", "model", "set", "x"])).toEqual(
     ok("work", ["model", "set", "x"]),
   );
-  expect(extractProfile(["sessions", "--profile=home", "list"])).toEqual(
+  expect(extractSpace(["sessions", "--profile=home", "list"])).toEqual(
     ok("home", ["sessions", "list"]),
   );
-  expect(extractProfile(["doctor"])).toEqual(ok("", ["doctor"]));
+  expect(extractSpace(["doctor"])).toEqual(ok("", ["doctor"]));
 });
 
 test("`--` ends option parsing and everything after it stays literal", () => {
-  expect(extractProfile(["--", "-p", "work"])).toEqual(ok("", ["-p", "work"], true));
+  expect(extractSpace(["--", "-p", "work"])).toEqual(ok("", ["-p", "work"], true));
   // The flag before the terminator is still a flag.
-  expect(extractProfile(["-p", "work", "--", "--profile=nope"])).toEqual(
+  expect(extractSpace(["-p", "work", "--", "--profile=nope"])).toEqual(
     ok("work", ["--profile=nope"], true),
   );
   // A terminator AFTER the command does not make the command literal: the
   // mistyped option before it must still be diagnosed as an option.
-  expect(extractProfile(["--nosuchopt", "--", "x"])).toEqual(ok("", ["--nosuchopt", "x"]));
+  expect(extractSpace(["--nosuchopt", "--", "x"])).toEqual(ok("", ["--nosuchopt", "x"]));
 });
 
 test("a --profile without a value is a usage error, not a profile named --help", () => {
   for (const argv of [["-p"], ["--profile"], ["--profile", "--help"], ["--profile="]]) {
-    const r = extractProfile(argv);
-    expect(r.error).toContain("requires a profile name");
+    const r = extractSpace(argv);
+    expect(r.error).toContain("needs a name");
     expect(r.rest).toEqual([]);
   }
   // A profile that merely looks numeric is still a value, not an option.
-  expect(extractProfile(["-p", "-5", "status"])).toEqual(ok("-5", ["status"]));
+  expect(extractSpace(["-p", "-5", "status"])).toEqual(ok("-5", ["status"]));
 });
 
 test("looksLikeOption separates options from stdin, terminators and numbers", () => {
@@ -77,4 +77,17 @@ test("parseFlags ignores unknown flags", () => {
   const r = parseFlags(["list", "--bogus", "x", "--limit", "5"], { limit: { type: "string" } });
   expect(r.values).toEqual({ limit: "5" });
   expect(r.positionals).toEqual(["list", "x"]);
+});
+
+test("`--` ends a command's own options too", () => {
+  const spec = { json: { type: "boolean" } } as const;
+  const r = parseFlags(["--json", "--", "--help", "me"], spec);
+  expect(r).toEqual({ values: { json: true }, positionals: ["--help", "me"] });
+});
+
+test("words that begin with a dash are words", () => {
+  for (const words of ["- buy milk", "-- urgent", "---", "-> next"]) {
+    expect([words, looksLikeOption(words)]).toEqual([words, false]);
+  }
+  expect(looksLikeOption("--name=my job")).toBe(true);
 });

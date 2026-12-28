@@ -1,136 +1,75 @@
-// The icon set — one inline-SVG component per glyph, stroke = currentColor.
-// No icon library; add a glyph here when a surface first needs it.
-import type { SVGProps } from 'react';
+// The icon set: one inline-SVG component per glyph, stroke = currentColor,
+// from Tabler Icons (MIT, (c) Paweł Kuna). No icon library: copy the paths of a
+// glyph here when a surface first needs it. Only the Butler mark is Regent's own.
+import { base, type IconProps } from '@/shared/ui/iconBase';
+import { glyph } from '@/shared/ui/iconsShell';
 
-type IconProps = SVGProps<SVGSVGElement>;
+export {
+  CameraBlackIcon,
+  CameraIcon,
+  CameraOffIcon,
+  HangUpIcon,
+  KeyboardIcon,
+  MicIcon,
+  MicOffIcon,
+  ScreenIcon,
+  SendIcon,
+  StopIcon,
+} from '@/shared/ui/iconsMedia';
 
-const base = (props: IconProps) => ({
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  strokeWidth: 1.75,
-  strokeLinecap: 'round' as const,
-  strokeLinejoin: 'round' as const,
-  className: props.className ?? 'size-4',
-  'aria-hidden': true,
-  ...props,
-});
+export {
+  ArrowLeftIcon,
+  DownloadIcon,
+  HistoryIcon,
+  PauseIcon,
+  PlayIcon,
+  RepeatIcon,
+} from '@/shared/ui/iconsPlayback';
 
-export const PlusIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M12 5v14M5 12h14" />
-  </svg>
+export { AddIcon as PlusIcon, BinIcon as TrashIcon, CodeFileIcon as CodeIcon } from '@/shared/ui/iconsPages';
+export { WorkspaceIcon as FolderIcon } from '@/shared/ui/iconsSettings';
+
+export const SearchIcon = glyph(
+  'M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0',
+  'M21 21l-6 -6',
 );
-
-export const SearchIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <circle cx="11" cy="11" r="7" />
-    <path d="m20 20-3.5-3.5" />
-  </svg>
+export const WrenchIcon = glyph('M7 10h3v-3l-3.5 -3.5a6 6 0 0 1 8 8l6 6a2 2 0 0 1 -3 3l-6 -6a6 6 0 0 1 -8 -8l3.5 3.5');
+export const FileIcon = glyph(
+  'M14 3v4a1 1 0 0 0 1 1h4',
+  'M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2',
 );
-
-export const WrenchIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M14.7 6.3a4.5 4.5 0 0 0-6 5.6L3 17.6V21h3.4l5.7-5.7a4.5 4.5 0 0 0 5.6-6L14.6 12l-2.6-2.6 2.7-3.1Z" />
-  </svg>
+export const NewFileIcon = glyph(
+  'M14 3v4a1 1 0 0 0 1 1h4',
+  'M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2',
+  'M12 11l0 6',
+  'M9 14l6 0',
 );
-
-export const TrashIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M4 7h16M9 7V4h6v3m-8 0 1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13" />
-  </svg>
+export const NewFolderIcon = glyph(
+  'M12 19h-7a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v3.5',
+  'M16 19h6',
+  'M19 16v6',
 );
-
-export const MessageIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z" />
-  </svg>
+export const PinIcon = glyph(
+  'M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4',
+  'M9 15l-4.5 4.5',
+  'M14.5 4l5.5 5.5',
 );
-
-export const FileIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7l-4-4Z" />
-    <path d="M14 3v4h4" />
-  </svg>
+export const MapPinIcon = glyph(
+  'M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0',
+  'M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0',
 );
-
-export const PinIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M12 17v5M7 4h10l-1.5 6.5L18 13H6l2.5-2.5L7 4Z" />
-  </svg>
+export const ChevronDownIcon = glyph('M6 9l6 6l6 -6');
+export const MinusIcon = glyph('M5 12l14 0');
+export const SquareIcon = glyph('M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14');
+export const CloseIcon = glyph(
+  'M18 6l-12 12',
+  'M6 6l12 12',
 );
-
-export const ChevronDownIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="m6 9 6 6 6-6" />
-  </svg>
-);
-
-export const AudioIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M11 5 6 9H3v6h3l5 4V5ZM16 9a4 4 0 0 1 0 6M19 7a8 8 0 0 1 0 10" />
-  </svg>
-);
-
-export const UserIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <circle cx="12" cy="8" r="4" />
-    <path d="M4 21a8 8 0 0 1 16 0" />
-  </svg>
-);
-
-export const GearIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <circle cx="12" cy="12" r="3" />
-    <path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.5-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.4-2-1.6c.06-.4.1-.8.1-1.2Z" />
-  </svg>
-);
-
-export const PanelRightIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <rect x="3" y="4" width="18" height="16" rx="2" />
-    <path d="M15 4v16" />
-  </svg>
-);
-
-export const PanelLeftIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <rect x="3" y="4" width="18" height="16" rx="2" />
-    <path d="M9 4v16" />
-  </svg>
-);
-
-export const MinusIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M5 12h14" />
-  </svg>
-);
-
-export const SquareIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <rect x="6" y="6" width="12" height="12" rx="1" />
-  </svg>
-);
-
-export const CloseIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="m6 6 12 12M18 6 6 18" />
-  </svg>
-);
-
-export const CodeIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="m8 7-5 5 5 5M16 7l5 5-5 5M13 4l-2 16" />
-  </svg>
-);
-
-// The bottom panel's toggle. A prompt chevron plus a command line inside a
-// window — the standard terminal glyph, so it reads without a label.
-export const TerminalIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <rect x="2" y="4" width="20" height="16" rx="2" />
-    <path d="m7 9 2.5 2.5L7 14M12.5 15H17" />
-  </svg>
+/** The bottom panel's toggle. */
+export const TerminalIcon = glyph(
+  'M8 9l3 3l-3 3',
+  'M13 15l3 0',
+  'M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2l0 -12',
 );
 
 export const ButlerIcon = (p: IconProps) => (
@@ -141,125 +80,41 @@ export const ButlerIcon = (p: IconProps) => (
   </svg>
 );
 
-export const ErrorIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v6M12 16.5v.5" />
-  </svg>
+export const ErrorIcon = glyph(
+  'M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0',
+  'M12 8v4',
+  'M12 16h.01',
 );
-
-export const PaperclipIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M18.5 10.5 10 19a4 4 0 0 1-5.5-5.8l9-9a3 3 0 0 1 4.5 4l-9 9a2 2 0 1 1-3-2.7l8-8" />
-  </svg>
+export const PaperclipIcon = glyph('M15 7l-6.5 6.5a1.5 1.5 0 0 0 3 3l6.5 -6.5a3 3 0 0 0 -6 -6l-6.5 6.5a4.5 4.5 0 0 0 9 9l6.5 -6.5');
+export const CopyIcon = glyph(
+  'M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666',
+  'M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1',
 );
-
-export const MicIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <rect x="9" y="2" width="6" height="12" rx="3" />
-    <path d="M5 10a7 7 0 0 0 14 0M12 21v-3M9 21h6" />
-  </svg>
+export const CheckIcon = glyph('M5 12l5 5l10 -10');
+/** The branch a chat works on. */
+export const WorktreeIcon = glyph(
+  'M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+  'M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+  'M15 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+  'M7 8l0 8',
+  'M9 18h6a2 2 0 0 0 2 -2v-5',
+  'M14 14l3 -3l3 3',
 );
-
-export const MicOffIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M9 6v4a3 3 0 0 0 5.2 2M15 9V5a3 3 0 0 0-5.1-2.1M5 10a7 7 0 0 0 11.7 5.2M19 10a7 7 0 0 1-.7 3.1M12 18v3M9 21h6M3 3l18 18" />
-  </svg>
+/** Make this fill the window. */
+export const ExpandIcon = glyph(
+  'M4 8v-2a2 2 0 0 1 2 -2h2',
+  'M4 16v2a2 2 0 0 0 2 2h2',
+  'M16 4h2a2 2 0 0 1 2 2v2',
+  'M16 20h2a2 2 0 0 0 2 -2v-2',
 );
-
-export const KeyboardIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <rect x="3" y="5" width="18" height="14" rx="2" />
-    <path d="M7 9h.01M11 9h.01M15 9h.01M19 9h.01M7 13h.01M11 13h.01M15 13h.01M19 13h.01M8 16h8" />
-  </svg>
+/** Give the space back. */
+export const CollapseIcon = glyph(
+  'M15 19v-2a2 2 0 0 1 2 -2h2',
+  'M15 5v2a2 2 0 0 0 2 2h2',
+  'M5 15h2a2 2 0 0 1 2 2v2',
+  'M5 9h2a2 2 0 0 0 2 -2v-2',
 );
-
-export const SendIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M12 19V5M5 12l7-7 7 7" />
-  </svg>
-);
-
-export const StopIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <rect x="7" y="7" width="10" height="10" rx="1.5" />
-  </svg>
-);
-
-export const CopyIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <rect x="9" y="9" width="12" height="12" rx="1.5" />
-    <path d="M6 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V6" />
-  </svg>
-);
-
-export const CheckIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="m5 12.5 5 5L19 7" />
-  </svg>
-);
-
-export const GraphIcon = (p: IconProps) => (
-  // Knowledge-graph mark (assets/knowledge-graph-svgrepo-com.svg) — filled,
-  // unlike the stroke set, so it sets its own fill and skips `base`.
-  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={p.className ?? 'size-4'} {...p}>
-    <path d="M3.5 12c.015 0 .028-.004.042-.004l.94 4.226a2.497 2.497 0 1 0 3.345 3.173l7.182 1.197a2.491 2.491 0 1 0 3.527-2.36l1.902-8.238c.021 0 .04.006.062.006a2.5 2.5 0 1 0-2.03-3.95l-4.53-2.012a2.5 2.5 0 1 0-4.692.528L5.151 7.637A2.495 2.495 0 1 0 3.5 12zm1.018-.222a2.51 2.51 0 0 0 1.26-1.26l4.226.94c0 .014-.004.027-.004.042a2.484 2.484 0 0 0 .416 1.377l-3.54 3.54A2.483 2.483 0 0 0 5.5 16c-.014 0-.028.004-.042.004zm7.184-2.635a2.501 2.501 0 0 0-1.48 1.339l-4.226-.94c0-.014.004-.027.004-.042a2.472 2.472 0 0 0-.247-1.065l4.096-3.072a2.477 2.477 0 0 0 1.457.617zM14 11v1a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1zm1.173 8.605L7.99 18.408a2.483 2.483 0 0 0-.407-1.285l3.54-3.54a2.405 2.405 0 0 0 2.123.29l2.632 4.74a2.494 2.494 0 0 0-.706.992zM6 20H5a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1zm13 0v1a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1zm-1.438-1.994c-.02 0-.04-.006-.062-.006a2.466 2.466 0 0 0-.747.127l-2.632-4.74a2.411 2.411 0 0 0 .784-2.53l3.638-1.82a2.502 2.502 0 0 0 .92.731zM20 6h1a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm-1.939.963a2.301 2.301 0 0 0 .034 1.18l-3.638 1.82a2.483 2.483 0 0 0-1.763-.943l-.396-3.163a2.499 2.499 0 0 0 1.231-.908zM10 4V3a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1zM2 9a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>
-  </svg>
-);
-
-export const WorktreeIcon = (p: IconProps) => (
-  // Git-worktree mark: a trunk branching to two leaves — the panel's "this
-  // session's tree" affordance next to the Files label.
-  <svg {...base(p)}>
-    <circle cx="6" cy="5" r="2" />
-    <circle cx="18" cy="12" r="2" />
-    <circle cx="6" cy="19" r="2" />
-    <path d="M6 7v10" />
-    <path d="M6 12h10" />
-  </svg>
-);
-
-export const ExpandIcon = (p: IconProps) => (
-  // Four arrows pushing outward — "make this fill the window".
-  <svg {...base(p)}>
-    <path d="M4 9V4h5" />
-    <path d="M20 9V4h-5" />
-    <path d="M4 15v5h5" />
-    <path d="M20 15v5h-5" />
-  </svg>
-);
-
-export const CollapseIcon = (p: IconProps) => (
-  // The same arrows pulled inward — "give the chat its space back".
-  <svg {...base(p)}>
-    <path d="M9 4v5H4" />
-    <path d="M15 4v5h5" />
-    <path d="M9 20v-5H4" />
-    <path d="M15 20v-5h5" />
-  </svg>
-);
-
-export const NewFileIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h6" />
-    <path d="M14 3v4h4" />
-    <path d="M17 14v6" />
-    <path d="M14 17h6" />
-  </svg>
-);
-
-export const NewFolderIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M3 7a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v5" />
-    <path d="M3 7v11a1 1 0 0 0 1 1h9" />
-    <path d="M17 15v6" />
-    <path d="M14 18h6" />
-  </svg>
-);
-
-export const RefreshIcon = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M20 11a8 8 0 1 0-.9 4.5" />
-    <path d="M20 5v6h-6" />
-  </svg>
+export const RefreshIcon = glyph(
+  'M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4',
+  'M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4',
 );

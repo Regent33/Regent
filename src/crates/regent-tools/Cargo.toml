@@ -11,10 +11,16 @@ regent-kernel = { path = "../regent-kernel" }
 regent-graph = { path = "../regent-graph" }
 regent-skills = { path = "../regent-skills" }
 regent-store = { path = "../regent-store" }
+regent-media = { path = "../regent-media" }
+# Part H: the terminal runs each session's commands in its sandbox.
+regent-sandbox = { path = "../regent-sandbox" }
 async-trait.workspace = true
 base64.workspace = true
 chrono.workspace = true
 regex.workspace = true
+# `setup_ffmpeg`: check the pinned download hash, stage the zip.
+sha2.workspace = true
+tempfile.workspace = true
 reqwest.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
@@ -24,19 +30,22 @@ tracing.workspace = true
 uuid.workspace = true
 walkdir.workspace = true
 or-mcp.workspace = true
+# OAuth discovery, PKCE, refresh and native credential storage for MCP.
+rmcp = { version = "=3.16.0", default-features = false, features = ["client", "auth", "reqwest"] }
+keyring-core = "=1.1.0"
 futures.workspace = true
 # `read_document` (office/PDF text extraction — no Python dependency).
-zip = { version = "8", default-features = false, features = ["deflate"] }
-calamine = "0.36"
+zip = { version = "9.1", default-features = false, features = ["deflate"] }
+calamine = "0.41"
 pdf-extract = "0.12"
 # OCR rung for scanned/image documents: PP-OCR det+cls+rec over the same ort
 # runtime fastembed already brings in; models cached under ~/.regent/models.
 # Vendored: upstream pins ort rc.10/ndarray 0.16, incompatible with fastembed's.
 paddle-ocr-rs = { path = "../paddle-ocr-rs" }
-image = "0.25"
+image.workspace = true
 lopdf = "0.44"
 docx-rs = "0.4.22"
-rust_xlsxwriter = "0.96.0"
+rust_xlsxwriter = "0.107"
 # Report/deck HTML templating for the create_document renderer pipeline.
 tera = "1"
 qrcode = "0.14.1"
@@ -49,9 +58,55 @@ chrono-tz = "0.10.4"
 # expression arrives from a model.
 fasteval = "0.2.4"
 rand.workspace = true
-regent-cron = { version = "0.1.1", path = "../regent-cron" }
+regent-cron = { path = "../regent-cron" }
+
+# `sandbox.status` reads whether the Windows tier's labels are on.
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
+
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+dbus-secret-service-keyring-store = { version = "=1.1.0", features = ["crypto-rust", "vendored"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "=1.1.0"
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_Display",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# The text reader built into Windows: words on the screen, exactly placed.
+windows = { version = "0.61", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Security_Cryptography",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Shell",
+] }
 
 [dev-dependencies]
+# Synthetic OAuth responses for the MCP client integration test.
+http = "1"
+tokio = { workspace = true, features = ["test-util"] }
 schemars.workspace = true
 tempfile.workspace = true
 # W8: the screening test asserts the detector is actually WIRED to the log —

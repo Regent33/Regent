@@ -55,17 +55,34 @@ fn render_finished(job: &JobRow, note: &mut String) {
              and offer to start it again.\n",
         );
     }
+    // The six-runner evening (2026-11-19): each inconclusive job was followed
+    // by a fresh runner nobody asked for.
+    if state == JobState::Inconclusive {
+        note.push_str(
+            "  Tell the user what it reported, and ask the user before starting another job \
+             for the same work.\n",
+        );
+    }
 }
 
+/// The model's only view of a live job, so it carries the ledger's progress:
+/// with just the age, the model invented "still reading and planning".
 fn render_live(job: &JobRow, now: f64, note: &mut String) {
     let mins = ((now - job.created_at).max(0.0) / 60.0) as u64;
-    match job.deadline_at {
-        Some(deadline) if now >= deadline => note.push_str(&format!(
-            "- OVERDUE ({mins}m, past its deadline): {}\n",
-            job.label
-        )),
-        _ => note.push_str(&format!("- STILL RUNNING ({mins}m): {}\n", job.label)),
-    }
+    let progress = match (job.step, job.last_activity.as_deref()) {
+        (0, _) => "no steps yet".to_owned(),
+        (step, Some(last)) => format!("step {step}, last: {last}"),
+        (step, None) => format!("step {step}"),
+    };
+    let headline = match job.deadline_at {
+        _ if super::is_paused(job) => format!("PAUSED ({mins}m, waiting for the user to resume it"),
+        Some(deadline) if now >= deadline => format!("OVERDUE ({mins}m, past its deadline"),
+        _ => format!("STILL RUNNING ({mins}m"),
+    };
+    note.push_str(&format!(
+        "- {headline}, {progress}): {} [{}; job.get for detail]\n",
+        job.label, job.id
+    ));
 }
 
 /// Builds the system note. Returns an empty string when there is nothing to

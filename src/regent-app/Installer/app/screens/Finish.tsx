@@ -1,41 +1,54 @@
-import { Button } from "@/app/ui/Button";
-import { LogoMark } from "@/app/ui/Logo";
-import type { InstallOptions } from "@/app/state";
+import { useEffect, useState } from "react";
+import { launchApp, reason } from "@/app/backend";
+import { isWindows, type InstallOptions } from "@/app/state";
+import { Poster } from "@/app/ui/Poster";
+import { Folder, Title } from "@/app/ui/Step";
+import { Button } from "@/shared/ui/Button";
+import { paper } from "@/shared/ui/dots/paper";
+
+/** A silent hello: how far his mouth opens, one after the other. */
+const HELLO = [1.3, 0.15, 1.15, 0.3, undefined];
 
 export function Finish({ options }: { options: InstallOptions }) {
-  // Starts the installed app and quits Setup. In the browser dev preview the
-  // Tauri import throws, so this is a no-op there.
-  const launch = async () => {
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("launch_app", { installDir: options.installDir });
-    } catch {
-      /* not running under Tauri */
-    }
+  const [error, setError] = useState("");
+  // Starts the installed app and closes Setup.
+  const launch = () => {
+    setError("");
+    launchApp(options.installDir).catch((e: unknown) => setError(reason(e)));
   };
+  useEffect(() => {
+    const ids = HELLO.map((open, i) => window.setTimeout(() => paper.dots?.speak(open), 1700 + i * 150));
+    return () => ids.forEach(clearTimeout);
+  }, []);
 
   return (
-    <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center pt-12 text-center">
-      <LogoMark className="h-28 w-28" />
-      <p className="mt-4 text-xs font-medium uppercase tracking-[0.2em] text-accent">
-        Installed
+    <Poster>
+      <Title className="text-[40px] leading-[1.08] font-[660] tracking-[-0.032em]">
+        Regent
+        <br />
+        is ready
+      </Title>
+      <p data-words className="mt-4 max-w-73 text-[13.5px] leading-[1.55] text-text-secondary">
+        {options.addToPath ? (
+          <>
+            Open the app to say hello, or type <span className="font-mono text-[12.5px]">regent</span> in a new terminal.
+          </>
+        ) : (
+          "Open the app to say hello."
+        )}
+        {isWindows && " You can always find it in the Start menu."}
       </p>
-      <h2 className="mt-2 font-display text-4xl text-text-primary">
-        You&apos;re all set
-      </h2>
-      <p className="mt-2 max-w-sm text-sm text-text-tertiary">
-        Regent is installed. Open the app, or run{" "}
-        <span className="font-mono text-text-secondary">regent</span> in a
-        terminal to start in the CLI.
+      <Button data-words className="mt-7 h-11 px-6! text-[15px]!" onClick={launch}>
+        Open Regent
+      </Button>
+      {error && (
+        <p data-words role="alert" className="mt-3 max-w-73 text-[13px] leading-relaxed break-words text-danger select-text">
+          Regent is installed, but it did not open: {error}
+        </p>
+      )}
+      <p data-words className="mt-6 max-w-73 text-xs leading-relaxed text-text-tertiary">
+        Installed in <Folder dir={options.installDir} />
       </p>
-      <div className="mt-8 flex gap-3">
-        <Button className="px-6" onClick={launch}>
-          Launch Regent
-        </Button>
-      </div>
-      <p className="mt-4 select-text break-all text-xs text-text-tertiary">
-        {options.installDir}
-      </p>
-    </div>
+    </Poster>
   );
 }

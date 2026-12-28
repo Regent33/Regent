@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Acceptance composition: 3840x2160, transparent, 60 fps, 10 s.
+     Three kinds of motion (CSS keyframes, requestAnimationFrame, a registered
+     timeline), real text, and large regions that stay transparent. -->
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  .title {
+    position: absolute; left: 240px; top: 200px;
+    font: 700 220px/1 "Segoe UI", Arial, sans-serif; color: #f5c542;
+    animation: rise 3s ease-out both;
+  }
+  @keyframes rise {
+    from { transform: translateY(160px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+  .bar {
+    position: absolute; left: 240px; top: 620px; height: 60px; width: 600px;
+    background: #2f80ed; animation: grow 10s linear both;
+  }
+  @keyframes grow { to { width: 3200px; } }
+  #runner { position: absolute; top: 1000px; width: 240px; height: 240px; background: #eb5757; border-radius: 40px; }
+  #pulse { position: absolute; left: 1600px; top: 1400px; width: 400px; height: 400px; border-radius: 50%; background: #27ae60; }
+  .note { position: absolute; left: 240px; top: 1900px; font: 400 96px/1 "Segoe UI", Arial, sans-serif; color: #ffffff; }
+</style>
+<div class="title">Regent 4K60</div>
+<div class="bar"></div>
+<div id="runner"></div>
+<div id="pulse"></div>
+<div class="note" id="note">frame clock</div>
+<script>
+  const runner = document.getElementById('runner');
+  const note = document.getElementById('note');
+  (function frame(t) {
+    runner.style.transform = 'translateX(' + (240 + (t / 10000) * 3000) + 'px)';
+    note.textContent = 'frame clock ' + (t / 1000).toFixed(2) + ' s';
+    requestAnimationFrame(frame);
+  })(0);
+  // The registered timeline: the API a GSAP timeline offers (pause, seek).
+  const pulse = document.getElementById('pulse');
+  window.__regentTimelines = [{
+    pause() {},
+    seek(s) {
+      const k = 0.5 + 0.5 * Math.sin(s * Math.PI);
+      pulse.style.transform = 'scale(' + (0.5 + k) + ')';
+      pulse.style.opacity = String(0.4 + 0.6 * k);
+    },
+  }];
+</script>

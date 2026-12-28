@@ -13,11 +13,11 @@ export async function voiceTest(client: IRpcClient): Promise<number> {
   );
   if (!res.ok) {
     printError(res.error.message);
-    out(style.grey("  check `regent voice status` — provider/key/server reachable?"));
+    out(style.grey("  check `regent voice status`: provider/key/server reachable?"));
     return 1;
   }
   const v = res.value;
-  out(style.pass(`✓ TTS works — ${v.provider} produced ${v.bytes} bytes of ${v.format} audio`));
+  out(style.pass(`✓ TTS works: ${v.provider} produced ${v.bytes} bytes of ${v.format} audio`));
   return 0;
 }
 
@@ -25,7 +25,6 @@ interface VoiceStatus {
   enabled: boolean;
   asr: { provider: string; model: string; available: boolean };
   tts: { provider: string; model: string; available: boolean };
-  vision: { input_mode: string };
   call: { fast_model: string };
   kokoro_speaker?: string;
   kokoro_speed?: string;
@@ -59,7 +58,6 @@ export async function voiceStatus(client: IRpcClient): Promise<number> {
   out(`  ${"enabled".padEnd(8)} ${s.enabled ? style.teal("yes") : style.grey("no")}`);
   out(`  ${"asr".padEnd(8)} ${dot(s.asr.available)} ${s.asr.provider}/${s.asr.model}`);
   out(`  ${"tts".padEnd(8)} ${dot(s.tts.available)} ${s.tts.provider}/${s.tts.model}`);
-  out(`  ${"vision".padEnd(8)} ${s.vision.input_mode}`);
   if (s.call.fast_model) out(`  ${"fast".padEnd(8)} ${s.call.fast_model}`);
   // Local call voice + rate (older deacons don't send these — skip silently).
   if (s.kokoro_speaker !== undefined) {

@@ -120,6 +120,23 @@ impl CheckpointStore {
         Ok(())
     }
 
+    /// The files checkpoint `id` covers: each original path, with the copy of
+    /// its snapshot bytes, or `None` when it did not exist at snapshot time.
+    pub fn files(&self, id: &str) -> Result<Vec<(PathBuf, Option<PathBuf>)>, RegentError> {
+        let manifest = self.read_manifest(id)?;
+        let dir = self.root.join(id);
+        Ok(manifest
+            .entries
+            .into_iter()
+            .map(|e| {
+                (
+                    e.original,
+                    e.blob.filter(|_| e.existed).map(|b| dir.join(b)),
+                )
+            })
+            .collect())
+    }
+
     /// Lists checkpoints newest first.
     pub fn list(&self) -> Result<Vec<CheckpointInfo>, RegentError> {
         let mut out = Vec::new();

@@ -1,28 +1,24 @@
-import { Button } from "@/app/ui/Button";
-import { LogoMark } from "@/app/ui/Logo";
+import { useHim } from "@/app/ui/Poster";
+import { Title } from "@/app/ui/Step";
+import { Button } from "@/shared/ui/Button";
+import { paper } from "@/shared/ui/dots/paper";
 
-// The uninstall counterpart of Finish. Same shape, same mark — the last thing
-// you see leaving should look like the thing you installed.
+/** How much of him looks over the bottom edge, in px. */
+const PEEK = 232;
+
 export function Removed({ onClose }: { onClose: () => void }) {
+  useHim(() => ({ faceTop: (paper.host?.clientHeight ?? 0) - PEEK })); // a last look
   return (
-    <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center pt-12 text-center">
-      <LogoMark className="h-28 w-28" />
-      <p className="mt-4 text-xs font-medium uppercase tracking-[0.2em] text-accent">
-        Removed
+    <section className="pop-page pt-16 text-center">
+      <Title className="mx-auto text-[40px] font-[660] tracking-[-0.032em]">Regent is removed</Title>
+      <p data-words className="mx-auto mt-3 max-w-105 text-[13.5px] leading-[1.55] text-text-secondary">
+        Your settings, keys and memories are still in{" "}
+        <span className="font-mono text-[12.5px] select-text">~/.regent</span>, in case you come back. Delete that folder
+        if you want them gone too.
       </p>
-      <h2 className="mt-2 font-display text-4xl text-text-primary">
-        Regent is uninstalled
-      </h2>
-      <p className="mt-2 max-w-sm text-sm text-text-tertiary">
-        Your <span className="font-mono text-text-secondary">~/.regent</span>{" "}
-        folder was left alone — config, keys, and memory are still there if you
-        come back.
-      </p>
-      <div className="mt-8">
-        <Button className="px-6" onClick={onClose}>
-          Close
-        </Button>
-      </div>
-    </div>
+      <Button data-words className="mt-6 h-10 px-6!" onClick={onClose}>
+        Close
+      </Button>
+    </section>
   );
 }

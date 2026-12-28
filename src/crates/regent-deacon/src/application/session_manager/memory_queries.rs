@@ -27,7 +27,10 @@ impl SessionManager {
         if !crate::application::memory_canary::enabled() {
             return Cow::Borrowed(text);
         }
-        let Some((ledger, seen)) = self.entries.lock().await.get(id).map(|e| {
+        let entries = self.entries.lock().await;
+        let known = entries.get(id);
+        let known = known.filter(|e| !super::guest::guest(e.conversation_key.as_deref()));
+        let Some((ledger, seen)) = known.map(|e| {
             (
                 std::sync::Arc::clone(&e.ledger),
                 std::sync::Arc::clone(&e.canary_seen),
@@ -35,6 +38,7 @@ impl SessionManager {
         }) else {
             return Cow::Borrowed(text);
         };
+        drop(entries);
         // Dedup against the MEMORY SEGMENT, not the whole system prompt: a
         // phrase that also occurs in the constitution or the skills index is
         // not the same as the memory entry being present [co-audit]. `rebase`
@@ -69,14 +73,22 @@ impl SessionManager {
         // BUDGETED persona path — never the graph-node path — and the old
         // content is backed up into graph memory first, so a bulk rewrite is
         // a relocation (retrievable via memory_search), never a loss.
-        let is_persona_rewrite = self
-            .store
-            .list_pending_writes(500)
-            .ok()
-            .into_iter()
-            .flatten()
-            .any(|w| w.id == id && w.kind == crate::application::distiller::PERSONA_REWRITE_KIND);
-        if is_persona_rewrite {
+        let kind = self.store.list_pending_writes(500).ok().and_then(|rows| {
+            let row = rows.into_iter().find(|row| row.id == id)?;
+            Some(row.kind)
+        });
+        // A save from outside text the owner said yes to (ADR-051).
+        if kind.as_deref() == Some(regent_tools::HELD_KIND) {
+            let row = self.store.take_pending_write(id);
+            let Some(row) = row.map_err(DeaconError::Store)? else {
+                return Ok(None);
+            };
+            return self
+                .run_held(&row)
+                .map(Some)
+                .map_err(|error| DeaconError::Core(RegentError::Store(error)));
+        }
+        if kind.as_deref() == Some(crate::application::distiller::PERSONA_REWRITE_KIND) {
             let Some(row) = self
                 .store
                 .take_pending_write(id)
@@ -141,10 +153,13 @@ impl SessionManager {
         if let Err(error) = self.graph.rebuild_derived_edges(3) {
             tracing::warn!(%error, "derived-edge rebuild failed; dumping existing edges");
         }
-        self.graph
+        let mut graph = self
+            .graph
             .graph_dump(limit)
             .map_err(RegentError::from)
-            .map_err(DeaconError::Core)
+            .map_err(DeaconError::Core)?;
+        super::about_graph::add_you(&mut graph, &self.store);
+        Ok(graph)
     }
 
     pub fn pin_memory(&self, id: &str) -> Result<bool, DeaconError> {

@@ -4,7 +4,7 @@
 // facets pass 'about.<facet>' (the same keys persona_block renders into the
 // prompt). `dirty` compares the live value against the last confirmed save.
 import { useCallback, useEffect, useState } from 'react';
-import { deaconRequest, deaconRequestRetry, isTauri } from '@/shared/infrastructure/rpc/client';
+import { deaconRead, deaconRequest, deaconRequestRetry, isTauri } from '@/shared/infrastructure/rpc/client';
 
 export interface PersonaState {
   readonly content: string;
@@ -16,7 +16,13 @@ export interface PersonaState {
   readonly save: () => void;
 }
 
-export function usePersona(personaKey = 'soul'): PersonaState {
+/** What was typed and not saved, for as long as the App runs: opening another
+ *  page threw it away without a word. */
+const drafts = new Map<string, string>();
+
+export function usePersona(profile: string, personaKey = 'soul'): PersonaState {
+  // Fixed while the page is open: a new name for the same profile keeps the text.
+  const [draft] = useState(() => `${profile} ${personaKey}`);
   const [content, setContentState] = useState('');
   const [savedContent, setSavedContent] = useState('');
   const [loading, setLoading] = useState(true);
@@ -28,11 +34,9 @@ export function usePersona(personaKey = 'soul'): PersonaState {
       setLoading(false);
       return;
     }
-    let alive = true;
     // Retrying load: on first app launch the deacon is still spawning when
     // this fires — a one-shot request left the page permanently empty.
-    void deaconRequestRetry('persona.get', { key: personaKey }).then((result) => {
-      if (!alive) return;
+    return deaconRead('persona.get', { key: personaKey }, (result) => {
       if (!result.ok) {
         setError(result.error.message);
         setLoading(false);
@@ -40,15 +44,17 @@ export function usePersona(personaKey = 'soul'): PersonaState {
       }
       const value = result.value as Record<string, unknown>;
       const loaded = typeof value.content === 'string' ? value.content : '';
-      setContentState(loaded);
+      setContentState(drafts.get(draft) ?? loaded);
       setSavedContent(loaded);
       setError(undefined);
       setLoading(false);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [personaKey]);
+    }, deaconRequestRetry);
+  }, [personaKey, draft]);
+
+  const setContent = useCallback((text: string) => {
+    drafts.set(draft, text);
+    setContentState(text);
+  }, [draft]);
 
   const save = useCallback(() => {
     setSaving(true);
@@ -59,9 +65,10 @@ export function usePersona(personaKey = 'soul'): PersonaState {
         return;
       }
       setSavedContent(content);
+      if (drafts.get(draft) === content) drafts.delete(draft);
       setError(undefined);
     });
-  }, [content, personaKey]);
+  }, [content, personaKey, draft]);
 
   return {
     content,
@@ -69,7 +76,7 @@ export function usePersona(personaKey = 'soul'): PersonaState {
     loading,
     saving,
     error,
-    setContent: setContentState,
+    setContent,
     save,
   };
 }

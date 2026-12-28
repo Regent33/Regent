@@ -4,8 +4,9 @@
 //! (descendant module). Mirrors Hermes's auto-TTS-on-voice-input.
 
 use super::TelegramAdapter;
-use crate::domain::entities::OutboundMessage;
+use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::infra::send::accepted;
 use regent_kernel::{AsrOptions, AudioFormat, TtsOptions};
 use serde_json::{Value, json};
 
@@ -49,26 +50,38 @@ impl TelegramAdapter {
             .pointer("/result/file_path")
             .and_then(Value::as_str)
             .ok_or_else(|| GatewayError::Parse("getFile: missing file_path".to_owned()))?;
-        let url = format!(
-            "https://api.telegram.org/file/bot{}/{}",
-            self.token, file_path
-        );
-        let resp = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        Ok(bytes.to_vec())
+        let resp = self.client.get(self.file_url(file_path)).send().await?;
+        if !resp.status().is_success() {
+            let why = format!("the file could not be fetched ({})", resp.status().as_u16());
+            return Err(GatewayError::Transport(why));
+        }
+        Ok(resp.bytes().await?.to_vec())
+    }
+
+    /// The turn a voice note starts. A stranger's is neither transcribed nor
+    /// answered aloud: both can cost the owner money.
+    pub(super) async fn voice_event(
+        &self,
+        (chat_id, user_id, file_id): (String, String, String),
+    ) -> MessageEvent {
+        let text = if self.sender(&user_id).is_some() {
+            self.mark_voice(&chat_id);
+            self.transcribe_voice(&file_id).await
+        } else {
+            self.clear_voice(&chat_id);
+            String::new()
+        };
+        MessageEvent {
+            platform: "telegram".to_owned(),
+            chat_id,
+            user_id,
+            text,
+        }
     }
 
     /// Download + transcribe a voice note to text. Never errors out the poll
     /// loop — failures become a short note so the user still gets a reply.
-    pub(super) async fn transcribe_voice(&self, file_id: &str) -> String {
+    async fn transcribe_voice(&self, file_id: &str) -> String {
         let Some(asr) = self.asr.clone() else {
             return "(voice message received, but voice isn't enabled — run `regent voice setup`)"
                 .to_owned();
@@ -123,22 +136,8 @@ impl TelegramAdapter {
         let form = reqwest::multipart::Form::new()
             .text("chat_id", message.chat_id.clone())
             .part("voice", part);
-        let body: Value = self
-            .client
-            .post(self.url("sendVoice"))
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?
-            .json()
-            .await
-            .map_err(|e| GatewayError::Parse(e.to_string()))?;
-        if body.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Err(GatewayError::Transport(format!(
-                "sendVoice rejected: {body}"
-            )));
-        }
-        Ok(())
+        let sent = self.client.post(self.url("sendVoice")).multipart(form);
+        accepted(sent.send().await?).await.map(drop)
     }
 }
 

@@ -26,7 +26,7 @@ impl SessionManager {
         let provider = self.provider();
         let sid_cell = Arc::new(OnceLock::new());
         let (catalog, _review, ledger) = self
-            .make_catalogs_and_prompt(&provider, &sid_cell, None, None, light)
+            .make_catalogs_and_prompt(&provider, &sid_cell, None, None, light, false)
             .await?;
         let defs = serde_json::to_string(&catalog.definitions()).unwrap_or_default();
         Ok((ledger.render(), defs))

@@ -1,0 +1,100 @@
+/* Regent Create kit: base styles every project gets (kit/regent.css).
+   Sizes are in vmin, so one page looks right at 1080p, 4K, 9:16 or 1:1.
+   Entrances are plain CSS animations: the renderer seeks them frame by frame.
+   Override any token on :root or on an element. */
+
+/* Archivo (SIL OFL 1.1, see kit/OFL-archivo.txt) ships with the kit, so the
+   default face is the same on every PC and needs no network. */
+@font-face {
+  font-family: "Archivo";
+  src: url("archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; }
+
+:root {
+  --bg: #0b0d12;
+  --fg: #f4f5f7;
+  --muted: #9aa3b2;
+  --accent: #e8b84a;
+  --gap: 3vmin;
+  --safe: 6vmin;               /* keep text this far from every edge */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --font: "Archivo", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 2.4vmin;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+/* A transparent composition: <body class="clear">. */
+body.clear { background: transparent; }
+
+/* The frame. One .stage for a motion; one section[data-screen] per screen for
+   a mockup or prototype. Each is exactly the composition size. */
+.stage, section[data-screen] {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  padding: var(--safe);
+}
+
+/* Layout */
+.center { display: grid; place-items: center; text-align: center; }
+.stack { display: flex; flex-direction: column; gap: var(--gap); }
+.row { display: flex; align-items: center; gap: var(--gap); }
+.fill { position: absolute; inset: 0; }
+.grow { flex: 1; }
+
+/* Type: four sizes are enough for one frame. */
+.display { font-size: 11vmin; font-weight: 800; line-height: 1; letter-spacing: -.03em; margin: 0; }
+.title { font-size: 6vmin; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; margin: 0; }
+.body { font-size: 2.8vmin; margin: 0; }
+.caption { font-size: 1.9vmin; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.accent { color: var(--accent); }
+.muted { color: var(--muted); }
+
+/* Surfaces */
+.card { background: color-mix(in srgb, var(--fg) 6%, transparent); border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); border-radius: 2.4vmin; padding: 4vmin; }
+.pill { display: inline-block; padding: .8vmin 2vmin; border-radius: 99vmin; background: var(--accent); color: var(--bg); font-weight: 700; }
+
+/* Entrances: <h1 data-in="rise" style="--at:.4s; --for:.8s">.
+   --at is when it starts, --for how long it takes. */
+[data-in] { animation: r-fade var(--for, .7s) var(--ease) var(--at, 0s) both; }
+[data-in="rise"] { animation-name: r-rise; }
+[data-in="drop"] { animation-name: r-drop; }
+[data-in="left"] { animation-name: r-left; }
+[data-in="right"] { animation-name: r-right; }
+[data-in="zoom"] { animation-name: r-zoom; }
+[data-in="wipe"] { animation-name: r-wipe; }
+[data-in="blur"] { animation-name: r-blur; }
+
+@keyframes r-fade { from { opacity: 0; } }
+@keyframes r-rise { from { opacity: 0; transform: translateY(6vmin); } }
+@keyframes r-drop { from { opacity: 0; transform: translateY(-6vmin); } }
+@keyframes r-left { from { opacity: 0; transform: translateX(8vmin); } }
+@keyframes r-right { from { opacity: 0; transform: translateX(-8vmin); } }
+@keyframes r-zoom { from { opacity: 0; transform: scale(.86); } }
+@keyframes r-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes r-blur { from { opacity: 0; filter: blur(2vmin); } }
+
+/* Split text (Regent.split) animates per word or letter. */
+.r-part { display: inline-block; white-space: pre; }
+
+/* A list that scrolls: a thin bar in the page's own colour. */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 28%, transparent) transparent; }
+
+/* Prototype: screens are stacked pages; <a href="#pricing"> jumps to
+   <section data-screen="Pricing" id="pricing">. The jump is instant on
+   purpose: smooth scrolling runs on real time, which the clock cannot seek. */
+:where(a[href^="#"]) { color: inherit; cursor: pointer; }

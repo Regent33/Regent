@@ -1,126 +1,68 @@
 'use client';
-// Settings — left section rail (searchable) + detail pane (Hermes IA). Every
-// section is real now: bound to a live deacon RPC where the schema has one,
-// or an honest read-only/empty state where it doesn't (Safety, MCP — see
-// each file's header for what was checked and found absent). The search
-// filters sections by their label AND a static keyword list of the fields
-// inside each — picking the only remaining match on Enter.
+// Settings: its menu stands on the glass of the pop-up, the page on paper beside
+// it. The search finds a page by its name or by the controls inside it
+// (sections.tsx); Enter opens the first hit.
 import { useState } from 'react';
 import { t } from '@/shared/i18n/t';
 import { ListRow } from '@/shared/ui/ListRow';
+import { Pane } from '@/shared/ui/Overlay';
+import { RailGlide } from '@/shared/ui/RailGlide';
 import { SearchField } from '@/shared/ui/SearchField';
-import { ModelSection } from '@/features/settings/presentation/ModelSection';
-import { VoiceSection } from '@/features/settings/presentation/VoiceSection';
-import { MemorySection } from '@/features/settings/presentation/MemorySection';
-import { AboutSection } from '@/features/settings/presentation/AboutSection';
-import { AppearanceSection } from '@/features/settings/presentation/AppearanceSection';
-import { ApiKeysSection } from '@/features/settings/presentation/ApiKeysSection';
-import { AdvancedSection } from '@/features/settings/presentation/AdvancedSection';
-import { ChatSection } from '@/features/settings/presentation/ChatSection';
-import { WorkspaceSection } from '@/features/settings/presentation/WorkspaceSection';
-import { SafetySection } from '@/features/settings/presentation/SafetySection';
-import { GatewaySection } from '@/features/settings/presentation/GatewaySection';
-import { McpSection } from '@/features/settings/presentation/McpSection';
-import { ArchivedSection } from '@/features/settings/presentation/ArchivedSection';
-import { AgentsSection } from '@/features/settings/presentation/AgentsSection';
-
-type SectionId =
-  | 'model'
-  | 'agents'
-  | 'voice'
-  | 'memory'
-  | 'about'
-  | 'chat'
-  | 'appearance'
-  | 'workspace'
-  | 'safety'
-  | 'advanced'
-  | 'gateway'
-  | 'apiKeys'
-  | 'mcp'
-  | 'archived';
-
-const REAL: readonly SectionId[] = [
-  'model',
-  'agents',
-  'chat',
-  'apiKeys',
-  'gateway',
-  'mcp',
-  'voice',
-  'memory',
-  'workspace',
-  'safety',
-  'advanced',
-  'appearance',
-  'archived',
-  'about',
-];
-
-// Field-level search terms per section (what a user would type to find a
-// control that lives inside it). Static on purpose — no indexing framework.
-const KEYWORDS: Partial<Record<SectionId, string>> = {
-  model: 'model provider claude catalog switch current',
-  agents: 'agents agent editor name description system prompt model tools kanban assignee',
-  voice: 'voice speech asr tts provider model whisper microphone camera webcam speak listen',
-  memory: 'memory context pending approve reject pin forget stored',
-  about: 'about version build',
-  appearance: 'appearance theme dark light system mode color display',
-  apiKeys: 'api key credential secret token provider env anthropic openai',
-  advanced: 'advanced cron tick interval scheduler config',
-  chat: 'chat turn compaction context trigger protect limit tokens',
-  workspace: 'workspace memory home directory embeddings semantic',
-  safety: 'safety sandbox jail permission tool auto approve approval yolo full automatic unattended',
-  gateway: 'gateway platform telegram slack discord whatsapp messenger webhook',
-  mcp: 'mcp server model context protocol',
-  archived: 'archived unarchive delete session',
-};
+import { askedPage } from '@/shared/state/overlays';
+import { type SectionId, findPages, GROUPS, labelsOf } from '@/features/settings/presentation/sections';
 
 export function SettingsView() {
   const s = t().settings;
-  const [section, setSection] = useState<SectionId>('model');
+  const [section, setSection] = useState<SectionId>(
+    () => {
+      // The models on this computer sit at the end of the keys page.
+      const asked = askedPage() === 'localModels' ? 'apiKeys' : askedPage();
+      return GROUPS.flat().find((page) => page.id === asked)?.id ?? 'appearance';
+    },
+  );
   const [query, setQuery] = useState('');
-
-  const matches = (id: SectionId): boolean => {
-    const q = query.trim().toLowerCase();
-    if (q === '') return true;
-    return (s.sections[id].toLowerCase() + ' ' + (KEYWORDS[id] ?? '')).includes(q);
-  };
-  const hits = REAL.filter(matches);
+  const groups = findPages(query, (id) => s.sections[id], (id) => labelsOf((s as Record<string, unknown>)[id]));
+  const open = GROUPS.flat().find((page) => page.id === section);
 
   return (
-    <div className="flex h-full">
-      <nav className="w-[200px] shrink-0 overflow-y-auto border-r border-stroke-tertiary p-2">
+    <div className="grid min-h-0 grid-cols-[206px_minmax(0,1fr)]">
+      <nav aria-label={t().pages.settings} className="flex min-h-0 flex-col px-2 pt-4.25">
+        <h2 className="px-2.25 text-[17px] font-[620] tracking-[-0.01em] text-text-primary">{t().pages.settings}</h2>
         <SearchField
+          className="mt-3 shrink-0"
           label={s.searchLabel}
           placeholder={s.searchPlaceholder}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && hits.length >= 1) setSection(hits[0]);
+            if (e.key === 'Enter' && groups.length > 0) setSection(groups[0][0].id);
           }}
         />
-        {hits.map((id) => (
-          <ListRow key={id} label={s.sections[id]} active={section === id} onClick={() => setSection(id)} />
-        ))}
-        {hits.length === 0 && <p className="px-2.5 pt-2 text-xs text-text-tertiary">{s.searchEmpty}</p>}
+        <div className="relative mt-3 soft-ends [--soft-bar:0px] flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-3 [scrollbar-width:none]">
+          <RailGlide on={`${section} ${query}`} radius="rounded-md" className="bg-sel shadow-[inset_0_1px_0_var(--edge)]" />
+          {groups.map((group) => (
+            <div key={group[0].id} className="flex flex-col gap-px [&>button]:relative [&>button]:min-h-0 [&>button]:h-7.5 [&>button[aria-current]]:bg-transparent [&>button[aria-current]]:shadow-none">
+              {group.map(({ id, Icon }) => (
+                <ListRow
+                  key={id}
+                  icon={<Icon className="size-4.25" />}
+                  label={s.sections[id]}
+                  active={section === id}
+                  aria-current={section === id ? 'page' : undefined}
+                  onClick={() => setSection(id)}
+                />
+              ))}
+            </div>
+          ))}
+          {groups.length === 0 && <p className="px-2.25 text-[13px] text-text-tertiary">{s.searchEmpty}</p>}
+        </div>
       </nav>
-      <div className="min-w-0 flex-1 overflow-y-auto">
-        {section === 'model' && <ModelSection />}
-        {section === 'agents' && <AgentsSection />}
-        {section === 'chat' && <ChatSection />}
-        {section === 'apiKeys' && <ApiKeysSection />}
-        {section === 'gateway' && <GatewaySection />}
-        {section === 'mcp' && <McpSection />}
-        {section === 'voice' && <VoiceSection />}
-        {section === 'memory' && <MemorySection />}
-        {section === 'workspace' && <WorkspaceSection />}
-        {section === 'safety' && <SafetySection />}
-        {section === 'advanced' && <AdvancedSection />}
-        {section === 'appearance' && <AppearanceSection />}
-        {section === 'archived' && <ArchivedSection />}
-        {section === 'about' && <AboutSection />}
-      </div>
+      <Pane className="my-2 mr-2">
+        {/* Each page arrives like one (pop-page, app/popups.css). */}
+        <div key={section} className="pop-page soft-ends h-full overflow-y-auto">
+          {open?.view(setSection)}
+        </div>
+      </Pane>
     </div>
   );
 }
