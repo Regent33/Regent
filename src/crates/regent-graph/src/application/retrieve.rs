@@ -241,7 +241,7 @@ impl GraphMemory {
     /// Non-fatal by design: an embedding/search error logs and leaves the
     /// FTS + graph lanes untouched, so recall never hard-fails on the model.
     fn fuse_vector_lane(&self, query: &str, scores: &mut HashMap<String, (f64, Option<String>)>) {
-        let Some(embedder) = self.embedder.get() else {
+        let Some(embedder) = self.embedder() else {
             return;
         };
         let query_vec = match embedder.embed(&[query.to_owned()]) {

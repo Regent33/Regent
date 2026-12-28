@@ -30,11 +30,13 @@ fn light_pinned_is_the_minimal_escalation_safe_set() {
     // schema is cheap enough to make that a real trade rather than a wish —
     // and to 14 when an owner repro showed computer_use hidden until they
     // reminded the model it existed.
+    // And to 18 with the tools that look at files and run a command: 16 of 24
+    // benchmark runs made a model call only to fetch them (2026-12-28).
     // Keep a hard ceiling so "light" cannot silently become full — raise it only
     // for a tool the profile genuinely cannot work without.
     assert!(
-        LIGHT_PINNED.len() <= 14,
-        "the light set stays small (at most 14 pinned tools)"
+        LIGHT_PINNED.len() <= 18,
+        "the light set stays small (at most 18 pinned tools)"
     );
     for required in [
         "memory",
@@ -50,6 +52,8 @@ fn light_pinned_is_the_minimal_escalation_safe_set() {
         // cannot depend on a hop weak models skip.
         "kanban",
         "delegate_task",
+        "read_file",
+        "terminal",
     ] {
         assert!(
             LIGHT_PINNED.contains(&required),
@@ -67,16 +71,23 @@ fn light_pinned_is_the_minimal_escalation_safe_set() {
 fn voice_sessions_keep_direct_media_and_app_control_tools_resident() {
     assert_eq!(VOICE_SESSION_ENV, "REGENT_VOICE");
     let voice_session = voice_flag_enabled(Some("1"));
-    for tool in ["play", "control_app"] {
-        assert!(must_stay_resident(tool, voice_session), "{tool}");
-        assert!(!must_stay_resident(tool, false), "{tool}");
+    for tool in [
+        "play",
+        "show_media",
+        "control_app",
+        "point_at",
+        "camera_capture",
+        "vision_analyze",
+    ] {
+        assert!(must_stay_resident(tool, voice_session, false), "{tool}");
+        assert!(!must_stay_resident(tool, false, false), "{tool}");
     }
-    assert!(must_stay_resident("kanban", false));
+    assert!(must_stay_resident("kanban", false, false));
     assert!(
-        must_stay_resident("computer_use", false),
+        must_stay_resident("computer_use", false, false),
         "an enabled automation tool must not disappear behind load_tools in any profile"
     );
-    assert!(!must_stay_resident("create_document", true));
+    assert!(!must_stay_resident("create_document", true, false));
 }
 
 /// The measured pathology, as a test: a tool used a handful of times across

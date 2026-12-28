@@ -14,9 +14,9 @@ fn document_chunks_cannot_flood_out_other_kinds() {
     let mem = GraphMemory::new(Arc::new(Store::open_in_memory().unwrap()));
     for i in 0..18 {
         mem.add_node(
-            "constitution",
-            &format!("constitution:{i}"),
-            &format!("[Constitution §{i}] shared keyword regent section {i}"),
+            "document",
+            &format!("document:{i}"),
+            &format!("[Handbook §{i}] shared keyword regent section {i}"),
             Provenance::UserStated,
             None,
             None,
@@ -57,7 +57,7 @@ fn homogeneous_store_still_fills_k() {
     let mem = GraphMemory::new(Arc::new(Store::open_in_memory().unwrap()));
     for i in 0..6 {
         mem.add_node(
-            "constitution",
+            "document",
             &format!("c{i}"),
             &format!("regent section {i}"),
             Provenance::UserStated,
@@ -91,7 +91,7 @@ fn pinned_nodes_never_decay_but_ttl_nodes_do() {
 fn entry_recall_returns_only_the_kinds_the_prompt_block_carries() {
     let mem = GraphMemory::new(Arc::new(Store::open_in_memory().unwrap()));
     for (kind, name) in [
-        ("constitution", "c1"),
+        ("document", "c1"),
         ("memory", "m1"),
         ("user", "u1"),
         ("fact", "f1"),
@@ -112,7 +112,7 @@ fn entry_recall_returns_only_the_kinds_the_prompt_block_carries() {
     assert!(
         got.iter()
             .all(|r| matches!(r.node.kind.as_str(), "memory" | "user")),
-        "constitution and fact nodes reach the model by other routes and must not \
+        "document and fact nodes reach the model by other routes and must not \
          be counted against the block's budget: {:?}",
         got.iter().map(|r| &r.node.kind).collect::<Vec<_>>()
     );

@@ -36,7 +36,7 @@ const EVAL_SET: &[EvalPair] = &[
         query: "which database are we running",
     },
     EvalPair {
-        memory: "ralph is allergic to shellfish and peanuts",
+        memory: "ada is allergic to shellfish and peanuts",
         query: "what foods must we avoid for the user",
     },
 ];

@@ -1,8 +1,7 @@
 //! JSON-RPC line routing for the deacon's stdio stream — the pure demux
-//! behind the agent brain. Port of web_call.py's `_classify` (its `__main__`
-//! self-checks are the tests below).
+//! behind the agent brain.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// What one incoming JSON-RPC line means to the call loop. Streamed events
 /// carry their `session_id` (empty when absent) so the call can ignore other
@@ -14,6 +13,8 @@ pub enum RpcEvent {
     Response(i64),
     /// A streamed reply fragment (`message.delta`): (session_id, text).
     Delta(String, String),
+    /// An advisory, separate from reply text so a non-streamed answer still plays.
+    Credit(String, String),
     /// The final assembled reply (`message.complete`) — used when the
     /// provider didn't stream: (session_id, reply).
     Reply(String, String),
@@ -25,6 +26,16 @@ pub enum RpcEvent {
     /// so Butler can draw a tappable card WITHOUT closing the mic — the caller
     /// can still just answer out loud.
     Question(String, Value),
+    /// Something the agent put on screen, forwarded as the App's own line:
+    /// (session_id, `{"point": …}` from `point_at` or `{"media": …}` from
+    /// `show_media`).
+    Show(String, Value),
+    /// Something this session wants to remember waits for the owner's yes
+    /// (`memory.waiting`): session_id.
+    Waiting(String),
+    /// The answer to a request made ahead (`turn.words`): (its id, the next
+    /// words). `None` = that was all of it.
+    Words(u64, Option<String>),
     /// Anything else (notifications the call doesn't care about).
     Ignore,
 }
@@ -46,8 +57,17 @@ pub fn classify(msg: &Value) -> RpcEvent {
             .to_owned()
     };
     match msg.get("method").and_then(Value::as_str) {
+        Some("model.credit") => RpcEvent::Credit(text("session_id"), text("text")),
         Some("message.delta") => RpcEvent::Delta(text("session_id"), text("text")),
         Some("message.complete") => RpcEvent::Reply(text("session_id"), text("reply")),
+        // Without a session it says that one was decided: nothing to ask.
+        Some("memory.waiting") if !text("session_id").is_empty() => {
+            RpcEvent::Waiting(text("session_id"))
+        }
+        Some("turn.words") => RpcEvent::Words(
+            params.get("id").and_then(Value::as_u64).unwrap_or_default(),
+            (params.get("last") != Some(&json!(true))).then(|| text("text")),
+        ),
         Some("question.request") => RpcEvent::Question(
             text("session_id"),
             params.get("questionnaire").cloned().unwrap_or(Value::Null),
@@ -59,6 +79,21 @@ pub fn classify(msg: &Value) -> RpcEvent {
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned),
         ),
+        // Only a successful one, whose small result rides whole in the summary;
+        // anything that doesn't parse is nothing to show, never an error.
+        Some("tool.complete") if params.get("ok").and_then(Value::as_bool) == Some(true) => {
+            let key = match text("tool").as_str() {
+                "point_at" => "point",
+                "show_media" => "media",
+                _ => return RpcEvent::Ignore,
+            };
+            serde_json::from_str::<Value>(&text("result_summary"))
+                .ok()
+                .and_then(|v| v.get(key).cloned())
+                .map_or(RpcEvent::Ignore, |shown| {
+                    RpcEvent::Show(text("session_id"), json!({ key: shown }))
+                })
+        }
         _ => RpcEvent::Ignore,
     }
 }
@@ -104,6 +139,11 @@ mod tests {
             c(json!({"method": "turn.started", "params": {}})),
             RpcEvent::Ignore
         );
+        // Private: never spoken.
+        assert_eq!(
+            c(json!({"method": "thinking.delta", "params": {"text": "Hmm", "ms": 1}})),
+            RpcEvent::Ignore
+        );
     }
 
     #[test]
@@ -112,5 +152,39 @@ mod tests {
         // own writes never come back) must not be misread as a response.
         let v = json!({"jsonrpc": "2.0", "id": 3, "method": "prompt.submit", "params": {}});
         assert_eq!(classify(&v), RpcEvent::Ignore);
+    }
+
+    /// What a tool put on screen becomes the App's own line; a failed one,
+    /// another tool, or an unreadable summary is nothing.
+    #[test]
+    fn a_point_or_media_result_becomes_a_line_for_the_app() {
+        let done = |tool: &str, ok: bool, summary: &str| {
+            classify(&json!({"method": "tool.complete", "params": {
+                "session_id": "s1", "tool": tool, "ok": ok, "result_summary": summary,
+            }}))
+        };
+        let summary = r#"{"point":{"x":-450,"y":220,"label":"Export","via":"uia"}}"#;
+        assert_eq!(
+            done("point_at", true, summary),
+            RpcEvent::Show(
+                "s1".into(),
+                json!({"point": {"x": -450, "y": 220, "label": "Export", "via": "uia"}})
+            )
+        );
+        let picture = r#"{"media":{"kind":"image","url":"https://x.test/a.jpg"}}"#;
+        assert_eq!(
+            done("show_media", true, picture),
+            RpcEvent::Show("s1".into(), serde_json::from_str(picture).unwrap())
+        );
+        assert_eq!(done("point_at", true, picture), RpcEvent::Ignore);
+        assert_eq!(
+            done("point_at", false, r#"{"error":"not shared"}"#),
+            RpcEvent::Ignore
+        );
+        assert_eq!(done("read_file", true, summary), RpcEvent::Ignore);
+        assert_eq!(
+            done("point_at", true, "{\"point\": trunc…"),
+            RpcEvent::Ignore
+        );
     }
 }

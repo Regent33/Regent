@@ -28,6 +28,8 @@ export interface CommandSpec {
   /** Transcribed from the command's own parseFlags spec — never invented. */
   readonly flags?: readonly FlagDoc[];
   readonly examples?: readonly string[];
+  /** What a script can tell from how it ends, where that is more than 0, 1 and 2. */
+  readonly exitCodes?: ReadonlyArray<readonly [string, string]>;
   readonly seeAlso?: readonly string[];
   /** The router health-checks a deacon before dispatching this one. */
   readonly needsDeacon?: boolean;

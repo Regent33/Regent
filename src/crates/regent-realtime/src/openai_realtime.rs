@@ -22,7 +22,7 @@ pub const REALTIME_MODEL: &str = "gpt-realtime-2";
 
 /// Default voice. The API rejects an unknown voice outright, so this is a
 /// documented one rather than an invented name.
-pub const DEFAULT_VOICE: &str = "marin";
+pub const DEFAULT_VOICE: &str = "cedar";
 
 /// What a call needs to negotiate before the first audio frame: which model
 /// speaks, how it should behave, which voice, and which tools it may call.
@@ -128,7 +128,9 @@ fn b64_to_pcm(b64: &str) -> Option<Vec<i16>> {
     let bytes = BASE64_STANDARD.decode(b64).ok()?;
     Some(
         bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| i16::from_le_bytes([c[0], c[1]]))
             .collect(),
     )

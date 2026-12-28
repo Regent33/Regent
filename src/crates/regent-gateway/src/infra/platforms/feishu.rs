@@ -16,6 +16,7 @@ use crate::domain::contracts::{
 };
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::domain::gate::sent_just_now;
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -86,6 +87,9 @@ impl WebhookAdapter for FeishuAdapter {
                 else {
                     return false;
                 };
+                if !sent_just_now(ts) {
+                    return false;
+                }
                 let expected = feishu_crypto::sign(ts, nonce, key, request.body);
                 feishu_crypto::ct_eq(expected.as_bytes(), sig.as_bytes())
             }
@@ -140,8 +144,24 @@ impl WebhookAdapter for FeishuAdapter {
             .pointer("/sender/sender_id/open_id")
             .or_else(|| event.pointer("/sender/sender_id/user_id"))
             .and_then(Value::as_str);
-        let (Some(chat), Some(text)) = (chat, text) else {
+        let Some(chat) = chat else {
             return Ok(Vec::new());
+        };
+        let Some(text) = text else {
+            let what = match event
+                .pointer("/message/message_type")
+                .and_then(Value::as_str)
+            {
+                Some("image") => "a picture",
+                Some("audio") => "a voice message",
+                Some("media") => "a video",
+                Some("file") => "a file",
+                _ => return Ok(Vec::new()),
+            };
+            let user = user.unwrap_or(chat);
+            return Ok(vec![MessageEvent::unreadable(
+                "feishu", chat, user, what, "",
+            )]);
         };
         Ok(vec![MessageEvent {
             platform: "feishu".to_owned(),
@@ -168,6 +188,10 @@ impl WebhookAdapter for FeishuAdapter {
 
     fn signature_header(&self) -> Option<&str> {
         Some("x-lark-signature")
+    }
+
+    fn max_text(&self) -> usize {
+        10_000
     }
 
     fn timestamp_header(&self) -> Option<&str> {

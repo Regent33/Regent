@@ -31,3 +31,31 @@ fn snippets_are_capped_on_a_char_boundary() {
     // A short snippet is returned untouched.
     assert_eq!(cap_snippet("short"), "short");
 }
+
+#[tokio::test]
+async fn a_hit_in_a_chat_from_another_tool_says_which() {
+    use super::super::{SessionSearchTool, ToolContext, ToolExecutor};
+    use regent_store::{ImportedChat, Store};
+    use std::sync::Arc;
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let chat = ImportedChat {
+        foreign_id: "a".into(),
+        bytes: 1,
+        changed_at: 1.0,
+        title: "Ferry".into(),
+        project: None,
+        workspace: None,
+        started_at: 1.0,
+        messages: vec![(regent_kernel::Role::User, "the ferry page".into(), 1.0)],
+    };
+    store.import_chats("codex", 1.0, &[chat]).unwrap();
+    let ctx = ToolContext::new(std::env::temp_dir(), Arc::new(crate::DenyAll));
+    let found = SessionSearchTool {
+        store: Arc::clone(&store),
+    };
+    let args = serde_json::json!({"query": "ferry"});
+    let found = found.execute(args, &ctx).await.unwrap();
+    assert!(found.contains(r#""imported_from":"codex""#), "{found}");
+    let listed = super::super::session_list::sessions_json(&store, 5, None);
+    assert!(listed.contains(r#""imported_from":"codex""#), "{listed}");
+}

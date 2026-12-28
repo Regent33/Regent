@@ -1,6 +1,7 @@
 //! Network + cache side of image sourcing: the keyless Openverse search, the
 //! direct download, and the per-document fetch cache.
 
+use crate::infra::net::guarded_get_bytes;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -53,19 +54,20 @@ pub async fn search(query: &str, source: Option<&str>) -> Result<Vec<String>, St
     Ok(result_urls(&body))
 }
 
-/// Download raw image bytes from a direct URL.
+/// No picture for a page is larger.
+const MAX_BYTES: usize = 25 << 20;
+
+/// Download raw image bytes from a direct URL, through the one guarded way
+/// out: never from this computer or the home network, where a camera answers a
+/// guest's slide as readily as a site does (blind review, 2026-12-27).
 pub async fn download(url: &str) -> Result<Vec<u8>, String> {
-    let bytes = client()?
-        .get(url)
-        .send()
+    let (status, bytes) = guarded_get_bytes(url, MAX_BYTES, TIMEOUT_SECS)
         .await
-        .map_err(|error| format!("image download failed: {error}"))?
-        .error_for_status()
-        .map_err(|error| format!("image download HTTP error: {error}"))?
-        .bytes()
-        .await
-        .map_err(|error| format!("image download read failed: {error}"))?;
-    Ok(bytes.to_vec())
+        .map_err(|error| format!("image download failed: {error}"))?;
+    match status {
+        200..=299 => Ok(bytes),
+        status => Err(format!("image download HTTP error: {status}")),
+    }
 }
 
 /// Every result's image URL, in the order the search ranked them. Pure, so the

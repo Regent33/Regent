@@ -7,10 +7,11 @@ use crate::domain::entities::{CronJob, RunOutcome, RunStatus};
 use crate::domain::errors::CronError;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Semaphore;
 
 #[derive(Debug, Clone)]
 pub struct SchedulerConfig {
-    /// 3-minute hard interrupt on cron sessions.
+    /// The longest one run may take.
     pub hard_timeout_secs: u64,
     /// Catch-up window clamp bounds (half the period, clamped to these).
     pub catchup_min_secs: u64,
@@ -55,6 +56,25 @@ pub struct Scheduler {
     repository: Arc<dyn JobRepository>,
     runner: Arc<dyn JobRunner>,
     config: SchedulerConfig,
+    slots: Semaphore,
+}
+
+/// Jobs of the same minute that run side by side; the others wait their turn.
+const AT_ONCE: usize = 5;
+
+fn outcome(job: &CronJob, status: RunStatus, summary: String) -> RunOutcome {
+    RunOutcome {
+        job_id: job.id.clone(),
+        job_name: job.name.clone(),
+        status,
+        summary,
+    }
+}
+
+/// For the log. A finished job's summary is its whole answer: that stays out.
+fn tell(o: &RunOutcome) {
+    let why = (o.status != RunStatus::Ok).then_some(&o.summary);
+    tracing::info!(job = o.job_name, status = ?o.status, summary = why, "scheduled job");
 }
 
 impl Scheduler {
@@ -68,92 +88,85 @@ impl Scheduler {
             repository,
             runner,
             config,
+            slots: Semaphore::new(AT_ONCE),
         }
     }
 
-    /// One tick: under the tick lock, run every due job (bounded by the
-    /// hard timeout each) and persist updated fire times. Returns the
-    /// outcomes; an empty vec when nothing was due or the lock was held
-    /// elsewhere.
-    pub async fn tick(&self, now: f64) -> Result<Vec<RunOutcome>, CronError> {
-        let Some(_guard) = self.repository.try_lock_tick()? else {
-            tracing::debug!("tick lock held elsewhere; skipping");
-            return Ok(Vec::new());
-        };
-        let mut jobs = self.repository.load()?;
-        let mut outcomes = Vec::new();
-        let mut changed: Vec<String> = Vec::new();
-
-        for job in jobs.iter_mut().filter(|j| j.enabled && self.config.owns(j)) {
-            if job.next_run_at > now {
-                continue;
-            }
-            let lateness = now - job.next_run_at;
-            if lateness > self.catchup_window(job) {
-                tracing::warn!(
-                    job = job.name,
-                    lateness,
-                    "missed beyond catch-up window; skipping forward"
-                );
-                outcomes.push(RunOutcome {
-                    job_id: job.id.clone(),
-                    job_name: job.name.clone(),
-                    status: RunStatus::SkippedCatchup,
-                    summary: format!("missed by {lateness:.0}s — skipped"),
-                });
-                Self::advance(job, now);
-                changed.push(job.id.clone());
-                continue;
-            }
-
-            let status_summary = match tokio::time::timeout(
-                Duration::from_secs(self.config.hard_timeout_secs),
-                self.runner.run(job),
-            )
-            .await
-            {
-                Err(_) => (
-                    RunStatus::TimedOut,
-                    format!(
-                        "hard timeout after {}s (run aborted)",
-                        self.config.hard_timeout_secs
-                    ),
-                ),
-                Ok(Err(error)) => (RunStatus::Failed, error.to_string()),
-                Ok(Ok(summary)) => (RunStatus::Ok, summary),
-            };
-            tracing::info!(job = job.name, status = ?status_summary.0, "cron job ran");
-            outcomes.push(RunOutcome {
-                job_id: job.id.clone(),
-                job_name: job.name.clone(),
-                status: status_summary.0,
-                summary: status_summary.1,
-            });
-            job.last_run_at = Some(now);
-            Self::advance(job, now);
-            changed.push(job.id.clone());
-        }
-
-        if !changed.is_empty() {
-            // Runs take seconds while jobs.json can be mutated concurrently
-            // (cron add/edit from the CLI), so merge only the jobs this tick
-            // changed into a fresh load instead of blind-saving a stale copy.
-            self.repository.mutate(&mut |fresh| {
-                for id in &changed {
-                    let Some(ran) = jobs.iter().find(|j| &j.id == id) else {
-                        continue;
-                    };
-                    if let Some(job) = fresh.iter_mut().find(|j| &j.id == id) {
-                        job.last_run_at = ran.last_run_at;
-                        job.next_run_at = ran.next_run_at;
-                        // The tick only ever disables (one-shot retirement) —
-                        // never resurrect a job an admin disabled mid-run.
-                        job.enabled = job.enabled && ran.enabled;
-                    }
+    /// Starts every due job on its own and returns at once: a long job holds
+    /// up neither the next one nor the next look at the schedule.
+    pub fn start_due(self: &Arc<Self>, now: f64) -> Result<(), CronError> {
+        let (due, late) = self.claim(now)?;
+        late.iter().for_each(tell);
+        for job in due {
+            let me = Arc::clone(self);
+            tokio::spawn(async move {
+                if let Ok(_slot) = me.slots.acquire().await {
+                    tell(&me.run(&job).await);
                 }
-            })?;
+            });
+        }
+        Ok(())
+    }
+
+    /// One look at the schedule, waited for: the outcomes of every due job, or
+    /// none when nothing was due or the lock was held elsewhere.
+    pub async fn tick(&self, now: f64) -> Result<Vec<RunOutcome>, CronError> {
+        let (due, mut outcomes) = self.claim(now)?;
+        for job in &due {
+            outcomes.push(self.run(job).await);
         }
         Ok(outcomes)
+    }
+
+    /// Takes the due jobs, and moves each on to its next time before it runs,
+    /// so no other Regent program starts it too. Also returns those that are
+    /// too late to run.
+    // ponytail: an engine that dies during a run loses that run (the job ledger
+    // says "stopped before it finished"). A lease on the job would bring it back.
+    fn claim(&self, now: f64) -> Result<(Vec<CronJob>, Vec<RunOutcome>), CronError> {
+        let (mut due, mut late) = (Vec::new(), Vec::new());
+        let Some(_guard) = self.repository.try_lock_tick()? else {
+            tracing::debug!("tick lock held elsewhere; skipping");
+            return Ok((due, late));
+        };
+        let waits = |j: &CronJob| self.config.owns(j) && j.is_due(now);
+        if !self.repository.load()?.iter().any(waits) {
+            return Ok((due, late));
+        }
+        self.repository.mutate(&mut |jobs| {
+            for job in jobs.iter_mut().filter(|j| waits(j)) {
+                if std::mem::take(&mut job.run_once) {
+                    job.last_run_at = Some(now);
+                    due.push(job.clone());
+                    continue;
+                }
+                let lateness = now - job.next_run_at;
+                let missed = lateness > self.catchup_window(job);
+                Self::advance(job, now);
+                if missed {
+                    let summary = format!("missed by {lateness:.0}s — skipped");
+                    late.push(outcome(job, RunStatus::SkippedCatchup, summary));
+                } else {
+                    job.last_run_at = Some(now);
+                    due.push(job.clone());
+                }
+            }
+        })?;
+        Ok((due, late))
+    }
+
+    async fn run(&self, job: &CronJob) -> RunOutcome {
+        let limit = self.config.hard_timeout_secs;
+        let run = tokio::time::timeout(Duration::from_secs(limit), self.runner.run(job));
+        let (status, summary) = match run.await {
+            Err(_) => (
+                RunStatus::TimedOut,
+                format!("hard timeout after {limit}s (run aborted)"),
+            ),
+            Ok(Err(error)) => (RunStatus::Failed, error.to_string()),
+            Ok(Ok(summary)) => (RunStatus::Ok, summary),
+        };
+        outcome(job, status, summary)
     }
 
     fn catchup_window(&self, job: &CronJob) -> f64 {

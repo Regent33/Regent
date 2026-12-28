@@ -124,6 +124,17 @@ describe("regent keys media providers", () => {
     expect(keysCommand("", ["set", "OPENROUTER_API_KEY_9", "--stdin"], () => "bad\n")).toBe(1);
   });
 
+  test("a retired key can be deleted but never set", () => {
+    home = mkdtempSync(join(tmpdir(), "regent-keys-"));
+    process.env.REGENT_HOME = home;
+    const path = join(home, ".env");
+    writeFileSync(path, "REGENT_SEARCH_API_KEY=dead-secret\nOTHER=value\n");
+
+    expect(keysCommand("", ["set", "REGENT_SEARCH_API_KEY", "--stdin"], () => "new\n")).toBe(1);
+    expect(keysCommand("", ["rm", "REGENT_SEARCH_API_KEY"])).toBe(0);
+    expect(readFileSync(path, "utf8")).toBe("OTHER=value\n");
+  });
+
   test("five real CLI processes preserve all five concurrent writes", async () => {
     home = mkdtempSync(join(tmpdir(), "regent-keys-concurrent-"));
     const assignments = [
@@ -186,6 +197,10 @@ describe("regent keys media providers", () => {
     };
     try {
       expect(keysCommand("", ["list"], () => "")).toBe(0);
+      // Nothing is set: 150 lines of "not set" hid that. They are under --all.
+      expect(lines.join("")).not.toContain("not set");
+      expect(lines.splice(0).join("")).toContain("regent keys list --all");
+      expect(keysCommand("", ["list", "--all"], () => "")).toBe(0);
     } finally {
       (process.stdout as { write: unknown }).write = originalWrite;
     }

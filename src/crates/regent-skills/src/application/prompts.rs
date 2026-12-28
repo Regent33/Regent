@@ -54,15 +54,16 @@ SAVE THESE WHEN PRESENT
 - Reusable technical lessons: a demonstrated technique, fix, checklist, or pitfall that applies to
   a CLASS of future tasks rather than only to this transcript.
 
-PERSONA (the user reads this via `regent persona`)
+PERSONA (the user reads this via `regent profile`)
 
-Durable facts about the user go to update_persona in ONE call, with a REQUIRED section:
-- target='user', section='identity' — name, role, location.
-- target='user', section='preferences' — answer, tone, formatting, or tool preferences.
-- target='user', section='habits' — recurring behavior.
-- target='user', section='constraints' — OS, tooling, accessibility, hard limits.
-- target='user', section='goals' — what they are building or pursuing.
-Append is idempotent, so do NOT spend a separate get call first.
+Durable facts about the user go to update_persona in ONE complete call: the section is part of
+the target, and `text` carries the fact itself. A call without `text` saves nothing.
+- update_persona(target='user.identity', action='append', text='<name, role, or location>')
+- update_persona(target='user.preferences', action='append', text='<answer, tone, format, or tool preference>')
+- update_persona(target='user.habits', action='append', text='<a recurring behavior>')
+- update_persona(target='user.constraints', action='append', text='<OS, tooling, accessibility, or a hard limit>')
+- update_persona(target='user.goals', action='append', text='<what they are building or pursuing>')
+Append is idempotent, so do NOT read the profile first.
 
 Background review never edits Regent's own persona; an explicit live-chat rename is handled by the
 main agent. Preferences about how the user wants to be helped belong to the USER profile. Review
@@ -71,8 +72,12 @@ persona writes are append-only and cannot replace an existing profile section.
 MEMORY
 
 Use the memory tool for durable project decisions, repository conventions, corrected technical
-facts, stable environment detail, and context richer than a concise profile entry. A memory write
-is NOT a profile update: never claim the persona was saved unless update_persona itself succeeded.
+facts, stable environment detail, and context richer than a concise profile entry. `content`
+carries the entry itself, so a call without it saves nothing:
+- memory(action='add', target='memory', content='<the decision, convention, or fact, in one line>')
+- memory(action='add', target='user', content='<detail about the person too rich for the profile>')
+A memory write is NOT a profile update: never claim the persona was saved unless update_persona
+itself succeeded.
 Keep concise identity and preferences in persona; use memory for the detailed substrate. Review
 memory is append-only: it cannot replace or remove trusted entries.
 

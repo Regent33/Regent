@@ -136,3 +136,29 @@ fn echo_tool() -> McpTool {
         input_schema: schemars::json_schema!({ "type": "object" }),
     }
 }
+
+/// As a real browser server answers: the standard's names, a tool without a
+/// description, and notices before the reply.
+#[tokio::test]
+async fn a_server_that_keeps_to_the_standard_is_understood() {
+    let message = |raw: serde_json::Value| serde_json::from_value::<JsonRpcMessage>(raw).unwrap();
+    let hello = serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+        "serverInfo": {"name": "Playwright", "version": "1"}}});
+    let notice = serde_json::json!({"jsonrpc": "2.0", "method": "notifications/message",
+        "params": {"level": "info", "data": "ready"}});
+    let tools = serde_json::json!({"jsonrpc": "2.0", "id": 2, "result": {"tools": [
+        {"name": "browser_navigate", "inputSchema": {"type": "object",
+            "properties": {"url": {"type": "string"}}, "required": ["url"]},
+         "annotations": {"readOnlyHint": false}}]}});
+    let transport =
+        ScriptedTransport::with_responses(vec![message(hello), message(notice), message(tools)]);
+    let client = NexusClient::new(transport);
+    client.initialize().await.unwrap();
+    let tools = client.list_tools().await.unwrap();
+    assert_eq!(tools[0].name, "browser_navigate");
+    let schema = serde_json::to_value(&tools[0].input_schema).unwrap();
+    assert_eq!(schema["required"][0], "url");
+    let sent = serde_json::to_value(&tools[0]).unwrap();
+    assert!(sent["inputSchema"].is_object() && sent.get("input_schema").is_none());
+}

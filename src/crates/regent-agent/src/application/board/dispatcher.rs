@@ -66,10 +66,15 @@ impl BoardDispatcher {
         {
             return Ok(None);
         }
+        self.run_claimed(task).await.map(Some)
+    }
 
+    /// Runs a card its caller has claimed, and resolves it.
+    pub async fn run_claimed(&self, task: KanbanTaskRow) -> Result<TaskOutcome, RegentError> {
+        let board = task.board.clone();
         let (status, summary) = match self.runner.run(&task).await {
             // Clean run → resolve by the board's review policy.
-            Ok(summary) => self.resolve_review(board, &task, summary).await?,
+            Ok(summary) => self.resolve_review(&board, &task, summary).await?,
             // Failure auto-blocks (valid from any column) for inspection.
             Err(error) => {
                 self.store
@@ -78,11 +83,11 @@ impl BoardDispatcher {
                 ("blocked", error.to_string())
             }
         };
-        Ok(Some(TaskOutcome {
+        Ok(TaskOutcome {
             id: task.id,
             status: status.to_owned(),
             summary,
-        }))
+        })
     }
 
     /// Drains up to `max` claimable tasks this tick — the deacon's per-tick

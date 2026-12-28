@@ -60,16 +60,23 @@ class ManifestGeneratorTests(unittest.TestCase):
         self.assertEqual(stable["version"], parity.workspace_version(REPO_ROOT))
         # Protocol/schema facts come from source constants.
         proto = stable["protocols"]
-        self.assertEqual(proto["call"], {"min": 7, "max": 7})
+        # The voice server and both clients require call protocol 13.
+        self.assertEqual(proto["call"], {"min": 13, "max": 13})
         self.assertEqual(proto["deacon_rpc"], {"min": 1, "max": 1})
-        self.assertEqual(proto["store_schema"], 11)
+        # 12 since before v0.2.0 (regent-store's SCHEMA_VERSION); this pin had
+        # been left at 11 and kept CI's parity job red.
+        self.assertEqual(proto["store_schema"], 12)
         # v5 since the butler visual-explainer rewrite: resumed sessions keep
         # their STORED prompt, so the marker is what makes a wording fix reach
         # live sessions at all. Pinned here on purpose, like the schemas around
         # it — bumping it is a compatibility fact a release must state, and this
         # assertion is the checkpoint that makes someone say so out loud.
-        self.assertEqual(proto["prompt_schema"], 5)
-        self.assertEqual(proto["config_schema"], 2)
+        # v10 in v0.2.0: the memory/persona prompt now shows complete calls
+        # with their payload (A3/A4), and resumed sessions must pick that up.
+        # v12: a call's prompt names every kind of diagram the App draws.
+        self.assertEqual(proto["prompt_schema"], 13)
+        # 3 since before v0.2.0 (CURRENT_CONFIG_VERSION); the pin had been left at 2.
+        self.assertEqual(proto["config_schema"], 3)
         # Assets carry name/size/hash exactly matching this run's archives.
         assets = stable["components"]["core"]["assets"]
         self.assertEqual(set(assets), {"linux-x86_64", "windows-x86_64"})
@@ -144,6 +151,9 @@ def _fixture_tree(root: Path, *, version=VER, proto=PROTO, override=None) -> Non
         ),
         "src/regent-app/Desktop/shared/infrastructure/voice/protocol.ts": (
             f"export const CALL_PROTOCOL = {proto};\n"
+        ),
+        "src/crates/regent-deacon/src/application/dispatcher/facts.rs": (
+            f"const CALL_PROTOCOL: u32 = {proto};\n"
         ),
     }
     if override:

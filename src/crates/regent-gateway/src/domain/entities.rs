@@ -8,6 +8,22 @@ pub struct MessageEvent {
 }
 
 impl MessageEvent {
+    /// Somebody sent something Regent can't open in this app. It is a turn all
+    /// the same: a person who sends a picture must not get silence.
+    #[must_use]
+    pub fn unreadable(platform: &str, chat: &str, user: &str, what: &str, caption: &str) -> Self {
+        let note = format!(
+            "[The person sent {what}. You can't open it in this app: say so, and that they can \
+             write it out instead.]"
+        );
+        Self {
+            platform: platform.to_owned(),
+            chat_id: chat.to_owned(),
+            user_id: user.to_owned(),
+            text: format!("{note}\n{caption}").trim().to_owned(),
+        }
+    }
+
     /// `platform:chat` — the key approvals and guards route on.
     #[must_use]
     pub fn chat_key(&self) -> String {
@@ -27,11 +43,11 @@ pub struct OutboundMessage {
     pub text: String,
 }
 
-/// The session-key convention. Never construct keys by hand —
-/// always through this function.
+/// The conversation a message belongs to: the key the engine keeps a chat's
+/// session, files and rights under. Never construct keys by hand.
 #[must_use]
 pub fn build_session_key(platform: &str, chat_id: &str) -> String {
-    format!("agent:main:{platform}:{chat_id}")
+    format!("{platform}:{chat_id}")
 }
 
 /// One slash command — a single registry feeds dispatch, help text, and
@@ -45,6 +61,11 @@ pub struct CommandDef {
     /// May reach the runner while an agent is busy (the two-level guard
     /// bypass: stop/approve/deny must never be queued behind a turn).
     pub bypass_when_running: bool,
+    /// Listed in `/help`, but carried out by the model in a normal turn: the
+    /// runner passes the text on and `regent_agent::rewrite_command` expands it.
+    pub model_turn: bool,
+    /// Decides something for the owner, so a guest can't use it.
+    pub operator_only: bool,
 }
 
 pub const COMMAND_REGISTRY: &[CommandDef] = &[
@@ -53,43 +74,66 @@ pub const COMMAND_REGISTRY: &[CommandDef] = &[
         description: "List available commands.",
         aliases: &[],
         bypass_when_running: false,
+        model_turn: false,
+        operator_only: false,
     },
     CommandDef {
         name: "new",
         description: "Start a fresh conversation.",
         aliases: &["reset"],
         bypass_when_running: false,
+        model_turn: false,
+        operator_only: false,
     },
     CommandDef {
         name: "stop",
         description: "Interrupt the running turn.",
         aliases: &[],
         bypass_when_running: true,
+        model_turn: false,
+        operator_only: false,
     },
     CommandDef {
         name: "approve",
         description: "Approve the pending dangerous action.",
         aliases: &[],
         bypass_when_running: true,
+        model_turn: false,
+        operator_only: true,
     },
     CommandDef {
         name: "deny",
         description: "Deny the pending dangerous action.",
         aliases: &[],
         bypass_when_running: true,
+        model_turn: false,
+        operator_only: false,
     },
     CommandDef {
         name: "pair",
-        description: "Generate a pairing code for a new user.",
+        description: "Let someone in: /pair for a guest, /pair operator for your own rights.",
         aliases: &[],
         bypass_when_running: false,
+        model_turn: false,
+        operator_only: true,
     },
     CommandDef {
         name: "auto",
         description: "Auto mode: /auto on|off — act without asking for approval.",
         aliases: &[],
         bypass_when_running: false,
+        model_turn: false,
+        operator_only: true,
     },
+    CommandDef {
+        name: "create",
+        description: "Make a motion, mockup or prototype: /create <brief>.",
+        aliases: &[],
+        bypass_when_running: false,
+        model_turn: true,
+        operator_only: false,
+    },
+    // `/learn` and `/init` are Desktop and CLI commands only (lead review I4).
 ];
 
 /// Resolves `/name args` (or an alias) to its definition + argument rest.
@@ -140,10 +184,36 @@ mod tests {
     }
 
     #[test]
+    fn a_guest_cant_decide_for_the_owner() {
+        let only: Vec<_> = COMMAND_REGISTRY
+            .iter()
+            .filter(|def| def.operator_only)
+            .map(|def| def.name)
+            .collect();
+        assert_eq!(only, ["approve", "pair", "auto"]);
+    }
+
+    #[test]
     fn session_key_format_is_stable() {
-        assert_eq!(
-            build_session_key("telegram", "42"),
-            "agent:main:telegram:42"
-        );
+        assert_eq!(build_session_key("telegram", "42"), "telegram:42");
+    }
+
+    #[test]
+    fn model_commands_are_listed_and_left_to_the_model() {
+        let (def, _) = resolve_command("/create x").unwrap();
+        assert!(def.model_turn, "/create is a turn, not a runner command");
+        assert!(render_help().contains("/create "));
+        assert!(!resolve_command("/stop").unwrap().0.model_turn);
+    }
+
+    /// Lead review I4: `/learn` and `/init` are Desktop and CLI commands. A
+    /// chat platform neither lists them nor treats them as commands; the text
+    /// reaches the model as plain words.
+    #[test]
+    fn learn_and_init_are_not_chat_platform_commands() {
+        for name in ["learn", "init"] {
+            assert!(resolve_command(&format!("/{name} x")).is_none(), "/{name}");
+            assert!(!render_help().contains(&format!("/{name} ")), "/{name}");
+        }
     }
 }

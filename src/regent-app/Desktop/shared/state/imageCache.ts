@@ -6,9 +6,17 @@
 // itself enforces, and a chat rarely shows more pictures than that at once.
 // Switching session drops the lot — the next session's images are different
 // files, and holding a previous conversation's bytes is pure memory.
+//
+// The size rides along when `image.get` reported it, so a picture re-shown
+// from here reserves its box before it decodes, same as the first time.
+
+export interface CachedImage {
+  readonly uri: string;
+  readonly aspect?: { readonly width: number; readonly height: number };
+}
 
 /** Insertion order IS the LRU order: a hit re-inserts, a set evicts the head. */
-const cache = new Map<string, string>();
+const cache = new Map<string, CachedImage>();
 const MAX_ENTRIES = 20;
 
 let scope: string | undefined;
@@ -20,8 +28,8 @@ function enter(session: string | undefined): void {
   cache.clear();
 }
 
-/** The cached data URI for `path` in this session, or undefined. */
-export function cachedImage(session: string | undefined, path: string): string | undefined {
+/** The cached data URI (and size) for `path` in this session, or undefined. */
+export function cachedImage(session: string | undefined, path: string): CachedImage | undefined {
   enter(session);
   const hit = cache.get(path);
   if (hit === undefined) return undefined;
@@ -31,11 +39,11 @@ export function cachedImage(session: string | undefined, path: string): string |
   return hit;
 }
 
-/** Remember `dataUri` for `path`, evicting the least recently used first. */
-export function cacheImage(session: string | undefined, path: string, dataUri: string): void {
+/** Remember `image` for `path`, evicting the least recently used first. */
+export function cacheImage(session: string | undefined, path: string, image: CachedImage): void {
   enter(session);
   cache.delete(path);
-  cache.set(path, dataUri);
+  cache.set(path, image);
   while (cache.size > MAX_ENTRIES) {
     const oldest = cache.keys().next().value;
     if (oldest === undefined) break;

@@ -24,7 +24,7 @@ pub mod shell;
 
 use crate::domain::errors::DeaconError;
 use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
-use regent_kernel::RegentError;
+use regent_kernel::{RegentError, child_env::is_key_name};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -100,6 +100,15 @@ impl PtyRegistry {
         // Tells everything downstream (git, ls, cargo, npm) that colour is
         // welcome. xterm.js is a real xterm; claiming "dumb" would strip it.
         command.env("TERM", "xterm-256color");
+        // The owner's own terminal, as any other would open it: with what they
+        // set themselves, without the keys that were given to Regent.
+        for (name, _) in std::env::vars_os() {
+            let name = name.to_string_lossy();
+            let regents = name.starts_with("REGENT_") && is_key_name(&name);
+            if regents || regent_tools::env_var_status(&name).0 {
+                command.env_remove(name.as_ref());
+            }
+        }
 
         let child = pair
             .slave

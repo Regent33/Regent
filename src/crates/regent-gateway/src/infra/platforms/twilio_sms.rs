@@ -90,6 +90,10 @@ impl WebhookAdapter for TwilioSmsAdapter {
     fn signature_header(&self) -> Option<&str> {
         Some("x-twilio-signature")
     }
+
+    fn max_text(&self) -> usize {
+        1600
+    }
 }
 
 #[cfg(test)]

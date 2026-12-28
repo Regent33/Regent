@@ -61,7 +61,7 @@ pub(crate) fn merged_env(home: &Path) -> Vec<(String, String)> {
 /// arithmetic. spawn.ts hands the deacon a LOCAL string via `toLocaleString()`;
 /// producing a local-tz string in Rust needs a time crate, which this thin
 /// bridge deliberately avoids — UTC still answers the agent's date/time.
-fn wall_clock_now() -> String {
+pub(crate) fn wall_clock_now() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
