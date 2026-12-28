@@ -8,6 +8,7 @@
 
 import type pptxgen from "pptxgenjs";
 import type { Pptx, Slide } from "./slideBlocks.ts";
+import { filling } from "./slidePicture.ts";
 import type { DeckTheme, SlideElement } from "./types.ts";
 
 /** The shapes a deck may ask for, mapped to PptxGenJS names.
@@ -126,7 +127,7 @@ export function renderElements(
             }),
       });
     } else if (el.kind === "image" && el.imageBase64 !== undefined) {
-      s.addImage({ ...box, ...common, data: `image/png;base64,${el.imageBase64}` });
+      s.addImage({ ...box, ...common, ...filling(el.imageBase64, box.w, box.h) });
     }
   }
 }

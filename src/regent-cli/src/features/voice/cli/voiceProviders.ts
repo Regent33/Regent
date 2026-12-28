@@ -15,7 +15,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
   {
     id: "groq",
     label: "Groq",
-    blurb: "free Whisper speech-to-text — just a free API key (easiest)",
+    blurb: "free Whisper speech-to-text: just a free API key (easiest)",
     base: "https://api.groq.com/openai/v1",
     keyVar: "GROQ_API_KEY",
     keyUrl: "https://console.groq.com/keys",
@@ -23,7 +23,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
   {
     id: "openai",
     label: "OpenAI",
-    blurb: "Whisper STT + spoken replies (TTS) — one API key",
+    blurb: "Whisper STT + spoken replies (TTS): one API key",
     base: "https://api.openai.com/v1",
     keyVar: "OPENAI_API_KEY",
     keyUrl: "https://platform.openai.com/api-keys",
@@ -31,7 +31,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
   {
     id: "qwen",
     label: "Qwen (DashScope)",
-    blurb: "Alibaba Qwen3 STT + TTS — one API key",
+    blurb: "Alibaba Qwen3 STT + TTS: one API key",
     base: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
     keyVar: "DASHSCOPE_API_KEY",
     keyUrl: "https://dashscope.console.aliyun.com/apiKey",
@@ -63,7 +63,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
   {
     id: "local",
     label: "Local server",
-    blurb: "Qwen3-ASR/TTS-1.7B via a vLLM server you run — vLLM downloads the weights (advanced)",
+    blurb: "Qwen3-ASR/TTS-1.7B via a vLLM server you run: vLLM downloads the weights (advanced)",
     base: "http://localhost:8000/v1",
     keyVar: null,
     keyUrl: "https://github.com/QwenLM/Qwen3-ASR",
@@ -71,7 +71,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
   {
     id: "kokoro",
     label: "Kokoro-FastAPI",
-    blurb: "self-hosted Kokoro voices — text-to-speech only, no key",
+    blurb: "self-hosted Kokoro voices: text-to-speech only, no key",
     base: "http://localhost:8880/v1",
     keyVar: null,
     keyUrl: "https://github.com/remsky/Kokoro-FastAPI",
@@ -104,7 +104,7 @@ export function defaultModels(provider: string): { asr: string; tts: string } {
     case "groq":
       return { asr: "whisper-large-v3-turbo", tts: "" };
     case "openai":
-      return { asr: "whisper-1", tts: "gpt-4o-mini-tts" };
+      return { asr: "gpt-transcribe", tts: "gpt-4o-mini-tts" };
     case "deepinfra":
       return { asr: "openai/whisper-large-v3-turbo", tts: "hexgrad/Kokoro-82M" };
     case "lemonfox":

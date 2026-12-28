@@ -5,7 +5,7 @@
 // skills.opt_out / skills.opt_in — optimistic flip, revert + verbatim error
 // on failure.
 import { useCallback, useEffect, useState } from 'react';
-import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { deaconRead, deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
 
 export interface SkillRow {
   readonly name: string;
@@ -45,9 +45,7 @@ export function useSkillsList(): SkillsListState {
       setLoading(false);
       return;
     }
-    let alive = true;
-    void deaconRequest('skills.list', { include_archived: true }).then((result) => {
-      if (!alive) return;
+    return deaconRead('skills.list', { include_archived: true }, (result) => {
       if (!result.ok) {
         setError(result.error.message);
         setLoading(false);
@@ -58,9 +56,6 @@ export function useSkillsList(): SkillsListState {
       setError(undefined);
       setLoading(false);
     });
-    return () => {
-      alive = false;
-    };
   }, [reload]);
 
   const setEnabled = useCallback((name: string, enabled: boolean) => {

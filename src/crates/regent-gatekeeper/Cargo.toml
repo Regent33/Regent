@@ -1,0 +1,25 @@
+[package]
+name = "regent-gatekeeper"
+description = "The Gatekeeper layer: typed System One (Jev) decisions with deadlines, a breaker, a budget, and a fallback to today's behavior."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+# No HTTP client here: the deacon injects one through `JsonHttp`, so this crate
+# never touches the network and every test runs offline.
+[dependencies]
+regent-kernel = { path = "../regent-kernel" }
+async-trait.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# `test-util` for `#[tokio::test(start_paused = true)]`: breaker windows and
+# deadlines are asserted against a clock the test drives, as in regent-jobs.
+tokio = { workspace = true, features = ["test-util"] }

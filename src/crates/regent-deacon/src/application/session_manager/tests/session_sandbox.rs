@@ -127,31 +127,87 @@ fn an_ordinary_local_session_is_jailed_but_never_untrusted() {
 /// `tool_context` actually APPLIES them. Without it, deleting the
 /// `if untrusted { ctx.untrusted() }` line leaves every other test green —
 /// which is exactly how the original conflation survived a full test suite.
-#[test]
-fn tool_context_marks_external_ingress_and_only_external_ingress() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(regent_store::Store::open(&dir.path().join("state.db")).unwrap());
+fn manager(dir: &std::path::Path) -> SessionManager {
+    let store = Arc::new(regent_store::Store::open(&dir.join("state.db")).unwrap());
     let graph = Arc::new(regent_graph::GraphMemory::new(Arc::clone(&store)));
     let skills = Arc::new(regent_skills::SkillLibrary::new(Arc::new(
-        regent_skills::FsSkillRepository::new(dir.path().join("skills")).unwrap(),
+        regent_skills::FsSkillRepository::new(dir.join("skills")).unwrap(),
     )));
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-    let manager = SessionManager::new(
+    SessionManager::new(
         Arc::new(|_model: &str| unreachable!("no provider is built for a tool context")),
         "scripted",
         store,
         graph,
         skills,
-        dir.path().to_path_buf(),
+        dir.to_path_buf(),
         regent_agent::AgentConfig::default(),
         crate::domain::config::ToolsConfig::default(),
         tx,
-    );
+    )
+}
 
-    let approval = || Arc::new(regent_tools::DenyAll) as Arc<dyn regent_tools::ApprovalHandler>;
+fn approval() -> Arc<dyn regent_tools::ApprovalHandler> {
+    Arc::new(regent_tools::DenyAll)
+}
+
+/// Critic I1: a platform session writes in `artifacts/chat`, its own area,
+/// never where the owner's work lives (the Create store included).
+#[test]
+fn external_ingress_writes_only_in_its_own_artifacts_area() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = manager(dir.path());
+    let artifacts = crate::application::http_serve::regent_home().join("artifacts");
+    let area = artifacts.join(regent_tools::CHAT_ARTIFACTS);
+    let owner_page = artifacts.join("create").join("pricing").join("index.html");
+
+    let external = manager.tool_context(Some("slack:C1"), approval(), None);
+    assert_eq!(external.artifacts_dir.as_deref(), Some(area.as_path()));
+    assert!(external.scratch_dir.as_deref().unwrap().starts_with(&area));
+    assert!(external.resolve(owner_page.to_str().unwrap()).is_err());
+    let own = area.join("create").join("pricing").join("index.html");
+    assert!(external.resolve(own.to_str().unwrap()).is_ok());
+
+    let local = manager.tool_context(None, approval(), None);
+    assert_eq!(local.artifacts_dir.as_deref(), Some(artifacts.as_path()));
+    assert!(local.resolve(owner_page.to_str().unwrap()).is_ok());
+}
+
+/// What the owner pastes or attaches is staged in `$REGENT_HOME/attachments`,
+/// and every jailed session refused it ("outside this session's workspace"):
+/// a PDF dropped in chat could never be read (live, 2026-12-16). A platform
+/// session still never reads the owner's attachments.
+#[test]
+fn a_session_reads_what_its_owner_attached() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = manager(dir.path());
+    let home = crate::application::http_serve::regent_home();
+    let pdf = home.join("attachments").join("sess_x").join("lab.pdf");
+    let pdf = pdf.to_str().unwrap();
+    let workspace = dir.path().join("project");
+    assert!(
+        manager
+            .tool_context(None, approval(), None)
+            .resolve(pdf)
+            .is_ok()
+    );
+    let opened = manager.tool_context(None, approval(), Some(&workspace));
+    assert!(opened.resolve(pdf).is_ok());
+    assert!(
+        manager
+            .tool_context(Some("slack:C1"), approval(), None)
+            .resolve(pdf)
+            .is_err()
+    );
+}
+
+#[test]
+fn tool_context_marks_external_ingress_and_only_external_ingress() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = manager(dir.path());
 
     // An ordinary local session: jailed, and TRUSTED. The regression row.
-    let local = manager.tool_context(false, approval(), None);
+    let local = manager.tool_context(None, approval(), None);
     assert!(local.is_sandboxed(), "local session keeps the path jail");
     assert!(
         !local.is_untrusted(),
@@ -161,12 +217,12 @@ fn tool_context_marks_external_ingress_and_only_external_ingress() {
     // The user opening their own repo is still the user.
     let workspace = dir.path().join("project");
     std::fs::create_dir_all(&workspace).unwrap();
-    let opened = manager.tool_context(false, approval(), Some(&workspace));
+    let opened = manager.tool_context(None, approval(), Some(&workspace));
     assert!(opened.is_sandboxed(), "an opened workspace is jailed");
     assert!(!opened.is_untrusted(), "but it is not external ingress");
 
     // A keyed session IS external ingress: jailed AND untrusted.
-    let external = manager.tool_context(true, approval(), None);
+    let external = manager.tool_context(Some("slack:C1"), approval(), None);
     assert!(external.is_sandboxed(), "external ingress stays jailed");
     assert!(
         external.is_untrusted(),

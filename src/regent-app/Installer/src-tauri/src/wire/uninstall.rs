@@ -166,6 +166,7 @@ fn read_pin() -> Option<String> {
 
 #[cfg(windows)]
 pub(crate) fn unwire(app: &AppHandle, dir: &Path) -> Result<(), String> {
+    super::sign_in::remove(app, dir);
     let bin = dir.join("bin");
     // Decided here, BEFORE the PATH edit below, so its WM_SETTINGCHANGE
     // broadcast covers this change too.
@@ -251,21 +252,32 @@ pub(crate) fn unwire(app: &AppHandle, dir: &Path) -> Result<(), String> {
 
 #[cfg(not(windows))]
 pub(crate) fn unwire(app: &AppHandle, dir: &Path) -> Result<(), String> {
-    let _ = dir;
-    for p in [
-        std::env::var("HOME").map(|h| PathBuf::from(h).join(".local/bin/regent")),
-        std::env::var("HOME")
-            .map(|h| PathBuf::from(h).join(".local/share/applications/regent.desktop")),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if p.exists() {
-            let _ = std::fs::remove_file(&p);
-            log(app, format!("  removed {}", p.display()));
+    super::sign_in::remove(app, dir);
+    let Ok(home) = std::env::var("HOME").map(PathBuf::from) else {
+        return Ok(());
+    };
+    let command = home.join(".local/bin/regent");
+    let entry = home.join(".local/share/applications/regent.desktop");
+    for (path, removed) in [
+        (&command, remove_link(&command, dir)),
+        (&entry, std::fs::remove_file(&entry).is_ok()),
+    ] {
+        if removed {
+            log(app, format!("  removed {}", path.display()));
         }
     }
     Ok(())
+}
+
+/// Removes the `regent` command when it leads into `dir`, or to nothing, as it
+/// does once `dir` is gone. One that leads to another Regent stays: the same
+/// rule as scripts/uninstall.sh.
+#[cfg(not(windows))]
+fn remove_link(link: &Path, dir: &Path) -> bool {
+    let Ok(target) = std::fs::read_link(link) else {
+        return false;
+    };
+    (target.starts_with(dir) || !link.exists()) && std::fs::remove_file(link).is_ok()
 }
 
 // ---- non-Windows: register -----------------------------------------------
@@ -288,7 +300,12 @@ pub(super) fn entry(app: &AppHandle, options: &InstallOptions) -> Result<(), Str
              # Removes Regent. Your ~/.regent data is left untouched.\n\
              set -eu\n\
              rm -f \"$HOME/.local/bin/regent\" \"$HOME/.local/share/applications/regent.desktop\"\n\
+             for f in \"$HOME/Library/LaunchAgents\"/ai.regent.regent-gateway*.plist \\\n\
+             \"${{XDG_CONFIG_HOME:-$HOME/.config}}/autostart\"/regent-gateway*.desktop; do\n\
+             if grep -qsF -e {}/ \"$f\"; then rm -f \"$f\"; fi\n\
+             done\n\
              rm -rf {}\n",
+            sh_lit(&options.install_dir),
             sh_lit(&options.install_dir)
         ),
     )
@@ -404,5 +421,24 @@ mod tests {
         assert_eq!(sh_lit("/opt/Regent"), "'/opt/Regent'");
         assert_eq!(sh_lit("/home/o'brien/Regent"), r"'/home/o'\''brien/Regent'");
         assert_eq!(sh_lit("'; rm -rf /; '"), r"''\''; rm -rf /; '\'''");
+    }
+
+    /// The program is gone before its command is, so the link leads to nothing
+    /// by then. It used to stay behind.
+    #[test]
+    #[cfg(unix)]
+    fn the_command_goes_with_its_regent_and_another_regents_stays() {
+        let base = std::env::temp_dir().join(format!("regent-link-{}", std::process::id()));
+        let (gone, other) = (base.join("gone"), base.join("other"));
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("regent-cli"), "").unwrap();
+        let link = base.join("regent");
+        std::os::unix::fs::symlink(gone.join("bin/regent-cli"), &link).unwrap();
+        let removed = remove_link(&link, &gone) && link.symlink_metadata().is_err();
+        std::os::unix::fs::symlink(other.join("regent-cli"), &link).unwrap();
+        let kept = !remove_link(&link, &gone) && link.exists();
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(removed, "the dead link is still there");
+        assert!(kept, "another Regent lost its command");
     }
 }

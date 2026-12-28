@@ -311,6 +311,7 @@ pub(super) fn row_to_stored(row: &rusqlite::Row<'_>) -> Result<StoredMessage, ru
             tool_call_id: row.get(3)?,
             tool_name: row.get(5)?,
             reasoning: row.get(6)?,
+            reasoning_ms: row.get(9)?,
             // Not persisted: only the in-turn most-recent thinking block needs
             // replay (Anthropic doesn't validate older turns' thinking).
             thinking_signature: None,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { handleCaptureFrame } from './capture';
 import { createLoopState, type LoopState } from './loopState';
+import type { Said } from '../domain/answerWindow';
 
 // Above-gate energy with NO speech shape: alternating full-scale samples give
 // a zero-crossing rate of 1.0, far past the speech vote's 0.34 ceiling.
@@ -72,5 +73,49 @@ describe('a media bed must not hold capture open', () => {
     expect(s.userLevel).toBe(0);
     for (let i = 0; i < 40; i++) handleCaptureFrame(s, voicedFrame(), 0.05, 0.01);
     expect(s.speaking).toBe(true);
+  });
+});
+
+// He cut people off: 200 ms of quiet were enough when the words read like a
+// whole sentence, and after a long one 200 ms were enough whatever they were
+// (owner, 2026-12-27).
+describe('when it is his turn', () => {
+  const quiet = new Float32Array(2048);
+  /** The quiet, in ms, after `voicedMs` of speech at which the turn ends. */
+  const ends = (said: Said, voicedMs = 1500, rate = 48000) => {
+    const s = capturing();
+    const ms = (2048 * 1000) / rate;
+    s.voiced = Math.ceil(voicedMs / ms);
+    for (let i = 1; i <= 60; i++) {
+      if (handleCaptureFrame(s, quiet, 0, 0.01, rate, () => said)) return i * ms;
+    }
+    return Infinity;
+  };
+
+  test('a pause inside a sentence is never the end of it', () => {
+    for (const said of ['whole', 'some', 'more', 'unknown'] as const) {
+      for (const rate of [16000, 44100, 48000]) expect(ends(said, 3200, rate)).toBeGreaterThan(400);
+    }
+  });
+
+  test('all said is soon his turn, a pause to think is not', () => {
+    expect(ends('whole')).toBeLessThan(520);
+    expect(ends('some')).toBeLessThan(720);
+    expect(ends('unknown')).toBeLessThan(720);
+    expect(ends('more')).toBeGreaterThan(1400);
+    expect(ends('more')).toBeLessThan(1600);
+  });
+
+  test('a few words nobody has understood yet get longer', () => {
+    expect(ends('unknown', 400)).toBeGreaterThan(1100);
+    expect(ends('some', 400)).toBeLessThan(720); // "Open Notepad."
+  });
+
+  test('how it sounds is only asked once the quiet is long enough', () => {
+    let asked = 0;
+    const s = capturing();
+    s.voiced = 30;
+    for (let i = 0; i < 9; i++) handleCaptureFrame(s, quiet, 0, 0.01, 48000, () => { asked++; return 'whole'; });
+    expect(asked).toBe(0);
   });
 });

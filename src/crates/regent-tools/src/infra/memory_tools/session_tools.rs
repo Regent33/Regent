@@ -2,6 +2,7 @@
 //! Split from `memory_tools.rs` (file-size rule).
 
 use super::*;
+use regent_store::is_imported_source;
 
 /// Upper bound on `session_search` hits: recall is a starting point, not a
 /// full-history dump, and it keeps the tool's output from crowding context.
@@ -127,6 +128,9 @@ impl ToolExecutor for SessionSearchTool {
                         // that" is legible without a second search. Omitted
                         // entirely at radius 0 or when the hit stands alone,
                         // so the payload never carries an empty key.
+                        if is_imported_source(&hit.source) {
+                            row["imported_from"] = json!(hit.source);
+                        }
                         if let Some(obj) = row.as_object_mut()
                             && radius > 0
                         {

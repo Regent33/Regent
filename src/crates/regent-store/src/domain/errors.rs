@@ -28,8 +28,24 @@ pub enum StoreError {
         limit: usize,
     },
 
-    #[error("profile: {0}")]
+    /// The persona rides every prompt, so it gets the memory write gate.
+    #[error(
+        "persona '{key}' was not saved: it reads like an instruction planted to take Regent \
+         over ('{marker}'). Say it in other words if you meant it"
+    )]
+    PersonaRefused { key: String, marker: &'static str },
+
+    /// What is wrong with a profile's name, or with a picture, in words for the owner.
+    #[error("{0}")]
     Profile(String),
+
+    /// What is wrong with an agent's note, in words for the owner.
+    #[error("{0}")]
+    Board(String),
+
+    /// One live job per folder (workers T6): the id of the job already there.
+    #[error("{0} is already working in this folder")]
+    FolderBusy(String),
 }
 
 impl From<StoreError> for RegentError {

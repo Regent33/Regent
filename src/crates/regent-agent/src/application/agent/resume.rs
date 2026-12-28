@@ -3,6 +3,40 @@
 
 use super::*;
 
+/// The session's stored history as a legal transcript (resume, and `/undo`),
+/// and how many of its first messages were copied in from another tool.
+pub(super) fn load_transcript(
+    store: &Store,
+    session_id: &SessionId,
+) -> Result<(Transcript, usize), RegentError> {
+    let mut transcript = Transcript::new();
+    let history = store.get_conversation(session_id)?;
+    let copied = history
+        .iter()
+        .take_while(|m| m.finish_reason.as_deref() == Some(regent_store::IMPORTED))
+        .count();
+    for stored in history {
+        let mut message = stored.message;
+        if copied > 0 && transcript.is_empty() {
+            super::outside::mark_copied(&mut message, copied);
+        }
+        if transcript.push(message.clone()).is_err() {
+            transcript.settle_pending_tools("interrupted before completion");
+            transcript.close_trailing_user(regent_kernel::NO_REPLY);
+            if transcript.push(message).is_err() {
+                tracing::warn!(session = %session_id, "resume: skipped a stored message that violates transcript order");
+            }
+        }
+    }
+    // A stored tail from a crashed turn would make the next user push
+    // illegal — close it exactly like run_turn's live recovery does. Not
+    // persisted: the note is re-derived from the same stored rows on every
+    // resume, so writing it back would only duplicate it.
+    transcript.settle_pending_tools("interrupted before completion");
+    transcript.close_trailing_user(regent_kernel::NO_REPLY);
+    Ok((transcript, copied))
+}
+
 impl Agent {
     /// Resumes an existing session. The **stored** system prompt normally wins
     /// over `fallback_system_prompt` (byte-stability across resumes). A newer
@@ -46,23 +80,7 @@ impl Agent {
             }
             None => fallback,
         };
-        let mut transcript = Transcript::new();
-        for stored in store.get_conversation(&session_id)? {
-            let message = stored.message;
-            if transcript.push(message.clone()).is_err() {
-                transcript.settle_pending_tools("interrupted before completion");
-                transcript.close_trailing_user(regent_kernel::NO_REPLY);
-                if transcript.push(message).is_err() {
-                    tracing::warn!(session = %session_id, "resume: skipped a stored message that violates transcript order");
-                }
-            }
-        }
-        // A stored tail from a crashed turn would make the next user push
-        // illegal — close it exactly like run_turn's live recovery does. Not
-        // persisted: the note is re-derived from the same stored rows on every
-        // resume, so writing it back would only duplicate it.
-        transcript.settle_pending_tools("interrupted before completion");
-        transcript.close_trailing_user(regent_kernel::NO_REPLY);
+        let (transcript, copied) = load_transcript(&store, &session_id)?;
         // Restored history was already reviewed by the prior process — only
         // messages added after resume count toward the next review batch.
         let reviewed_len = store
@@ -72,6 +90,7 @@ impl Agent {
         // to the tools it dispatches, so delegated children stop with it.
         let cancel = tool_context.cancel_token().unwrap_or_default();
         let tool_context = tool_context.with_cancel(cancel.clone());
+        super::outside::recall(transcript.messages(), copied, &catalog, &tool_context);
         Ok(Self {
             provider,
             catalog,
@@ -80,27 +99,34 @@ impl Agent {
             config,
             session_id,
             transcript,
-            system_prompt,
+            system_prompt: SystemPrompt::new(system_prompt),
             cancel,
             turn_api_calls: 0,
+            spent: Default::default(),
             last_turn_budget_exhausted: false,
             compression_broken: false,
-            last_turn_input_tokens: 0,
-            last_turn_output_tokens: 0,
-            last_turn_usage_complete: true,
             last_request_input_tokens: None,
             last_turn_cache_read: None,
             last_turn_cache_write: None,
             graph: None,
             review: None,
             review_handle: None,
+            episode_len: 0,
             reviewed_len: Arc::new(std::sync::atomic::AtomicUsize::new(reviewed_len)),
             review_scheduled_len: Arc::new(std::sync::atomic::AtomicUsize::new(reviewed_len)),
             review_gate: Arc::new(tokio::sync::Mutex::new(())),
             delta_sink: None,
+            half_said: std::sync::Mutex::default(),
             last_cache_reset: None,
             timings: crate::application::agent::TurnTimings::default(),
             pending_cache_reset: None,
+            prefetched: Vec::new(),
+            ahead: Default::default(),
+            context_notes: crate::application::agent::ContextNotes::default(),
+            ran_early: std::sync::Mutex::default(),
+            early_tools: crate::application::agent::EarlyTools::default(),
+            provider_refresh: None,
+            step_gate: None,
         })
     }
 }

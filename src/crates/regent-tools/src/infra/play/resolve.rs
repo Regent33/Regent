@@ -4,13 +4,15 @@
 use super::*;
 
 /// Resolve the top YouTube result to `(id, title)` natively, then try a few
-/// yt-dlp invocations as a compatibility fallback.
-pub(super) async fn resolve_video(query: &str) -> Option<(String, String)> {
+/// yt-dlp invocations as a compatibility fallback. `Err` when nobody could be
+/// asked, `Ok(None)` when there is no such video.
+pub(crate) async fn resolve_video(query: &str) -> Result<Option<(String, String)>, String> {
     // Packaged Regent must work without a developer-installed Python tool.
     // Read YouTube's public web search payload first; yt-dlp remains a
     // compatibility fallback if that payload is unavailable.
-    if let Some(found) = super::youtube::resolve(query).await {
-        return Some(found);
+    let asked = super::youtube::resolve(query).await;
+    if matches!(asked, Ok(Some(_))) {
+        return asked;
     }
 
     // Search the top few and rank, rather than blindly taking #1 (which is often a
@@ -43,26 +45,26 @@ pub(super) async fn resolve_video(query: &str) -> Option<(String, String)> {
             &search,
         ]);
         cmd.kill_on_drop(true); // a timed-out resolve is killed, not orphaned
-        crate::infra::no_window::hide_tokio(&mut cmd); // no console flash
+        crate::infra::child::prep_tokio(&mut cmd); // no console flash
 
         match tokio::time::timeout(Duration::from_secs(RESOLVE_TIMEOUT_SECS), cmd.output()).await {
             // Present but stalled → stop and let the caller fall back to a search,
             // rather than hang (and rather than retry the other invocations).
-            Err(_) => return None,
+            Err(_) => return asked,
             // Not installed (spawn failed) → try the next invocation.
             Ok(Err(_)) => continue,
             Ok(Ok(out)) => {
                 if out.status.success()
                     && let Some(best) = pick_best(&String::from_utf8_lossy(&out.stdout), query)
                 {
-                    return Some(best);
+                    return Ok(Some(best));
                 }
                 // Ran but produced nothing usable (e.g. `py` without the module) →
                 // keep trying the remaining invocations.
             }
         }
     }
-    None
+    asked
 }
 
 /// Rank yt-dlp search rows (`id\ttitle\tchannel\tview_count`) and pick the most

@@ -1,0 +1,18 @@
+<!doctype html>
+<style>
+  body { margin: 0; }
+  div { position: absolute; left: 0; width: 20px; height: 20px; }
+  #a { top: 0; background: red; animation: mv 1s linear forwards; }
+  #b { top: 40px; background: blue; }
+  @keyframes mv { from { transform: translateX(0); } to { transform: translateX(1000px); } }
+</style>
+<div id="a"></div>
+<div id="b"></div>
+<script>
+  const b = document.getElementById('b');
+  function frame(t) {
+    b.style.transform = 'translateX(' + t + 'px)';
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>

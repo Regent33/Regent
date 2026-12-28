@@ -56,6 +56,13 @@ impl SkillRepository for FsSkillRepository {
             .unwrap_or(false)
     }
 
+    fn added_at(&self, name: &str) -> Option<u64> {
+        // The folder's own date: editing SKILL.md doesn't change when it was made.
+        let folder = std::fs::metadata(self.skill_dir(name).ok()?).ok()?;
+        let made = folder.created().or_else(|_| folder.modified()).ok()?;
+        Some(made.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
+    }
+
     fn load(&self, name: &str) -> Result<SkillRecord, SkillError> {
         let active = self.skill_dir(name)?;
         if active.join("SKILL.md").exists() {

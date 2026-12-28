@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { t } from '@/shared/i18n/t';
 import { Button } from '@/shared/ui/Button';
 import { CloseIcon, PlusIcon } from '@/shared/ui/icons';
+import { PillGlide } from '@/shared/ui/PillGlide';
 import {
   NO_TERMINALS,
   activate,
@@ -40,33 +41,27 @@ export function TerminalTab({ sessionId }: { sessionId: string | undefined }) {
           />
         ))}
         {state.tabs.length === 0 && (
-          <p className="p-3 text-[12px] text-text-tertiary">{s.noTerminals}</p>
+          <p className="p-3 text-xs text-text-tertiary">{s.noTerminals}</p>
         )}
       </div>
 
       {/* Down the right, like VS Code. Vertical so a long-running terminal's
           output keeps the full width. */}
-      <div className="flex w-28 shrink-0 flex-col gap-0.5 border-l border-stroke-tertiary p-1">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-[10px] uppercase tracking-wide text-text-tertiary">
-            {s.terminal}
-          </span>
-          <Button size="iconSm" variant="ghost" aria-label={s.newTerminal} title={s.newTerminal} onClick={add}>
-            <PlusIcon />
-          </Button>
-        </div>
+      <div className="relative flex w-32 shrink-0 flex-col gap-0.5 p-1.5 pt-0">
+        <PillGlide on={`${state.activeId} ${state.tabs.length}`} className="rounded-md bg-well" />
         {state.tabs.map((tab) => (
           <div
             key={tab.id}
-            className={`group flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] ${
+            data-picked={tab.id === state.activeId || undefined}
+            className={`group relative flex items-center gap-1 rounded-md px-2 py-1 text-xs ${
               tab.id === state.activeId
-                ? 'bg-hover text-text-primary'
-                : 'text-text-tertiary hover:text-text-secondary'
+                ? 'text-text-primary'
+                : 'text-text-secondary hover:bg-hover hover:text-text-primary'
             }`}
           >
             <button
               type="button"
-              className="min-w-0 flex-1 truncate text-left"
+              className="min-w-0 flex-1 cursor-pointer truncate text-left"
               aria-current={tab.id === state.activeId}
               onClick={() => setState((current) => activate(current, tab.id))}
             >
@@ -78,13 +73,18 @@ export function TerminalTab({ sessionId }: { sessionId: string | undefined }) {
               title={s.closeTerminal}
               // Always reachable, not hover-only: a hover-gated close is
               // unusable by keyboard and invisible on a touch screen.
-              className="shrink-0 text-text-tertiary hover:text-text-primary"
+              className="shrink-0 cursor-pointer text-text-tertiary hover:text-text-primary"
               onClick={() => close(tab.id)}
             >
               <CloseIcon className="size-3" />
             </button>
           </div>
         ))}
+        {/* Under the last one, where the next will appear. */}
+        <Button size="sm" variant="ghost" className="justify-start!" onClick={add}>
+          <PlusIcon className="size-3" />
+          {s.newTerminal}
+        </Button>
       </div>
     </div>
   );

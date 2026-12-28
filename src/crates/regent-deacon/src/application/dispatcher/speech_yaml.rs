@@ -7,7 +7,7 @@
 //! same locked, validated, atomic transaction every other config change uses;
 //! all that is left here is naming the leaf keys.
 
-use super::config_ops::set_config_paths;
+use super::super::config_ops::set_config_paths;
 use serde_json::Value;
 
 /// Set one field (`model` or `provider`) under `speech.asr` / `speech.tts`,

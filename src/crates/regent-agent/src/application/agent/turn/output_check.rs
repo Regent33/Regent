@@ -29,6 +29,16 @@ tool call, so nothing happened. Every deferred tool is now visible. Do the work 
 create the files you described. If you cannot, say plainly what is missing instead of describing work you \
 did not do.";
 
+/// After a step whose words were about the steps still to come: they were said.
+pub(super) const GO_ON: &str = "That step is done, and what you said with it was already spoken. \
+What it left on the screen came with its result: go on from that, without another look. If \
+anything they asked for is still to do, do it now with real tool calls, and speak again only when all of \
+it is done or when you cannot go on. If nothing is left, say so in a few words.";
+
+/// After a step that was only the first of what they asked: nothing was said.
+pub(super) const NOT_YET: &str = "That step is done, but they asked for more than that, so your `say` was \
+not spoken. Do the rest now with real tool calls, and speak when all of it is done or when you cannot go on.";
+
 /// Per-turn retry/repair flags. Each recovery fires at most once per turn;
 /// the repair messages are request-local and never persisted.
 pub(super) struct RetryState {
@@ -41,6 +51,10 @@ pub(super) struct RetryState {
     /// opposite, and a turn can plausibly hit both.
     pub promise_retried: bool,
     pub repair_promised_work: bool,
+    /// What was said along with a step was about the steps still to come:
+    /// said once, and the turn goes on, with this.
+    pub said_ahead: bool,
+    pub go_on: Option<&'static str>,
     /// A weak model can name the right deferred capability in reasoning but
     /// call a visible tool with the wrong schema instead. One failed call
     /// earns one full-catalog retry; steady-state light turns stay lean.
@@ -56,6 +70,8 @@ impl RetryState {
             repair_pseudo_tool: false,
             promise_retried: false,
             repair_promised_work: false,
+            said_ahead: false,
+            go_on: None,
             error_recovery_attempted: false,
         }
     }
@@ -211,6 +227,7 @@ impl Agent {
         retry.repair_reasoning_only = false;
         retry.repair_pseudo_tool = false;
         retry.repair_promised_work = false;
+        retry.go_on = None;
         Ok(OutputCheck::Proceed)
     }
 }

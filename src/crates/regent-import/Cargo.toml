@@ -1,0 +1,17 @@
+[package]
+name = "regent-import"
+description = "Copies a person's chats from Claude Code and Codex into Regent, and takes them back."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+regent-kernel = { path = "../regent-kernel" }
+regent-store = { path = "../regent-store" }
+chrono.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

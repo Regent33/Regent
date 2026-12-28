@@ -4,12 +4,17 @@
 import type { CallPhase } from '@/features/butler/domain/phase';
 import { nextPresentation } from '@/features/butler/domain/presentation';
 import { splitLinks } from '@/features/butler/domain/content';
-import { hasPlaceCandidate, resolvePlaces } from '@/features/butler/data/geocode';
+import { resolvePlaces } from '@/features/butler/data/geocode';
+import { hasPlaceCandidate } from '@/features/butler/domain/placeWords';
 import { extractLinks } from '@/features/butler/data/links';
 import { extractPresentSpec } from '@/shared/diagram/presentSpec';
 import type { SinkDeps } from '@/features/butler/viewmodels/butlerSinks';
 
-export function makeSetPhase(deps: SinkDeps): (phase: CallPhase) => void {
+export function makeSetPhase(
+  deps: SinkDeps,
+  /** Did this turn open the media card? */
+  mediaShown: { readonly current: boolean } = { current: false },
+): (phase: CallPhase) => void {
   const {
     isCancelled,
     setState,
@@ -63,21 +68,24 @@ export function makeSetPhase(deps: SinkDeps): (phase: CallPhase) => void {
         // Precedence: place ask → hold for the map; else diagram spec →
         // diagram; else promoted content → windows; else a bare turn
         // yields the stage back to voice; else hold for the async lookup.
+        // The diagram this turn raised stays the same object: a re-parsed
+        // spec is a new one, and the stage redrew from blank on it.
         const presentation = placeAsked
           ? s.presentation
           : specShownRef.current
-            ? spec
+            ? spec && s.presentation.kind !== 'diagram'
               ? nextPresentation(s.presentation, { type: 'diagram', spec })
               : s.presentation
             : promoted.length > 0
               ? nextPresentation(s.presentation, { type: 'content' })
-              : found.length === 0 && !placeMaybe && s.presentation.kind !== 'voice'
+              : found.length === 0 && !placeMaybe && !mediaShown.current && s.presentation.kind !== 'voice'
                 ? nextPresentation(s.presentation, { type: 'voice' })
                 : s.presentation;
         return {
           ...s,
           phase,
           reply: '',
+          question: null,
           log: [...s.log, { who: 'regent', text }],
           links: plain.length > 0 ? plain : s.links,
           content: promoted.length > 0 ? promoted : s.content,
@@ -110,6 +118,13 @@ export function makeSetPhase(deps: SinkDeps): (phase: CallPhase) => void {
     // Clearing the caption on 'thinking' is a no-op for an ordinary turn (turn
     // end already blanked it), but a barge-in promotes mid-reply — leaving the
     // PREVIOUS answer under a "thinking" label, which reads as a stalled turn.
-    setState((s) => (phase === 'thinking' ? { ...s, phase, reply: '' } : { ...s, phase }));
+    // A turn that is over takes its card with it (the engine gives up on one
+    // after 30 s); 'speaking' keeps it, because Regent reads the card aloud.
+    setState((s) => ({
+      ...s,
+      phase,
+      reply: phase === 'thinking' ? '' : s.reply,
+      question: phase === 'listening' ? null : s.question,
+    }));
   };
 }

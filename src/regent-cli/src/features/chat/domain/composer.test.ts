@@ -2,7 +2,7 @@
 // point of keeping the editing model pure is that it can be tested without a
 // terminal, a PTY or a rendering library.
 import { expect, test } from "bun:test";
-import { applyKey, at, BINDINGS, type Composer, EMPTY } from "./composer.ts";
+import { applyKey, around, at, BINDINGS, type Composer, characterAt, EMPTY } from "./composer.ts";
 
 /** Type a sequence of [input, key] pairs and return the final state. */
 function type(start: Composer, keys: Array<[string, Record<string, boolean>]>): Composer {
@@ -120,10 +120,26 @@ test("moving down onto a shorter line clamps to its end", () => {
   expect(applyKey(at("longer line\nab", 9), "", { downArrow: true })).toMatchObject({ pos: 14 });
 });
 
-test("backspace and delete both erase backwards, and do nothing at the start", () => {
+test("backspace erases before the cursor, delete after it", () => {
   expect(applyKey(at("abc", 3), "", { backspace: true })).toMatchObject({ value: "ab", pos: 2 });
-  expect(applyKey(at("abc", 3), "", { delete: true })).toMatchObject({ value: "ab", pos: 2 });
+  expect(applyKey(at("abcd", 2), "", { delete: true })).toMatchObject({ value: "abd", pos: 2 });
+  expect(applyKey(at("abc", 3), "", { delete: true })).toMatchObject({ value: "abc", pos: 3 });
   expect(applyKey(at("abc", 0), "", { backspace: true })).toMatchObject({ value: "abc", pos: 0 });
+});
+
+// Half an emoji stayed behind, and the engine could not read the message.
+test("an emoji is one character, however long it is written", () => {
+  for (const one of ["😀", "👩‍👩‍👧", "🇵🇭", "é"]) {
+    const text = `a${one}b`;
+    const end = 1 + one.length;
+    expect(applyKey(at(text, end), "", { backspace: true })).toMatchObject({ value: "ab", pos: 1 });
+    expect(applyKey(at(text, 1), "", { delete: true })).toMatchObject({ value: "ab", pos: 1 });
+    expect(applyKey(at(text, end), "", { leftArrow: true })).toMatchObject({ pos: 1 });
+    expect(applyKey(at(text, 1), "", { rightArrow: true })).toMatchObject({ pos: end });
+    expect(characterAt(text, 1)).toBe(one);
+  }
+  // Down from column 2 would land inside the emoji.
+  expect(applyKey(at("abc\na😀", 2), "", { downArrow: true })).toMatchObject({ pos: 5 });
 });
 
 test("every binding in the overlay names keys and an action", () => {
@@ -134,4 +150,17 @@ test("every binding in the overlay names keys and an action", () => {
     expect(keys.trim()).not.toBe("");
     expect(what.trim()).not.toBe("");
   }
+});
+
+test("a long message is shown around the cursor, and says what is left out", () => {
+  const pasted = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n");
+  const end = around(pasted, pasted.length, 10);
+  expect([end.above, end.below]).toEqual([50, 0]);
+  expect(end.text.startsWith("line 51\n")).toBe(true);
+  expect(end.pos).toBe(end.text.length);
+  const start = around(pasted, 0, 10);
+  expect([start.above, start.below, start.pos]).toEqual([0, 50, 0]);
+  const middle = around(pasted, pasted.indexOf("line 30") + 2, 10);
+  expect(middle.text.slice(middle.pos)).toStartWith("ne 30");
+  expect(around("one\ntwo", 5, 10)).toEqual({ above: 0, below: 0, text: "one\ntwo", pos: 5 });
 });
