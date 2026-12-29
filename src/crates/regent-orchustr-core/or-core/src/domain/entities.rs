@@ -16,6 +16,10 @@ pub struct TokenUsage {
     /// ~1.25×/2× seed). `None` when unreported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_write_tokens: Option<u32>,
+    /// What this call cost, in billionths of a dollar, when the provider says
+    /// so (OpenRouter does); 0 on a plan that is paid anyway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_nanos: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

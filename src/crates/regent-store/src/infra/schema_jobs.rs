@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state, created_at);
+-- The newest run of a scheduled job (`last_cron_run`): one row a run adds up.
+CREATE INDEX IF NOT EXISTS idx_jobs_label ON jobs(kind, label, created_at);
 -- Idempotency, enforced by the DB rather than by a scan: only ONE live job per
 -- key can exist. The model re-fires `background_task` for the same work (the
 -- doom-loop guard caught four repeats in a day); each twin left behind was a row
@@ -78,4 +80,35 @@ CREATE TABLE IF NOT EXISTS job_artifacts (
     recorded_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_job_artifacts_job ON job_artifacts(job_id);
+
+-- What was said to a running worker and not yet handed over. The worker takes
+-- (and deletes) them between its steps; its transcript keeps the words.
+-- `source` is where words a model passed on came from (ADR-051).
+CREATE TABLE IF NOT EXISTS job_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    by_owner INTEGER NOT NULL,
+    source TEXT,
+    sent_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_job_messages_job ON job_messages(job_id);
 "#;
+
+/// Job columns added after the table shipped, reconciled on every open like
+/// `schema::RECONCILE_COLUMNS`. Kept here so the job schema reads in one file.
+///
+/// Workers 2026-11-20 (T1): the row knows where a job came from (the chat that
+/// started it, the folder it works in) and what it is doing (a step count and
+/// its last tool call). Without these every surface, and the model, guessed:
+/// the parent chat ran `tasklist` to find out whether its job was alive.
+pub const JOBS_RECONCILE_COLUMNS: &[(&str, &str, &str)] = &[
+    ("jobs", "parent_session_id", "TEXT"),
+    ("jobs", "workspace", "TEXT"),
+    ("jobs", "step", "INTEGER NOT NULL DEFAULT 0"),
+    ("jobs", "last_activity", "TEXT"),
+    ("jobs", "last_activity_at", "REAL"),
+    // Pausing: asked for by anyone, and since when the worker holds still.
+    ("jobs", "pause_requested", "INTEGER NOT NULL DEFAULT 0"),
+    ("jobs", "paused_at", "REAL"),
+];

@@ -30,6 +30,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "memory_search",
     "session_search",
     "session_list",
+    "read_persona",
     "skills_list",
     "skill_view",
     "current_time",
@@ -44,7 +45,9 @@ pub fn is_read_only_tool(name: &str) -> bool {
 }
 
 /// Every tool handler returns a JSON **string** (a core invariant — the
-/// model always receives well-formed JSON, never a raw exception).
+/// model always receives well-formed JSON, never a raw exception). Those that
+/// hand on a text (`read_file`, `terminal`) return one line of it, and the text
+/// as it is under that line. An error is always the JSON alone.
 #[must_use]
 pub fn tool_error_json(message: impl AsRef<str>) -> String {
     json!({ "error": message.as_ref() }).to_string()

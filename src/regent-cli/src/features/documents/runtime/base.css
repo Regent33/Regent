@@ -1,0 +1,116 @@
+/* The base stylesheet for documents the model writes itself. It loads BEFORE the
+   model's CSS. It sets type, tables and slides plainly, and no class of its own but
+   .page-break: a ready-made box or colour is what made designs look alike, and a
+   model's own `.note` once picked up a grey box from here.
+   Every selector sits in :where() (zero specificity), so ANY model rule beats the
+   base. Without it, `section.slide{background}` here beat a model's `.cover{…}`. */
+:root {
+  --bg: #ffffff;
+  --ink: #1f2328;
+  --muted: #6b7280;
+  --accent: #1f2328;
+  --display: var(--body);
+  --body: "Segoe UI", Arial, sans-serif;
+}
+@page {
+  size: A4;
+  margin: 18mm 16mm;
+}
+:where(html) {
+  color: var(--ink);
+  font: 11pt / 1.5 var(--body);
+}
+/* On `body`, not `html`: the page then takes the body's colour to its edges, also
+   when a model colours `body` itself. */
+:where(body) {
+  margin: 0;
+  background: var(--bg);
+}
+:where(h1, h2, h3, h4) {
+  font-family: var(--display);
+  line-height: 1.15;
+  margin: 1.2em 0 0.4em;
+  break-after: avoid;
+}
+:where(h1) {
+  font-size: 2.2em;
+}
+:where(h2) {
+  font-size: 1.5em;
+}
+:where(h3) {
+  font-size: 1.15em;
+}
+:where(p) {
+  margin: 0 0 0.7em;
+}
+:where(ul, ol) {
+  margin: 0 0 0.8em;
+  padding-left: 1.4em;
+}
+:where(li) {
+  margin: 0.15em 0;
+}
+:where(a) {
+  color: var(--accent);
+}
+:where(hr) {
+  border: 0;
+  border-top: 1.5px solid var(--muted);
+  margin: 1.4em 0;
+}
+:where(table) {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.8em 0;
+  font-size: 0.95em;
+  break-inside: avoid;
+}
+:where(th, td) {
+  padding: 0.35em 0.6em;
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
+  text-align: left;
+  vertical-align: top;
+}
+:where(th) {
+  border-bottom: 2px solid var(--ink);
+  font-weight: 700;
+}
+:where(blockquote) {
+  margin: 1em 0;
+  padding-left: 1.4em;
+  font-style: italic;
+}
+:where(figure) {
+  margin: 1em 0;
+  break-inside: avoid;
+}
+:where(figure img) {
+  max-width: 100%;
+}
+:where([data-chart]) {
+  color: var(--accent);
+  break-inside: avoid;
+}
+:where(figcaption) {
+  font-size: 0.85em;
+  color: var(--muted);
+}
+:where(.page-break) {
+  break-before: page;
+}
+
+/* Slides: one 13.333×7.5in canvas each, 1px = 1/96in, so PowerPoint geometry is exact. */
+:where(section.slide) {
+  position: relative;
+  width: 1280px;
+  height: 720px;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 64px 80px;
+  background: var(--bg);
+  break-after: page;
+}
+:where(section.slide) :where(h1, h2) {
+  margin-top: 0;
+}

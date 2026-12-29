@@ -5,7 +5,9 @@
 use crate::domain::contracts::{CommandOutput, TerminalBackend};
 use async_trait::async_trait;
 use regent_kernel::RegentError;
+use regent_kernel::helper::helper;
 use std::path::Path;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,7 +33,7 @@ impl TerminalBackend for LocalBackend {
             // it tries to open `\\`. Pass the whole `/C <command>` line verbatim
             // via raw_arg so cmd applies its own quoting rules.
             use std::os::windows::process::CommandExt;
-            let mut std_cmd = std::process::Command::new("cmd");
+            let mut std_cmd = helper("cmd");
             std_cmd.raw_arg(format!("/C {command}"));
             run_command(tokio::process::Command::from(std_cmd), Some(cwd), timeout).await
         }
@@ -153,13 +155,13 @@ pub(crate) async fn run_argv(
     cwd: Option<&Path>,
     timeout: Duration,
 ) -> Result<CommandOutput, RegentError> {
-    let mut process = tokio::process::Command::new(&argv[0]);
+    let mut process = tokio::process::Command::from(helper(&argv[0]));
     process.args(&argv[1..]);
     run_command(process, cwd, timeout).await
 }
 
-/// Run a fully-built command: strip credential env, set cwd, enforce the
-/// timeout (killing the child), and capture stdout/stderr.
+/// Run a [`helper`]: set cwd, enforce the timeout (killing the child), and
+/// capture stdout/stderr.
 pub(crate) async fn run_command(
     mut process: tokio::process::Command,
     cwd: Option<&Path>,
@@ -173,17 +175,16 @@ pub(crate) async fn run_command(
         // and reported the project missing. Reported 2026-07-30.
         process.current_dir(regent_kernel::paths::spawn_cwd(dir));
     }
-    // Strip credentials from the child's environment so a tool command (or a
-    // prompt injection driving one) can't exfiltrate secrets through the shell.
-    for (key, _) in std::env::vars() {
-        if crate::infra::sandbox::is_secret_env_var(&key) {
-            process.env_remove(&key);
-        }
-    }
     process.kill_on_drop(true);
-    // No flashing console window for any command Regent runs (Windows).
-    crate::infra::no_window::hide_tokio(&mut process);
-    let result = tokio::time::timeout(timeout, process.output())
+    process.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let child = process.spawn().map_err(|io| RegentError::Tool {
+        tool: "terminal".into(),
+        message: format!("spawn: {io}"),
+    })?;
+    // What it starts ends with it on a timeout or on Stop (this future dropped).
+    #[cfg(windows)]
+    let started = regent_sandbox::KillTree::of(&child);
+    let result = tokio::time::timeout(timeout, child.wait_with_output())
         .await
         .map_err(|_| RegentError::Tool {
             tool: "terminal".into(),
@@ -194,12 +195,15 @@ pub(crate) async fn run_command(
         })?
         .map_err(|io| RegentError::Tool {
             tool: "terminal".into(),
-            message: format!("spawn: {io}"),
+            message: format!("wait: {io}"),
         })?;
+    #[cfg(windows)]
+    started.leave();
     Ok(CommandOutput {
         exit_code: result.status.code(),
         stdout: String::from_utf8_lossy(&result.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&result.stderr).into_owned(),
+        sandbox: None,
     })
 }
 

@@ -3,10 +3,13 @@
 // Inspect — the single biggest "this is just a browser tab" tell) with a
 // small custom one: Cut/Copy/Paste/Select all, only the items that apply to
 // whatever was actually clicked. Mounted once at the shell root.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { t } from '@/shared/i18n/t';
 import { menuForTarget, type MenuItemId } from '@/shared/ui/contextMenu/menuForTarget';
 import { canPasteHere, runMenuAction } from '@/shared/ui/contextMenu/actions';
+import { usePresence } from '@/shared/ui/usePresence';
+import { MenuGlide } from '@/shared/ui/MenuGlide';
+import { menuStep } from '@/shared/ui/menuStep';
 
 interface OpenMenu {
   readonly x: number;
@@ -30,11 +33,22 @@ function clamp(x: number, y: number, width: number, height: number): { x: number
 }
 
 const MENU_WIDTH = 160;
-const ITEM_HEIGHT = 30;
+const ITEM_HEIGHT = 34;
 
 export function ContextMenuHost() {
   const s = t().contextMenu;
   const [menu, setMenu] = useState<OpenMenu>();
+  const box = useRef<HTMLDivElement>(null);
+  // What had the keyboard when the menu came up. It keeps it until an arrow key
+  // goes into the menu (sooner would blur, and so save, a name being typed), and
+  // gets it back when the menu closes or before an item acts on it.
+  const before = useRef<Element | null>(null);
+  const giveBack = () => {
+    const at = document.activeElement;
+    if (!(at instanceof HTMLElement) || !box.current?.contains(at)) return;
+    at.blur();
+    if (before.current instanceof HTMLElement) before.current.focus({ preventScroll: true });
+  };
 
   useEffect(() => {
     const onContextMenu = (e: MouseEvent) => {
@@ -75,41 +89,59 @@ export function ContextMenuHost() {
   }, []);
 
   useEffect(() => {
-    if (menu === undefined) return;
+    if (menu === undefined) return undefined;
+    before.current = document.activeElement;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(undefined);
+      const items = [...(box.current?.querySelectorAll<HTMLElement>('button:enabled') ?? [])];
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const next = menuStep(e.key, at, items.length);
+      if (next !== undefined) items[next]?.focus({ preventScroll: true });
+      else if (e.key === 'Escape' || e.key === 'Tab') setMenu(undefined);
+      // Enter on an item presses it. With none picked it must not reach the chat box.
+      else if (e.key !== 'Enter' || at >= 0) return;
+      e.preventDefault();
+      e.stopPropagation();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      giveBack();
+    };
   }, [menu]);
 
-  if (menu === undefined) return null;
+  // Stays up while its exit plays (app/popups.css).
+  const { shown, closing } = usePresence(menu);
+  if (shown === undefined) return null;
 
   return (
     <div
+      ref={box}
       role="menu"
-      className="fixed z-[100] w-40 rounded-md border border-stroke-secondary bg-surface py-1 motion-safe:animate-[fadeIn_100ms_ease-out]"
-      style={{ left: menu.x, top: menu.y, boxShadow: 'var(--shadow-elev)' }}
+      data-closing={closing || undefined}
+      className="pop-menu fixed z-[100] w-40 origin-top-left pop-sheet rounded-2xl p-1.5"
+      style={{ left: shown.x, top: shown.y }}
       // The host's own window-level `mousedown` dismiss listener fires BEFORE
       // a button's `click` — without stopping it here, clicking an item would
       // unmount the menu (via the outside-click handler) before its own
       // onClick ever ran.
       onMouseDown={(e) => e.stopPropagation()}
     >
-      {menu.items.map((item) => (
+      <MenuGlide />
+      {shown.items.map((item) => (
         <button
           key={item.id}
           type="button"
           role="menuitem"
           disabled={!item.enabled}
-          className="block w-full cursor-pointer px-3 py-1.5 text-left text-xs text-text-secondary hover:bg-hover hover:text-text-primary disabled:pointer-events-none disabled:opacity-40"
+          className="relative block w-full cursor-pointer rounded-md px-2.5 py-1.5 text-left text-[13px] font-medium text-text-secondary hover:text-text-primary focus-visible:bg-hover focus-visible:text-text-primary disabled:pointer-events-none disabled:opacity-40"
           // Keep focus (and therefore the caret/selection) on whatever was
           // right-clicked: without this the button takes focus on press, and
           // Cut/Paste lose the input they were meant to act on.
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
+            giveBack();
             setMenu(undefined);
-            void runMenuAction(item.id, menu.selected);
+            void runMenuAction(item.id, shown.selected);
           }}
         >
           {s[item.id]}

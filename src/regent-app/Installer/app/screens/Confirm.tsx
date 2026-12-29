@@ -1,9 +1,10 @@
-import { Button } from "@/app/ui/Button";
-import { PageHeader } from "@/app/ui/Logo";
+import { isWindows } from "@/app/state";
+import { CARD, Folder, Step } from "@/app/ui/Step";
+import { Button } from "@/shared/ui/Button";
 
-// Uninstalling is destructive and one click from Apps & features, so it gets a
-// confirmation — and the confirmation says what survives, not just what goes.
-// "Will it delete my API keys?" is the only question worth answering here.
+// Removing is destructive and one click from Apps & features, so it asks first,
+// and says what stays as well as what goes. "Will it delete my keys?" is the
+// only question worth answering here.
 export function Confirm({
   installDir,
   onCancel,
@@ -14,50 +15,39 @@ export function Confirm({
   onUninstall: () => void;
 }) {
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col">
-      <PageHeader title="Uninstall Regent" subtitle="We’re sorry to see you go." />
-
-      {/* Future tense on both labels: nothing has happened yet, and a bare
-          "Removed" on a confirmation reads as a claim that it already has. */}
-      <div className="mt-6 space-y-4 text-sm">
-        <div>
-          <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-text-tertiary">
-            Will be removed
-          </span>
-          <p className="text-xs text-text-tertiary">
-            The app, the agent core, and the{" "}
-            <span className="font-mono">regent</span> CLI — plus the PATH entry
-            and{" "}
-            {navigator.userAgent.includes("Windows")
-              ? "the desktop shortcut and the Apps & features listing"
-              : "the menu entry"}
-            .
+    <Step
+      title="Remove Regent?"
+      lead="This closes Regent and takes the program off this computer. What it knows about you stays."
+      footer={
+        <>
+          <Button data-words variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={onUninstall}>
+            Remove Regent
+          </Button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-[1.2fr_1fr] gap-3.5">
+        <div className={`${CARD} p-5`}>
+          <h2 className="text-[15px] font-[620]">What goes</h2>
+          <p className="mt-1.5 text-[13px] leading-[1.55] text-text-secondary">
+            The app, its engine and the regent command, with{" "}
+            {isWindows ? "their shortcuts, PATH entry and listing in Apps & features" : "their menu and PATH entries"}.
           </p>
-          <p className="mt-1 select-text break-all font-mono text-xs text-text-secondary">
-            {installDir}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-stroke-tertiary bg-surface p-3">
-          <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-accent">
-            Will be kept
-          </span>
-          <p className="font-mono text-xs text-text-secondary">~/.regent</p>
-          <p className="mt-1 text-xs text-text-tertiary">
-            Your config, API keys, and memory stay where they are. Delete that
-            folder yourself if you want them gone.
+          <p className="mt-3 text-xs leading-relaxed text-text-tertiary">
+            <Folder dir={installDir} />
           </p>
         </div>
+        <div className="rounded-xl bg-jet p-5 text-on-jet">
+          <h2 className="text-[15px] font-[620]">What stays</h2>
+          <p className="mt-1.5 text-[13px] leading-[1.55] opacity-80">
+            Your settings, keys and memories. Delete the folder yourself if you want them gone.
+          </p>
+          <p className="mt-3 text-xs opacity-70 select-text">~/.regent</p>
+        </div>
       </div>
-
-      <div className="mt-auto flex items-center justify-between pt-6">
-        <Button variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button variant="danger" onClick={onUninstall}>
-          Uninstall
-        </Button>
-      </div>
-    </div>
+    </Step>
   );
 }

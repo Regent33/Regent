@@ -6,6 +6,7 @@
 //! `commentCard` action as an inbound message and reply by posting a card
 //! comment via the REST API. Parse/verify/build are pure — unit-testable.
 
+use super::when::written;
 use crate::domain::contracts::{SendAuth, SendBody, SendRequest, WebhookAdapter, WebhookRequest};
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
@@ -95,6 +96,7 @@ impl WebhookAdapter for TrelloAdapter {
             chat_id: card.to_owned(),
             user_id: user.to_owned(),
             text: text.to_owned(),
+            private: false,
         }])
     }
 
@@ -114,8 +116,32 @@ impl WebhookAdapter for TrelloAdapter {
         }
     }
 
+    fn inbound_message_ids(&self, body: &[u8]) -> Vec<(String, String)> {
+        let value: Value = serde_json::from_slice(body).unwrap_or_default();
+        let id = value.pointer("/action/id").and_then(Value::as_str);
+        id.map(|id| ("action".to_owned(), id.to_owned()))
+            .into_iter()
+            .collect()
+    }
+
+    fn written_at(&self, request: &WebhookRequest<'_>) -> Option<u64> {
+        written(request.body, "/action/date")
+    }
+
     fn signature_header(&self) -> Option<&str> {
         Some("x-trello-webhook")
+    }
+
+    fn max_text(&self) -> usize {
+        16_000
+    }
+
+    fn markdown(&self) -> bool {
+        true
+    }
+
+    fn hears_itself(&self) -> bool {
+        true
     }
 }
 

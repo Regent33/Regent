@@ -132,6 +132,10 @@ async fn flush_reviews_the_under_gate_tail_exactly_once() {
         agent.flush_review().is_none(),
         "second flush has nothing new"
     );
+    // The review holds a copy of the chat: both are gone when it is deleted.
+    assert_eq!(store.list_sessions(9).unwrap().len(), 2);
+    store.delete_session(agent.session_id()).unwrap();
+    assert!(store.list_sessions(9).unwrap().is_empty());
 }
 
 // `model.review` seam: when ReviewSetup carries a provider, the reviewer runs

@@ -1,6 +1,6 @@
 //! The operational methods on `SessionManager`: `run_turn` (one turn on a
-//! session — live credential re-merge, routing-epoch provider swap, one-way
-//! profile escalation, then the interruptible turn) and `drain` (cancel
+//! session — live credential re-merge, routing-epoch provider swap, then the
+//! interruptible turn) and `drain` (cancel
 //! in-flight turns and flush the learning loop at shutdown). Split from the
 //! registry struct in `mod.rs` for size; the struct's private fields are
 //! reachable here because this module is a descendant of the one defining it.
@@ -47,27 +47,36 @@ impl SessionManager {
         text: &str,
         provider_override: Option<Arc<dyn ChatProvider>>,
     ) -> Result<String, DeaconError> {
+        // A new user message re-arms the desktop emergency stop (a chord never does).
+        regent_tools::infra::computer_use::human::rearm();
+        self.go_on(session_id, text, provider_override).await
+    }
+
+    /// The same for a turn nobody has just asked for (a scheduled job, work in
+    /// the background, the next round toward a goal): after an emergency stop
+    /// it doesn't get the screen back.
+    pub(super) async fn go_on(
+        &self,
+        session_id: &SessionId,
+        text: &str,
+        provider_override: Option<Arc<dyn ChatProvider>>,
+    ) -> Result<String, DeaconError> {
         // Pick up keys saved since this deacon started — the Settings panel,
         // manage_keys, and hand edits all write $REGENT_HOME/.env. A long-lived
-        // deacon (notably the voice server's, which survives app restarts) would
-        // otherwise never see a new key: re-merge credential vars so it works
-        // THIS turn, no restart (the "keys/vision don't update live" report).
+        // deacon (the voice server's survives app restarts) re-merges them so a
+        // new key works THIS turn, no restart.
         let merged = regent_tools::reload_credentials_from_dotenv();
         if merged > 0 {
             tracing::info!(merged, "re-merged updated credentials from .env");
+            self.keys_changed();
         }
-        // A new user message is the deliberate act that re-arms the desktop
-        // emergency stop (a second press of the chord never does).
-        regent_tools::infra::computer_use::human::rearm();
-        let (agent_arc, interrupt_arc, epoch_arc, light_arc, escalate_arc, conversation_key) = {
+        let (agent_arc, interrupt_arc, epoch_arc, conversation_key) = {
             let entries = self.entries.lock().await;
             match entries.get(session_id) {
                 Some(e) => (
                     Arc::clone(&e.agent),
                     Arc::clone(&e.interrupt),
                     Arc::clone(&e.provider_epoch),
-                    Arc::clone(&e.light),
-                    Arc::clone(&e.escalate_pending),
                     e.conversation_key.clone(),
                 ),
                 None => return Err(DeaconError::SessionNotFound(session_id.to_string())),
@@ -79,49 +88,30 @@ impl SessionManager {
             .as_ref()
             .map(|provider| provider.model().to_owned());
         let provider_was_overridden = provider_override.is_some();
-        // A model/key/config change since this session's provider was built?
-        // Swap in a fresh one so the change applies to THIS turn, not just new
-        // sessions. Costs the cached prompt prefix — the user asked to switch.
+        // A model/key/config change (here, or in config.yaml by another deacon)?
+        // A fresh provider applies it to THIS turn. Costs the cached prefix.
+        self.follow_config();
         let epoch = self.routing_epoch();
+        if epoch_arc.load(std::sync::atomic::Ordering::Acquire) != epoch {
+            agent.set_limits(&self.template());
+        }
         if let Some(provider) = provider_override {
             agent.set_provider(provider);
             agent.mark_provider_routed();
         } else if epoch_arc.load(std::sync::atomic::Ordering::Acquire) != epoch {
-            agent.set_provider(self.provider());
+            agent.set_provider(self.provider_for(conversation_key.as_deref()));
             epoch_arc.store(epoch, std::sync::atomic::Ordering::Release);
-            // SPL P2 (§3.1): a routing swap warms the new provider's cache cold —
-            // stamp this turn so `turn.complete` attributes the full-price turn.
-            agent.mark_provider_routed();
+            agent.mark_provider_routed(); // SPL P2 (§3.1): the cold cache is this turn's.
         }
-        // ADR-038 P2: a light session whose last turn reached for an agentic
-        // tool escalates NOW, before this turn's model call — rebuild the
-        // prompt+catalog as full, one-way (never a downgrade; oscillation
-        // busts caches). Fail-open: a rebuild error leaves the session light
-        // and the flag set, so the next turn retries.
-        if light_arc.load(std::sync::atomic::Ordering::Acquire)
-            && escalate_arc.load(std::sync::atomic::Ordering::Acquire)
-        {
-            match self
-                .escalate_to_full(session_id, &mut agent, conversation_key.as_deref())
-                .await
-            {
-                Ok(()) => {
-                    light_arc.store(false, std::sync::atomic::Ordering::Release);
-                    if let Err(e) = self.store.mark_session_escalated(session_id) {
-                        tracing::warn!(session = %session_id, error = %e, "escalation stamp failed");
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!(session = %session_id, error = %e,
-                                   "profile escalation failed; staying light this turn");
-                }
-            }
-        }
+        // Checked again before each model call: a job takes a switch next step.
+        agent.set_provider_refresh(
+            (!provider_was_overridden)
+                .then(|| self.provider_refresh(&epoch_arc, conversation_key.as_deref())),
+        );
         // W3 step 5 — the memory canary: memory saved since this session's
         // prompt was frozen, which is the only thing retrieval can add that the
         // block does not already carry (see `memory_canary`). Off by default,
-        // and a no-op on an ordinary turn. After escalation, which rebuilds
-        // the prompt this dedupes against.
+        // and a no-op on an ordinary turn.
         let text = &*self.canary_note(session_id, text).await;
 
         agent.reset_interrupt();
@@ -135,7 +125,13 @@ impl SessionManager {
             agent_cancel.cancel();
         });
 
+        super::prefetch::look_at_the_project(&mut agent, conversation_key.as_deref()).await;
+        self.listen_as_chat(session_id, &mut agent);
         let result = agent.run_turn(text).await;
+        self.settle_own_cards(session_id, result.is_ok());
+        if result.is_err() {
+            self.forget_steering(session_id);
+        }
         // Reveal-on-stuck grows Tier-0 tool definitions inside the turn. Rebase
         // while this agent's turn mutex is still held, before any next turn can
         // clear the attribution or telemetry can inspect the old baseline.
@@ -151,12 +147,8 @@ impl SessionManager {
             let (input_tokens, output_tokens) = agent.last_turn_usage();
             let usage_complete = agent.last_turn_usage_complete();
             let last_request_input_tokens = agent.last_request_input_tokens();
-            let model = override_model.clone().unwrap_or_else(|| {
-                self.current_model
-                    .lock()
-                    .map(|m| m.clone())
-                    .unwrap_or_default()
-            });
+            let model =
+                override_model.unwrap_or_else(|| self.model_for(conversation_key.as_deref()));
             let notification = RpcNotification::new(
                 "turn.usage",
                 json!({
@@ -168,6 +160,9 @@ impl SessionManager {
                     // desktop expects. `context_max` == `max_context_tokens`.
                     "input_tokens": input_tokens,
                     "output_tokens": output_tokens,
+                    // How much of the input the provider had ready, at a
+                    // tenth of the price or less. `null`: it didn't say.
+                    "cache_read_tokens": agent.last_turn_cache_usage().0,
                     "usage_complete": usage_complete,
                     "last_request_input_tokens": last_request_input_tokens,
                     "context_max": max_context_tokens,
@@ -197,7 +192,7 @@ impl SessionManager {
             }
         }
         if provider_was_overridden {
-            agent.set_provider(self.provider());
+            agent.set_provider(self.provider_for(conversation_key.as_deref()));
             epoch_arc.store(epoch, std::sync::atomic::Ordering::Release);
             // The following default-model turn also starts a fresh provider
             // cache because this one-shot turn intentionally changed routes.

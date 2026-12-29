@@ -8,6 +8,7 @@
 // nothing checked them and editors flagged every import as unresolved.
 declare module 'bun:test' {
   interface Matchers {
+    toThrow(expected?: unknown): void;
     toBe(expected: unknown): void;
     toEqual(expected: unknown): void;
     toMatchObject(expected: object): void;
@@ -33,6 +34,6 @@ declare module 'bun:test' {
   export function test(label: string, body: () => void | Promise<void>): void;
   export function beforeEach(body: () => void | Promise<void>): void;
   export function afterEach(body: () => void | Promise<void>): void;
-  export function beforeAll(body: () => void | Promise<void>): void;
+  export function beforeAll(body: () => void | Promise<void>, timeoutMs?: number): void;
   export function afterAll(body: () => void | Promise<void>): void;
 }

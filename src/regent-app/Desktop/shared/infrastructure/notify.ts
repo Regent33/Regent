@@ -34,19 +34,25 @@ function isWindowUnfocused(): boolean {
   return document.hidden || !document.hasFocus();
 }
 
+/** A native notification plus the chime, only while the window is unfocused;
+ * a focused window already shows the news in place. */
+export function notifyIfAway(title: string, body: string): void {
+  if (!isWindowUnfocused()) return;
+  playChime();
+  void (async () => {
+    if (!(await ensurePermission())) return;
+    sendNotification({ title, body });
+  })();
+}
+
 /** Mounted once in the shell. Subscribes to every `turn.complete` (all
  * sessions) and, only when the window is unfocused at that moment, requests
  * notification permission lazily and fires the native notification + chime. */
 export function useTurnCompletionNotify(): void {
   useEffect(() => {
     const unsubscribe = subscribe({ method: 'turn.complete' }, () => {
-      if (!isWindowUnfocused()) return;
-      playChime();
-      void (async () => {
-        if (!(await ensurePermission())) return;
-        const s = t().shell.notify;
-        sendNotification({ title: s.title, body: s.body });
-      })();
+      const s = t().shell.notify;
+      notifyIfAway(s.title, s.body);
     });
     return unsubscribe;
   }, []);

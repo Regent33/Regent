@@ -69,18 +69,6 @@ impl Store {
         })
     }
 
-    /// ADR-038 P2: records the moment a light session escalated to full. The
-    /// birth `profile` stays "light" — escalation-rate = escalated/light.
-    pub fn mark_session_escalated(&self, id: &SessionId) -> Result<(), StoreError> {
-        self.with_write(|tx| {
-            tx.execute(
-                "UPDATE sessions SET escalated_at = ?1 WHERE id = ?2",
-                params![now_epoch(), id.as_str()],
-            )?;
-            Ok(())
-        })
-    }
-
     /// ADR-038 P2: persists the escalated (full) prompt so a later resume
     /// restores the bytes the session actually ends on, not its light birth.
     pub fn update_session_prompt(&self, id: &SessionId, prompt: &str) -> Result<(), StoreError> {
@@ -311,6 +299,7 @@ pub(super) fn row_to_stored(row: &rusqlite::Row<'_>) -> Result<StoredMessage, ru
             tool_call_id: row.get(3)?,
             tool_name: row.get(5)?,
             reasoning: row.get(6)?,
+            reasoning_ms: row.get(9)?,
             // Not persisted: only the in-turn most-recent thinking block needs
             // replay (Anthropic doesn't validate older turns' thinking).
             thinking_signature: None,

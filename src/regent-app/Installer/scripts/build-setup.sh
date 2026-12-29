@@ -19,7 +19,24 @@ fi
 bun install --frozen-lockfile
 bun run tauri build
 
+# Tauri packs this system's libwayland, and newer graphics drivers refuse an older
+# one: the window stays empty (Fedora 45, Ubuntu 26.04). Every desktop has its
+# own, so take it out and pack again with the tool Tauri downloaded.
+if [ "$(uname -s)" = Linux ]; then
+  (
+    cd src-tauri/target/release/bundle/appimage
+    out="$(ls -t ./*.AppImage | head -1)"
+    rm -f ./*.AppDir/usr/lib/libwayland-*
+    chmod -R a+rX ./*.AppDir
+    # Newer Tauri keeps its tools beside the bundle, older ones in the cache.
+    pack=./tools/linuxdeploy-plugin-appimage.AppImage
+    [ -f "$pack" ] || pack="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/linuxdeploy-plugin-appimage.AppImage"
+    chmod +x "$pack"
+    OUTPUT="$out" LDAI_OUTPUT="$out" "$pack" --appimage-extract-and-run --appdir ./*.AppDir
+  )
+fi
+
 echo
 echo "built:"
-find src-tauri/target/release/bundle -type f \
+find src-tauri/target/release/bundle -type f -not -path '*/tools/*' \
   \( -name '*.AppImage' -o -name '*.dmg' \) -exec ls -lh {} \;

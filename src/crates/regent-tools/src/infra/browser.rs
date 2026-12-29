@@ -2,12 +2,11 @@
 //! mechanism Claude Code uses). Enable it by pointing `REGENT_BROWSER_MCP_URL`
 //! at a running server, e.g.:
 //!
-//!   npx @playwright/mcp@latest --port 8931
-//!   printf %s http://127.0.0.1:8931/sse | regent keys set REGENT_BROWSER_MCP_URL --stdin
+//!   npx @playwright/mcp@0.0.88 --port 8931
+//!   printf %s http://127.0.0.1:8931/mcp | regent keys set REGENT_BROWSER_MCP_URL --stdin
 //!
-//! Read-only actions (navigate / snapshot / screenshot / read) run freely;
-//! mutating ones (click / type / fill / submit / key / evaluate / upload) are
-//! **approval-gated**. Attachment is best-effort: a missing or unreachable
+//! What only looks or goes somewhere (navigate / snapshot / screenshot / read)
+//! runs freely; everything else is **approval-gated**. Attachment is best-effort: a missing or unreachable
 //! server logs a warning and leaves the catalog unchanged, never breaking a turn.
 
 use crate::application::catalog::ToolCatalog;
@@ -76,13 +75,35 @@ pub async fn attach_browser_if_configured(catalog: &mut ToolCatalog) {
     *NEXT_ATTEMPT.lock().unwrap_or_else(|e| e.into_inner()) = outcome;
 }
 
-/// Mutating browser actions require approval; read/navigate do not.
+/// What only looks or goes somewhere is free. Everything else asks, also what
+/// a server adds later: `browser_run_code_unsafe` holds none of the words that
+/// used to be looked for, and ran with no question.
 fn needs_approval(tool: &str) -> bool {
-    const GATED: &[&str] = &[
-        "click", "type", "fill", "press", "select", "drag", "upload", "evaluate", "submit", "key",
+    const FREE: &[&str] = &[
+        "navigate",
+        "navigate_back",
+        "navigate_forward",
+        "go_back",
+        "go_forward",
+        "reload",
+        "snapshot",
+        "take_screenshot",
+        "screenshot",
+        "wait_for",
+        "wait",
+        "console_messages",
+        "network_requests",
+        "resize",
+        "hover",
+        "scroll",
+        "tab_list",
+        "tab_select",
+        "find",
+        "get_text",
+        "read",
     ];
-    let t = tool.to_ascii_lowercase();
-    GATED.iter().any(|g| t.contains(g))
+    let tool = tool.to_ascii_lowercase();
+    !FREE.contains(&tool.strip_prefix("browser_").unwrap_or(&tool))
 }
 
 #[cfg(test)]
@@ -97,6 +118,9 @@ mod tests {
             "browser_fill_form",
             "browser_press_key",
             "browser_evaluate",
+            "browser_run_code_unsafe",
+            "browser_close",
+            "something_new",
         ] {
             assert!(needs_approval(t), "{t} should be gated");
         }

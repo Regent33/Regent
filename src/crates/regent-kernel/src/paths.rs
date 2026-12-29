@@ -1,12 +1,62 @@
-//! Path shapes that matter when handing a directory to a CHILD PROCESS.
+//! Path shapes that matter when handing a directory to a CHILD PROCESS, and
+//! the one way Regent's own folder is made.
 
 use std::path::{Path, PathBuf};
+
+/// Makes `$REGENT_HOME`, for its owner alone. It holds chats, sign-ins and the
+/// call token, and macOS and Linux let every account on the computer read a
+/// new folder. On Windows a folder inside a person's profile is already theirs.
+///
+/// A home that belongs to another account (a mounted volume) can't be changed
+/// by this one, and Regent still has to run there: it is left as it is.
+pub fn private_home(home: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(home)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(home)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            let owners = std::fs::Permissions::from_mode(mode & 0o700);
+            let _ = std::fs::set_permissions(home, owners);
+        }
+    }
+    Ok(())
+}
+
+/// Both ends resolve the same private camera directory. Only generated
+/// session ids are safe as path components, including on Windows.
+pub fn call_camera_dir(home: &Path, id: &str) -> Option<PathBuf> {
+    let uuid = id.strip_prefix("sess_")?;
+    (uuid.len() == 32 && uuid.bytes().all(|c| c.is_ascii_hexdigit()))
+        .then(|| home.join("voice").join("calls").join(id))
+}
 
 /// Windows extended-length prefix that `std::fs::canonicalize` prepends.
 const EXTENDED: &str = r"\\?\";
 /// The one extended form that is a genuine network path — stripping this would
 /// turn `\\?\UNC\server\share` into the meaningless `UNC\server\share`.
 const EXTENDED_UNC: &str = r"\\?\UNC\";
+
+/// Whether `path` names a file on another computer, or a device:
+/// `\\server\share`, `//server/share`, `\\?\UNC\…`, `\\.\pipe\…`.
+///
+/// Ask this before anything looks at a path that somebody else wrote: a model,
+/// a page, a command's output. To look is to dial that computer with the
+/// owner's Windows sign-in, whose hash it then has, and the path can carry words
+/// there. Canonicalizing it to see whether it is allowed is already too late.
+/// `\\?\C:\…` is a local drive.
+#[must_use]
+pub fn on_another_computer(path: &str) -> bool {
+    let path = path.replace('/', r"\");
+    // `\??\` is how Windows itself writes `\\?\`, and it is taken as it is.
+    let bare = path
+        .strip_prefix(r"\\?\")
+        .or_else(|| path.strip_prefix(r"\??\"));
+    match bare.map(str::as_bytes) {
+        Some(d) => !(d.len() >= 2 && d[0].is_ascii_alphabetic() && d[1] == b':'),
+        None => path.starts_with(r"\\"),
+    }
+}
 
 /// A path safe to use as a child process's working directory.
 ///
@@ -55,6 +105,22 @@ pub fn spawn_cwd(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn regents_folder_is_its_owners_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let parent = std::env::temp_dir().join(format!("regent-home-{}", std::process::id()));
+        let mode = |dir: &Path| std::fs::metadata(dir).unwrap().permissions().mode() & 0o777;
+        let home = parent.join("new");
+        private_home(&home).unwrap();
+        assert_eq!(mode(&home), 0o700);
+        // One from before this rule is closed too.
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+        private_home(&home).unwrap();
+        assert_eq!(mode(&home), 0o700);
+        std::fs::remove_dir_all(&parent).unwrap();
+    }
+
     #[test]
     fn the_extended_drive_prefix_is_removed() {
         assert_eq!(
@@ -76,7 +142,7 @@ mod tests {
     fn ordinary_paths_pass_through_untouched() {
         for p in [
             r"D:\motivfy",
-            "/home/ralph/proj",
+            "/home/ada/proj",
             r"\\server\share",
             "relative/dir",
         ] {
@@ -90,5 +156,32 @@ mod tests {
     fn an_unrecognised_extended_form_keeps_its_prefix() {
         let odd = Path::new(r"\\?\Volume{1234}\data");
         assert_eq!(spawn_cwd(odd), odd.to_path_buf());
+    }
+
+    #[test]
+    fn a_path_on_another_computer_is_told_from_a_local_one() {
+        for theirs in [
+            r"\\server\share\x.png",
+            "//server/share/x.png",
+            r"\/server\share",
+            r"\\?\UNC\server\share\x.png",
+            r"\\.\pipe\x",
+            r"\\server@8080\DavWWWRoot\x",
+            r"\??\UNC\server\share\x",
+        ] {
+            assert!(on_another_computer(theirs), "{theirs}");
+        }
+        for ours in [
+            r"C:\x",
+            r"\\?\C:\x",
+            r"\??\C:\x",
+            "/home/me",
+            r"\x",
+            "a//b",
+            "",
+            "x.png",
+        ] {
+            assert!(!on_another_computer(ours), "{ours}");
+        }
     }
 }

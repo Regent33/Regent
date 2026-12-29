@@ -5,7 +5,7 @@ describe('Butler diagram artifact recovery', () => {
   test('reduces Windows and slash paths to an artifact-relative path', () => {
     expect(
       extractDiagramArtifactPath(
-        'saved at `C:\\Users\\Ralph\\.regent\\artifacts\\engine-explanation\\diagram.json`',
+        'saved at `C:\\Users\\Ada\\.regent\\artifacts\\engine-explanation\\diagram.json`',
       ),
     ).toBe('engine-explanation/diagram.json');
     expect(extractDiagramArtifactPath('artifacts/topic/diagram.json')).toBe('topic/diagram.json');

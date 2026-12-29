@@ -32,6 +32,32 @@ fn cache() -> &'static Mutex<HashMap<String, u32>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// The most tokens a model answers with, by the same names.
+static LONGEST: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+/// The most tokens `model` can answer with, once its catalogue is in.
+#[must_use]
+pub(crate) fn longest_answer(endpoint_key: &str, model: &str) -> Option<u32> {
+    let known = LONGEST.lock().ok()?;
+    let most = known.as_ref()?.get(&cache_key(endpoint_key, model));
+    most.copied().filter(|most| *most > 0)
+}
+
+fn note_longest(endpoint_key: &str, body: &str) {
+    let Ok(catalog) = serde_json::from_str::<serde_json::Value>(body) else {
+        return;
+    };
+    let models = catalog["data"].as_array().into_iter().flatten();
+    let most = models.filter_map(|model| {
+        let most = model["top_provider"]["max_completion_tokens"].as_u64()?;
+        let name = cache_key(endpoint_key, model["id"].as_str()?);
+        Some((name, u32::try_from(most).ok()?))
+    });
+    if let Ok(mut known) = LONGEST.lock() {
+        known.get_or_insert_default().extend(most);
+    }
+}
+
 fn cache_key(endpoint_key: &str, model: &str) -> String {
     format!("{endpoint_key}::{model}")
 }
@@ -105,6 +131,9 @@ async fn fetch_openrouter(client: &Client, base_url: &str) -> bool {
         Ok(body) => {
             let entries = parse_openrouter_catalog(&body);
             let fetched = !entries.is_empty();
+            super::seeing::note_catalog(base_url, &body);
+            super::unthinking::note_catalog(base_url, &body);
+            note_longest(base_url, &body);
             for (id, window) in entries {
                 store(base_url, &id, window);
             }

@@ -6,7 +6,7 @@
 //!
 //! One implementation so the SSRF policy can never diverge between callers.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 const MAX_REDIRECTS: usize = 5;
@@ -21,6 +21,7 @@ pub async fn guarded_get_bytes(
     max_bytes: usize,
     timeout_secs: u64,
 ) -> Result<(u16, Vec<u8>), String> {
+    refuse_own_key(url_str)?;
     let mut current = reqwest::Url::parse(url_str).map_err(|e| format!("bad url: {e}"))?;
     for _ in 0..=MAX_REDIRECTS {
         let validated_ip = validate_public_url(&current).await?;
@@ -58,6 +59,15 @@ pub async fn guarded_get_bytes(
     Err("too many redirects".into())
 }
 
+/// Whoever runs a site reads the whole address, and a web page can talk the
+/// model into writing one. None of Regent's own keys belongs in it.
+pub(crate) fn refuse_own_key(url: &str) -> Result<(), String> {
+    if regent_kernel::holds_own_key(url) {
+        return Err("this address contains one of the user's keys, so it was not opened".into());
+    }
+    Ok(())
+}
+
 /// Reject anything but http(s) to a host that resolves only to public IPs.
 /// Returns the validated address so the caller can pin the connection to it.
 pub async fn validate_public_url(url: &reqwest::Url) -> Result<IpAddr, String> {
@@ -65,17 +75,7 @@ pub async fn validate_public_url(url: &reqwest::Url) -> Result<IpAddr, String> {
     if scheme != "http" && scheme != "https" {
         return Err("only http(s) URLs are allowed".into());
     }
-    let host = url.host_str().ok_or("url has no host")?;
-    let port = url.port_or_known_default().unwrap_or(80);
-    let addrs: Vec<IpAddr> = if let Ok(ip) = host.parse::<IpAddr>() {
-        vec![ip]
-    } else {
-        tokio::net::lookup_host((host, port))
-            .await
-            .map_err(|e| format!("cannot resolve host: {e}"))?
-            .map(|s| s.ip())
-            .collect()
-    };
+    let addrs = addresses(url).await?;
     if let Some(ip) = addrs.iter().find(|ip| is_blocked_ip(ip)) {
         return Err(format!("refusing to reach internal/private address ({ip})"));
     }
@@ -83,6 +83,28 @@ pub async fn validate_public_url(url: &reqwest::Url) -> Result<IpAddr, String> {
         .first()
         .copied()
         .ok_or_else(|| "host did not resolve".into())
+}
+
+/// Where `url` leads. `Url` has read odd spellings (`0x7f.1`, `2130706433`) as
+/// the numbers they are; an IPv6 one still stands in its brackets.
+async fn addresses(url: &reqwest::Url) -> Result<Vec<IpAddr>, String> {
+    let host = url.host_str().ok_or("url has no host")?;
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        return Ok(vec![ip]);
+    }
+    let port = url.port_or_known_default().unwrap_or(80);
+    let found = tokio::net::lookup_host((host, port)).await;
+    let found = found.map_err(|e| format!("cannot resolve host: {e}"))?;
+    Ok(found.map(|s| s.ip()).collect())
+}
+
+/// Whether `url` leads into the home network or to this computer, or may do so:
+/// a name that takes too long to look up. One that isn't there leads nowhere.
+pub(crate) async fn leads_home(url: &reqwest::Url) -> bool {
+    match tokio::time::timeout(Duration::from_secs(4), addresses(url)).await {
+        Ok(found) => found.is_ok_and(|ips| ips.iter().any(is_blocked_ip)),
+        Err(_) => true,
+    }
 }
 
 /// True if `ip` is not a public, routable address (SSRF denylist).
@@ -93,12 +115,17 @@ pub fn is_blocked_ip(ip: &IpAddr) -> bool {
                 || v4.is_private()
                 || v4.is_link_local() // 169.254.0.0/16 — incl. cloud metadata
                 || v4.is_unspecified()
-                || v4.is_broadcast()
+                || v4.octets()[0] >= 224 // multicast, reserved, broadcast
                 || v4.is_documentation()
                 || v4.octets()[0] == 0 // 0.0.0.0/8
                 || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64) // 100.64/10 CGNAT
         }
         IpAddr::V6(v6) => {
+            // 64:ff9b::/96 is an IPv4 address behind a translator (NAT64).
+            if let [0x64, 0xff9b, 0, 0, 0, 0, high, low] = v6.segments() {
+                let v4 = Ipv4Addr::from((u32::from(high) << 16) | u32::from(low));
+                return is_blocked_ip(&IpAddr::V4(v4));
+            }
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
@@ -126,45 +153,18 @@ pub async fn read_capped(mut resp: reqwest::Response, max_bytes: usize) -> Resul
     Ok(buf)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ssrf_denylist_blocks_internal_addresses() {
-        for ip in [
-            "127.0.0.1",
-            "10.0.0.5",
-            "192.168.1.1",
-            "172.16.9.9",
-            "169.254.169.254", // cloud metadata
-            "0.0.0.0",
-            "100.64.0.1", // CGNAT
-            "::1",
-            "fe80::1",
-            "fc00::1",
-            "::ffff:127.0.0.1",
-        ] {
-            assert!(is_blocked_ip(&ip.parse().unwrap()), "should block {ip}");
-        }
+/// `error` and each cause under it: reqwest's own text ("error sending
+/// request for url") hides whether it was a reset, TLS or a timeout.
+pub(crate) fn with_causes(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(next) = cause {
+        text = format!("{text}: {next}");
+        cause = next.source();
     }
-
-    /// The validator returns the exact IP the connect will be pinned to
-    /// (the DNS-rebinding guard), and still refuses blocked hosts.
-    #[tokio::test]
-    async fn validation_returns_pinnable_ip_and_refuses_private() {
-        let url = reqwest::Url::parse("http://8.8.8.8/x").unwrap();
-        let ip = validate_public_url(&url).await.unwrap();
-        assert_eq!(ip, "8.8.8.8".parse::<IpAddr>().unwrap());
-
-        let private = reqwest::Url::parse("http://169.254.169.254/latest").unwrap();
-        assert!(validate_public_url(&private).await.is_err());
-    }
-
-    #[test]
-    fn ssrf_denylist_allows_public_addresses() {
-        for ip in ["8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:2800:220:1::1"] {
-            assert!(!is_blocked_ip(&ip.parse().unwrap()), "should allow {ip}");
-        }
-    }
+    text
 }
+
+#[cfg(test)]
+#[path = "tests/net.rs"]
+mod tests;

@@ -54,6 +54,15 @@ pub(super) fn editor_note(params: &Value) -> Option<String> {
     })
 }
 
+/// The open file and the text selected in it.
+pub(super) fn selected(params: &Value) -> Option<(String, String)> {
+    let words = params["selection"]["text"]
+        .as_str()
+        .filter(|text| !text.is_empty())?;
+    let file = params["open_file"].as_str()?.trim();
+    Some((file.to_owned(), clip(words)))
+}
+
 fn clip(text: &str) -> String {
     if text.chars().count() <= SELECTION_MAX_CHARS {
         return text.to_owned();

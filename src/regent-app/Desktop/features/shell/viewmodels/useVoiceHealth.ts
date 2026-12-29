@@ -5,22 +5,27 @@
 // models aren't ready yet (a cold first turn would be slow).
 import { useEffect, useState } from 'react';
 import { SPEECH_URL } from '@/shared/infrastructure/voice/ensure';
+import { isCompatibleVoiceHealth } from '@/shared/infrastructure/voice/protocol';
 
-export type VoiceHealth = 'down' | 'warming' | 'ready';
+/** `old`: it runs, but it's from another version and this App can't talk to it. */
+export type VoiceHealth = 'down' | 'warming' | 'ready' | 'old';
 
 export interface VoiceHealthPayload {
   readonly asr?: boolean;
   readonly tts?: boolean;
   readonly warm?: boolean;
   readonly agent?: string;
+  readonly call_protocol?: number;
 }
 
 /** Ready means the complete Butler path, not only warm speech engines: the
  * engines can be warm while the agent deacon is unreachable, which is what made
  * the status bar claim "Voice ready" while Butler Mode sat on "Connecting".
  * `agent` is additive — absent means an older server, so we degrade to the
- * legacy engines-only contract rather than pulse amber forever (ADR-041 §4.3). */
+ * legacy engines-only contract rather than pulse amber forever (ADR-041 §4.3).
+ * One from another version comes first: warm or not, no call can use it. */
 export function classifyVoiceHealth(health: VoiceHealthPayload): VoiceHealth {
+  if (!isCompatibleVoiceHealth(health)) return 'old';
   if (!health.asr || !health.tts || !health.warm) return 'warming';
   if (health.agent === undefined || health.agent === 'ready') return 'ready';
   return health.agent === 'warming up' ? 'warming' : 'down';

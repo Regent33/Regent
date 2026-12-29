@@ -1,0 +1,226 @@
+/*
+ * Design tokens: the ONLY place raw colors are allowed to appear. Components
+ * use the names (CSS vars, or the Tailwind utilities mapped in globals.css).
+ *
+ * The look: white or near-black paper with small neutral dots, greys for
+ * everything around it, teal for what goes or is on, black for what you picked
+ * or said. Corners: window, panels and pop-ups 14, cards 12, controls 9.
+ *
+ * Resolution order:
+ *   1. base `:root`                         light (the default)
+ *   2. `@media (prefers-color-scheme:dark)` dark, but ONLY when no explicit
+ *      choice is stamped, so the OS drives a first run
+ *   3. `:root[data-theme="dark"]`           dark, explicit, wins everywhere
+ */
+:root {
+  --scheme: light; /* for what the browser draws; see the form controls in globals.css */
+
+  /* Paper: what pages, cards and fields stand on. */
+  --paper: #fcfcfb;
+  --bg: var(--paper);
+  --surface: var(--paper);
+  --surface-raised: #fefefd;
+
+  --text-primary: #171918;
+  --text-secondary: #434745;
+  --text-tertiary: #626664; /* 5.8:1 on paper, 4.9:1 on the panels */
+
+  /* The window around the paper. With frosted glass on, the desktop shines
+     through --win and --pane; the solid pair replaces them when it is off. */
+  --win: rgb(235 237 236 / 0.74);
+  --pane: rgb(255 255 255 / 0.44);
+  --solid-win: #ecedec;
+  --solid-pane: #f5f6f5;
+  --edge: rgb(255 255 255 / 0.8); /* the light along the top of a pane */
+  --float: rgb(252 252 251 / 0.8); /* a bar that floats over the paper */
+  --sheet: #f7f8f7; /* a pop-up: solid, whatever moves behind it */
+  --well: rgb(20 26 24 / 0.05); /* a field or track sunk into its surface */
+  --sel: rgb(255 255 255 / 0.76); /* the row you are on */
+  --hover: rgb(20 26 24 / 0.055);
+
+  --stroke-primary: #bcc0be;
+  --stroke-secondary: rgb(20 26 24 / 0.19);
+  --stroke-tertiary: rgb(20 26 24 / 0.1);
+  --border-subtle: var(--stroke-tertiary);
+  --track: #868b88; /* a rail's empty part: 3.3:1 on paper */
+
+  --accent: #00a19b;
+  --accent-hover: #006b67;
+  --on-accent: #ffffff;
+  /* White on the brand teal is only 3.2:1, so a filled control uses a deeper
+     one: 4.86:1, and 6.37:1 on the hover. */
+  --accent-fill: #007f7a;
+  --accent-fill-hover: #006b67;
+  /* What you picked or said. */
+  --jet: #1a1c1b;
+  --on-jet: #f6f6f4;
+
+  /* REGENT's pearl in teal. Behind words (--sea) white is 4.5:1 or more
+     everywhere; behind a lone sign (--sea-foam) it may shine more, 3.2:1 or more. */
+  --sea: radial-gradient(60% 70% at 6% 4%, #0a8562, transparent),
+    radial-gradient(75% 85% at 100% 0, #2a77a6, transparent),
+    radial-gradient(70% 80% at 0 100%, #3a78a8, transparent);
+  --sea-foam: radial-gradient(62% 70% at 4% 0, #2a9a7c, transparent),
+    radial-gradient(74% 84% at 100% 4%, #3f8fc0, transparent),
+    radial-gradient(66% 76% at 0 100%, #5a88c4, transparent),
+    radial-gradient(60% 60% at 100% 100%, #1a9b84, transparent);
+  /* The home wordmark: its colour, and the glare that crosses it. */
+  --mark: #171918;
+  --light: rgb(255 255 255 / 0.62);
+  --slit: transparent 42%, #000 50%, transparent 58%;
+  --slit-shade: transparent, transparent;
+
+  --danger: #b4302a;
+  --warning: #8a5a00;
+  --scrim: rgb(16 18 17 / 0.2);
+  --line-added: rgb(20 120 80 / 0.13);
+  --line-removed: rgb(192 52 43 / 0.12);
+
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 0.14);
+  --thumb: #fefefd; /* the picked one of a segmented control */
+  --shadow-prompt: 0 1px 2px rgb(20 26 24 / 0.06), 0 12px 34px rgb(20 26 24 / 0.12);
+  --shadow-elev: 0 2px 5px rgb(0 0 0 / 0.08), 0 18px 50px rgb(0 0 0 / 0.22);
+
+  /* A document that is looked at: paper is white in both looks, as its author saw it. */
+  --leaf: #ffffff;
+  --leaf-ink: #1b1d1c;
+  --leaf-soft: #5b605e; /* 6.5:1 on it */
+  --leaf-line: #d9dcda;
+  --leaf-head: #f2f4f3;
+
+  /* The effort slider (app/effort.css). XHigh and Max are the colors of their beams. */
+  --effort-ink: var(--accent-fill);
+  --effort-top-ink: #1459d9;
+  --effort-max-ink: #8a5200;
+  --effort-ultra-ink: #3f5a62;
+  --effort-silver: #a9bec8;
+  --effort-silver-bright: #e3edf1;
+  --effort-silver-core: #ffffff;
+  --effort-silver-edge: #16a39c;
+  --effort-thumb: #fefefd;
+
+  /* Display font: single swap point. */
+  --font-display: "Chorus", "Archivo Narrow", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --font-body: "Archivo", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* The dark values stand in two selectors so the OS drives a first run and an
+   explicit pick always wins. Keep both blocks the same. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --scheme: dark;
+    --paper: #121211;
+    --surface-raised: #1d1d1b;
+    --text-primary: #ecebe6;
+    --text-secondary: #c0bfba;
+    --text-tertiary: #989792;
+    --win: rgb(20 20 19 / 0.74);
+    --pane: rgb(255 252 244 / 0.05);
+    --solid-win: #1a1a19;
+    --solid-pane: #20201e;
+    --edge: rgb(255 255 255 / 0.12);
+    --float: rgb(30 30 28 / 0.84);
+    --sheet: #1f1f1d;
+    --well: rgb(255 252 244 / 0.055);
+    --sel: rgb(255 252 244 / 0.11);
+    --hover: rgb(255 252 244 / 0.065);
+    --stroke-primary: #474743;
+    --stroke-secondary: rgb(255 252 244 / 0.18);
+    --stroke-tertiary: rgb(255 252 244 / 0.1);
+    --border-subtle: var(--stroke-tertiary);
+    --track: #85847f;
+    --accent: #1fb3ac;
+    --accent-hover: #1fb3ac;
+    --accent-fill-hover: #00908a;
+    --jet: #30302d;
+    --on-jet: #f1f0eb;
+    --mark: var(--pearl, none) 0 0 / 100% 100% #ece9e1;
+    --light: #fff;
+    --slit: transparent 46%, #000 50%, transparent 54%;
+    --slit-shade: transparent 40%, rgb(0 0 0 / 0.2) 46%, transparent 50%, rgb(0 0 0 / 0.2) 54%, transparent 60%;
+    --danger: #f0877d;
+    --warning: #e2b04a;
+    --scrim: rgb(0 0 0 / 0.42);
+    --line-added: rgb(110 210 160 / 0.14);
+    --line-removed: rgb(240 119 109 / 0.15);
+    --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.4);
+    --thumb: #373733; /* the picked one of a segmented control */
+    --shadow-prompt: 0 1px 2px rgb(0 0 0 / 0.3), 0 18px 44px rgb(0 0 0 / 0.5);
+    --shadow-elev: 0 2px 5px rgb(0 0 0 / 0.3), 0 18px 50px rgb(0 0 0 / 0.5);
+    --effort-ink: var(--accent);
+    --effort-top-ink: #8ccbff;
+    --effort-max-ink: #ffc94a;
+    --effort-ultra-ink: #e4f2f4;
+    --effort-silver: #d3e1e7;
+    --effort-silver-bright: #f1f8fa;
+    --effort-silver-core: #ffffff;
+    --effort-silver-edge: #35b9b1;
+    --effort-thumb: #e9e8e3;
+  }
+}
+
+:root[data-theme="dark"] {
+  --scheme: dark;
+  --paper: #121211;
+  --surface-raised: #1d1d1b;
+  --text-primary: #ecebe6;
+  --text-secondary: #c0bfba;
+  --text-tertiary: #989792;
+  --win: rgb(20 20 19 / 0.74);
+  --pane: rgb(255 252 244 / 0.05);
+  --solid-win: #1a1a19;
+  --solid-pane: #20201e;
+  --edge: rgb(255 255 255 / 0.12);
+  --float: rgb(30 30 28 / 0.84);
+  --sheet: #1f1f1d;
+  --well: rgb(255 252 244 / 0.055);
+  --sel: rgb(255 252 244 / 0.11);
+  --hover: rgb(255 252 244 / 0.065);
+  --stroke-primary: #474743;
+  --stroke-secondary: rgb(255 252 244 / 0.18);
+  --stroke-tertiary: rgb(255 252 244 / 0.1);
+  --border-subtle: var(--stroke-tertiary);
+  --track: #85847f;
+  --accent: #1fb3ac;
+  --accent-hover: #1fb3ac;
+  --accent-fill-hover: #00908a;
+  --jet: #30302d;
+  --on-jet: #f1f0eb;
+  --mark: var(--pearl, none) 0 0 / 100% 100% #ece9e1;
+  --light: #fff;
+  --slit: transparent 46%, #000 50%, transparent 54%;
+  --slit-shade: transparent 40%, rgb(0 0 0 / 0.2) 46%, transparent 50%, rgb(0 0 0 / 0.2) 54%, transparent 60%;
+  --danger: #f0877d;
+  --warning: #e2b04a;
+  --scrim: rgb(0 0 0 / 0.42);
+  --line-added: rgb(110 210 160 / 0.14);
+  --line-removed: rgb(240 119 109 / 0.15);
+  --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.4);
+  --thumb: #373733; /* the picked one of a segmented control */
+  --shadow-prompt: 0 1px 2px rgb(0 0 0 / 0.3), 0 18px 44px rgb(0 0 0 / 0.5);
+  --shadow-elev: 0 2px 5px rgb(0 0 0 / 0.3), 0 18px 50px rgb(0 0 0 / 0.5);
+  --effort-ink: var(--accent);
+  --effort-top-ink: #8ccbff;
+  --effort-max-ink: #ffc94a;
+  --effort-ultra-ink: #e4f2f4;
+  --effort-silver: #d3e1e7;
+  --effort-silver-bright: #f1f8fa;
+  --effort-silver-core: #ffffff;
+  --effort-silver-edge: #35b9b1;
+  --effort-thumb: #e9e8e3;
+}
+
+/* No glass: switched off in Settings, a system that asks for less
+   transparency, or a window that cannot show what is behind it. */
+:root:not([data-glass="on"]) {
+  --win: var(--solid-win);
+  --pane: var(--solid-pane);
+  --float: var(--surface-raised);
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:root {
+    --win: var(--solid-win);
+    --pane: var(--solid-pane);
+    --float: var(--surface-raised);
+  }
+}

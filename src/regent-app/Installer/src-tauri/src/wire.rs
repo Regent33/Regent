@@ -23,6 +23,7 @@ use tauri::AppHandle;
 #[cfg(target_os = "linux")]
 mod desktop_entry;
 mod shortcuts;
+mod sign_in;
 mod uninstall;
 
 // The surface other modules reach as `wire::X`. `run` and `deacon_path` are
@@ -110,14 +111,23 @@ fn pin_deacon(_app: &AppHandle, _options: &InstallOptions) -> Result<(), String>
     Ok(())
 }
 
-/// A PowerShell single-quoted literal. Inside '' the only escape is '' itself.
-/// The install directory comes from a user-editable text field, so a path like
-/// `C:\Users\O'Brien\Regent` would otherwise break out of the quoting — this is
-/// the boundary where that gets neutralised. Shared by `pin_deacon`, the
-/// shortcut writers, and `unwire`.
+/// A PowerShell single-quoted literal. PowerShell closes one at `'` AND at the
+/// curly quotes ‘ ’ ‚ ‛, and reads any of them doubled as one, so all five are
+/// doubled. The install directory comes from a user-editable text field, so a
+/// path like `C:\Users\O'Brien\Regent` would otherwise break out of the
+/// quoting — this is the boundary where that gets neutralised. Shared by
+/// `pin_deacon`, the shortcut writers, and `unwire`.
 #[cfg(windows)]
 fn ps_lit(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    let mut out = String::from("'");
+    for c in s.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
 }
 
 #[cfg(windows)]
@@ -130,7 +140,7 @@ fn powershell(script: &str) -> Result<(), String> {
 /// rather than composes — and asking means reading an answer back.
 #[cfg(windows)]
 fn powershell_out(script: &str) -> Result<String, String> {
-    let out = std::process::Command::new("powershell")
+    let out = std::process::Command::new(crate::launch::windows_program("powershell.exe"))
         .args(["-NoProfile", "-Command", script])
         .output()
         .map_err(|e| format!("powershell: {e}"))?;
@@ -157,6 +167,11 @@ mod tests {
         assert_eq!(
             ps_lit(r"'; Remove-Item C:\ -Recurse; '"),
             r"'''; Remove-Item C:\ -Recurse; '''"
+        );
+        // PowerShell closes a literal at a curly quote too.
+        assert_eq!(
+            ps_lit("C:\\x\u{2019}; calc; \u{2018}"),
+            "'C:\\x\u{2019}\u{2019}; calc; \u{2018}\u{2018}'"
         );
     }
 

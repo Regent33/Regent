@@ -50,6 +50,7 @@ impl ScriptedProvider {
                 total_tokens: input + cache_read + 5,
                 cache_read_tokens: Some(cache_read),
                 cache_write_tokens: Some(0),
+                cost_nanos: None,
             },
             finish_reason: Some("stop".into()),
         }

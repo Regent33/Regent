@@ -1,7 +1,11 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { runTextTurn } from './callTurn';
 import type { CallSinks, PlaybackSink } from './callTypes';
 import type { Playing } from './speechClient';
+import { fetchCallToken } from './speechClient';
+
+// The voice server has shown that it is Regent's own.
+beforeEach(async () => { await fetchCallToken(async () => 'proven'); });
 
 // NDJSON stream → Response, as the voice server would send it.
 function ndjsonResponse(lines: object[]): Response {
@@ -15,11 +19,7 @@ afterEach(() => {
 });
 
 function mockServer(lines: object[]): void {
-  globalThis.fetch = ((input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.includes('/call/token')) return Promise.resolve(Response.json({ token: 't' }));
-    return Promise.resolve(ndjsonResponse(lines));
-  }) as typeof fetch;
+  globalThis.fetch = (() => Promise.resolve(ndjsonResponse(lines))) as typeof fetch;
 }
 
 // playPcm bails out when decode fails — no AudioContext needed to trace order.
@@ -150,4 +150,40 @@ describe('Butler question lines', () => {
     ]);
     expect(seen).toEqual([]);
   });
+});
+
+test('Cartesia packets share an audio clock, emit one caption, and preserve the visual gate', async () => {
+  mockServer([
+    { reply: 'First answer.' },
+    { audio: AUDIO, stream: true, say: 'First answer.' },
+    { audio: AUDIO, stream: true },
+    { audio: AUDIO, stream: true, say: 'Second sentence.' },
+  ]);
+  const times: number[] = [];
+  const events: string[] = [];
+  const captions: string[] = [];
+  let ended = 0;
+  const ctx = {
+    currentTime: 5,
+    state: 'running',
+    decodeAudioData: async () => ({ duration: 0.1 }),
+    createBufferSource: () => ({
+      onended: undefined as (() => void) | undefined,
+      connect() {}, disconnect() {}, stop() {},
+      start(at: number) {
+        times.push(at);
+        events.push('audio' + ended);
+        setTimeout(() => { ended++; this.onended?.(); }, 2);
+      },
+    }),
+  };
+  const sinks = { ...recordingSinks(events), setSpoken: (s:string) => captions.push(s) };
+  await runTextTurn('hi', { ctx, out: {} } as unknown as PlaybackSink, sinks,
+    new AbortController().signal, { src: null }, () => {});
+  expect(times.slice(0,2)).toEqual([5,5.1]);
+  expect(events.filter(x=>x.startsWith('audio'))).toEqual(['audio0','audio0','audio2']);
+  expect(events.filter(x=>x==='gate')).toHaveLength(1);
+  expect(events.indexOf('gate')).toBeLessThan(events.indexOf('audio0'));
+  expect(captions.at(-1)).toBe('First answer. Second sentence.');
+  expect(ended).toBe(3);
 });

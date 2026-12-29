@@ -44,6 +44,7 @@ fn due_job() -> CronJob {
         schedule: Schedule::Every { seconds: 3_600 },
         prompt: "summarise the day".into(),
         enabled: true,
+        run_once: false,
         last_run_at: None,
         next_run_at: 0.0,
         created_at: 0.0,
