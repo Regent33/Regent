@@ -119,9 +119,22 @@ pub fn remove_dir(app: &AppHandle, dir: &Path, name: &str) -> Result<(), String>
         log(app, format!("  {name}/ already gone"));
         return Ok(());
     }
-    std::fs::remove_dir_all(&target).map_err(|e| format!("remove {target:?}: {e}"))?;
+    remove_tree(&target).map_err(|e| format!("remove {target:?}: {e}"))?;
     log(app, format!("  removed {}", target.display()));
     Ok(())
+}
+
+/// Windows lets go of a program's file a moment after the program has ended, and
+/// says "Access is denied" until then: `bin` stayed, and Regent was half removed.
+fn remove_tree(target: &Path) -> std::io::Result<()> {
+    let mut tries = if cfg!(windows) { 40 } else { 0 };
+    loop {
+        match std::fs::remove_dir_all(target) {
+            Err(_) if tries > 0 => tries -= 1,
+            done => return done,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }
 
 /// What setup puts into its folder. Anything else in there is somebody's own.
@@ -221,3 +234,6 @@ pub fn schedule_self_delete(app: &AppHandle, dir: &Path) -> Result<(), String> {
     log(app, format!("  removing {}", goes.display()));
     Ok(())
 }
+
+#[cfg(all(test, windows))]
+mod tests;

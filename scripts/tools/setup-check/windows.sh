@@ -19,7 +19,7 @@ says "this computer still works without them" "^5" ps '$PSVersionTable.PSVersion
 ps '[Microsoft.Win32.Registry]::SetValue("HKEY_LOCAL_MACHINE\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments","*","--remote-debugging-port=9222")'
 # What a person would see, and what runs, when a window can't be looked into.
 stuck() { # name
-  STUCK="$(pic "$1-stuck")" ps 'Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save($env:STUCK); Get-CimInstance Win32_Process | ? { $_.Name -match "regent|webview2|uninstall" } | % { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" } | % { $_.Substring(0,[Math]::Min(300,$_.Length)) }' > "$out/$1-stuck.txt" 2>&1
+  STUCK="$(pic "$1-stuck")" ps 'Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save($env:STUCK); Get-CimInstance Win32_Process | ? { $_.Name -match "regent|webview2|uninstall" } | % { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" } | % { $_.Substring(0,[Math]::Min(300,$_.Length)) }; "still there:"; (Get-ChildItem "$env:LOCALAPPDATA\Programs\Regent" -Recurse -File).FullName; "running from there:"; Get-Process | ? { $_.Path -like "*Programs\Regent*" -or $_.Modules.FileName -like "*Programs\Regent*" } | % { "$($_.Id) $($_.Name)" }' > "$out/$1-stuck.txt" 2>&1
 }
 
 install() { # name for the pictures, what the first button says
