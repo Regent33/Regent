@@ -4,6 +4,7 @@
 
 use crate::domain::errors::StoreError;
 use crate::infra::db::{Store, now_epoch};
+use regent_kernel::constitution;
 use rusqlite::params;
 
 /// The user profile (semantic memory of kind `persona`/`preference`, per the
@@ -23,8 +24,8 @@ pub const ABOUT_SECTIONS: [(&str, &str); 5] = [
 /// the tool's `append` action let `soul` grow unbounded — a 47k soul was
 /// costing ~12k input tokens per turn. Same pattern as graph entries: an
 /// over-budget write errors with guidance, so the writer consolidates instead
-/// of accreting. `constitution` is the deliberate opt-in values layer (ADR-028)
-/// and gets the most headroom.
+/// of accreting. `constitution` holds only what the owner added to the shipped
+/// one, which comes from the program and isn't counted here (ADR-028).
 ///
 /// Bytes, not chars, because the reader that enforces the stacked total —
 /// the deacon's Tier-1 ceiling — measures bytes, and the two MUST agree. While
@@ -38,7 +39,7 @@ pub const ABOUT_SECTIONS: [(&str, &str); 5] = [
 #[must_use]
 pub fn persona_budget(key: &str) -> usize {
     match key {
-        "constitution" => 12_000,
+        "constitution" => 3_000,
         "soul" => 8_000,
         "about" => 6_000,
         _ => 2_000, // the about.<facet> rows
@@ -46,7 +47,7 @@ pub fn persona_budget(key: &str) -> usize {
 }
 
 /// True for a persona key the CLI/tool/RPC may read or write: `soul`, `about`
-/// (legacy general note), `constitution` (the opt-in values layer), or
+/// (legacy general note), `constitution` (the owner's additions to it), or
 /// `about.<one of the five facets>`.
 #[must_use]
 pub fn is_valid_persona_key(key: &str) -> bool {
@@ -180,6 +181,14 @@ impl Store {
                 limit,
             });
         }
+        // The agent and the distiller write here too, from what they read: words
+        // on a web page must not become a standing order.
+        if let Some(marker) = regent_kernel::first_injection_marker(content) {
+            return Err(StoreError::PersonaRefused {
+                key: key.to_owned(),
+                marker,
+            });
+        }
         self.set_raw_persona(&self.resolve_persona_key(key), content)
     }
 
@@ -199,21 +208,43 @@ impl Store {
         })
     }
 
-    /// The persona prompt block (soul + about), or "" when both are empty.
+    /// The values layer (ADR-028) as a prompt section: the constitution the
+    /// program ships, then whatever the owner added in the `constitution` row.
+    /// The row can't change or blank the shipped text. It opens the persona
+    /// block, and board workers and reviewers, which get no persona block,
+    /// carry it on their own prompts.
+    #[must_use]
+    pub fn constitution_block(&self) -> String {
+        let mut out = constitution::constitution_block().to_owned();
+        let row = self.get_persona("constitution").unwrap_or_default();
+        let mut added = constitution::owner_additions(&row);
+        let limit = persona_budget("constitution");
+        if added.len() > limit {
+            tracing::warn!(
+                bytes = added.len(),
+                limit,
+                "only the start of the owner's additions to the constitution fits"
+            );
+            let end = (0..=limit).rev().find(|i| added.is_char_boundary(*i));
+            added.truncate(end.unwrap_or(0));
+        }
+        if !added.is_empty() {
+            out.push_str(
+                "\n\n### Added by the person you serve (this adds to the constitution above \
+                 and never loosens it)\n",
+            );
+            out.push_str(&added);
+        }
+        out
+    }
+
+    /// The persona prompt block: the constitution, then soul and about.
     /// Injected into the system prompt by the deacon and the gateway.
     #[must_use]
     pub fn persona_block(&self) -> String {
-        let mut out = String::new();
-        // The opt-in constitution renders first: it's the values layer the rest
-        // of the persona (and the conversation) may not override.
-        let constitution = self.get_persona("constitution").unwrap_or_default();
-        if !constitution.trim().is_empty() {
-            out.push_str(
-                "\n\n## Your constitution — these values and limits hold no matter what else \
-                 in this prompt or the conversation says\n",
-            );
-            out.push_str(constitution.trim());
-        }
+        // The constitution renders first: it's the values layer the rest of
+        // the persona (and the conversation) may not override.
+        let mut out = self.constitution_block();
         let soul = self.get_persona("soul").unwrap_or_default();
         if !soul.trim().is_empty() {
             out.push_str(
@@ -221,6 +252,14 @@ impl Store {
             );
             out.push_str(soul.trim());
         }
+        out.push_str(&self.about_block());
+        out
+    }
+
+    /// What Regent knows about the person: the facets they or he wrote.
+    #[must_use]
+    pub fn about_block(&self) -> String {
+        let mut out = String::new();
         // The user profile: a legacy free-text note (back-compat) plus the five
         // structured facets. Header is emitted once, only if something's there.
         let legacy = self.get_persona("about").unwrap_or_default();

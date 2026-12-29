@@ -10,7 +10,7 @@ impl Dispatcher {
             Ok(skills) => {
                 let mut items: Vec<_> = skills
                     .iter()
-                    .map(|s| json!({"name": s.name, "description": s.description, "tags": s.tags}))
+                    .map(|s| json!({"name": s.name, "description": s.description, "tags": s.tags, "learned_at": s.learned_at}))
                     .collect();
                 // Additive: `include_archived: true` appends retired skills,
                 // each flagged — so the opt-out toggle can be flipped back on.

@@ -5,8 +5,10 @@
 // persists to localStorage (shared/infrastructure/mic) — Butler reads it.
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '@/shared/i18n/t';
-import { Button } from '@/shared/ui/Button';
 import { FieldRow, SelectField } from '@/features/settings/presentation/primitives';
+import { MediaGrantControl } from '@/features/settings/presentation/MediaGrantControl';
+import { useMediaGrant } from '@/features/settings/viewmodels/useMediaGrant';
+import { mediaFailureMessage } from '@/shared/infrastructure/mediaAccess';
 import {
   type MicDevice,
   enumerateMics,
@@ -31,15 +33,7 @@ export function MicPicker() {
     void refresh();
   }, [refresh]);
 
-  const grant = useCallback(async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      for (const track of stream.getTracks()) track.stop();
-      await refresh();
-    } catch {
-      // Denied — leave the enable prompt; Butler's own flow guides the fix.
-    }
-  }, [refresh]);
+  const { problem, grant } = useMediaGrant('microphone', refresh);
 
   const pick = (id: string) => {
     setSelected(id);
@@ -49,12 +43,15 @@ export function MicPicker() {
   return (
     <FieldRow
       label={s.micLabel}
-      description={s.micHint}
+      description={problem === undefined ? s.micHint : mediaFailureMessage('microphone', problem)}
       control={
         needsGrant ? (
-          <Button size="sm" onClick={grant}>
-            {s.micGrant}
-          </Button>
+          <MediaGrantControl
+            kind="microphone"
+            label={s.micGrant}
+            problem={problem}
+            onGrant={() => void grant()}
+          />
         ) : (
           <SelectField
             label={s.micLabel}

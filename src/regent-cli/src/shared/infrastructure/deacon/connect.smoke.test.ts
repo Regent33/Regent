@@ -66,3 +66,21 @@ itOrSkip(
   },
   20_000,
 );
+
+// It closes its stdin before the first question. The write reports that; Bun
+// also printed the CLI's own source for it, which only shows in a real run.
+test.skipIf(process.platform === "win32")(
+  "an engine that exits at once never spills our source",
+  () => {
+    const home = freshHome();
+    const dead = join(home, "regent-deacon");
+    writeFileSync(dead, "#!/bin/sh\necho no such library >&2\nexit 127\n", { mode: 0o755 });
+    const cli = join(import.meta.dir, "../../../main.tsx");
+    const run = Bun.spawnSync([process.execPath, "run", cli, "status"], {
+      env: { ...process.env, REGENT_HOME: home, REGENT_DEACON_PATH: dead },
+      stdin: "ignore",
+    });
+    expect(run.stderr.toString()).not.toContain("EPIPE");
+  },
+  20_000,
+);

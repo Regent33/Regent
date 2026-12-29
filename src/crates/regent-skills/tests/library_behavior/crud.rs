@@ -15,11 +15,9 @@ fn create_list_view_round_trip_with_progressive_disclosure() {
     )
     .unwrap();
 
-    // 1 disk skill + the 14 bundled ones (ponytail, code-reviewer,
-    // secure-code-guardian, documents, research, plus the 8 Hermes ports)
-    // that ship in the binary.
+    // 1 disk skill + the 32 bundled ones that ship in the binary.
     let summaries = lib.list().unwrap();
-    assert_eq!(summaries.len(), 15);
+    assert_eq!(summaries.len(), 33);
     // "arxiv" (bundled) now sorts ahead of it — the disk skill must be listed.
     assert!(summaries.iter().any(|s| s.name == "code-review"));
 
@@ -159,4 +157,28 @@ fn a_non_latin_index_line_is_capped_in_bytes_on_the_rendered_output() {
             l.len()
         );
     }
+}
+
+#[test]
+fn only_a_skill_regent_wrote_says_when_it_was_learned() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = library(dir.path());
+    for (name, by) in [("by-regent", "agent"), ("by-hand", "user")] {
+        library
+            .create(name, "Does a thing.", "# Steps", by)
+            .unwrap();
+    }
+    library
+        .patch("by-regent", "# Steps", "# Better steps")
+        .unwrap();
+    let learned = |name: &str| {
+        let list = library.list().unwrap();
+        list.into_iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .learned_at
+    };
+    let age = crate::now() - learned("by-regent").unwrap() as f64;
+    assert!((-2.0..60.0).contains(&age), "{age}");
+    assert_eq!(learned("by-hand"), None);
 }

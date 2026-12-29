@@ -34,8 +34,7 @@ export function SlashMenu({
     <div
       role="listbox"
       aria-label={s.slashCommands}
-      className="absolute bottom-full left-6 right-6 z-20 mb-2 max-h-64 overflow-y-auto rounded-lg border border-stroke-secondary bg-surface p-1 motion-safe:animate-[fadeIn_120ms_ease-out]"
-      style={{ boxShadow: 'var(--shadow-elev)' }}
+      className="absolute bottom-full left-6 right-6 z-20 mb-2 max-h-64 overflow-y-auto pop-sheet rounded-2xl p-1.5 pop-menu origin-bottom-left"
     >
       {/* Esc dismisses, but nothing did with a pointer — the menu could only be
           closed by deleting the "/". Sticky so it stays reachable while the
@@ -65,7 +64,7 @@ export function SlashMenu({
             e.preventDefault();
             onPick(c.name);
           }}
-          className={`cursor-pointer rounded-sm px-2.5 py-1.5 transition-colors ${
+          className={`cursor-pointer rounded-md px-2.5 py-1.5 transition-colors ${
             i === selected ? 'bg-hover text-text-primary' : 'text-text-secondary'
           }`}
         >

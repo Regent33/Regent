@@ -2,6 +2,7 @@
 //! module tree via #[path] — `use super::*` still sees the parent).
 
 use super::ProviderKind;
+use crate::domain::config::ProviderModels;
 
 // This file used to keep its OWN hand-copied list of variants and iterate that.
 // It had already drifted — no `OllamaCloud`, and it would have missed every kind

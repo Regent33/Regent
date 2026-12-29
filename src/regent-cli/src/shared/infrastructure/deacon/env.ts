@@ -21,7 +21,7 @@ export function buildEnv(home: string): NodeJS.ProcessEnv {
 }
 
 /** Parse $REGENT_HOME/.env into key/value pairs, ignoring blanks and comments. */
-function readDotEnv(home: string): Array<[string, string]> {
+export function readDotEnv(home: string): Array<[string, string]> {
   let data: string;
   try {
     data = readFileSync(join(home, ".env"), "utf8");

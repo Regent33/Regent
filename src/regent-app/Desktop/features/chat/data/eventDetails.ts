@@ -1,8 +1,11 @@
 // Pure mapping helpers for chat events and stored history rows — parsing tool
 // arg/result summaries into transcript disclosures, and staging attachments.
+import { t } from '@/shared/i18n/t';
+import { isInner } from '@/shared/ui/toolName';
 import { deaconRequest } from '@/shared/infrastructure/rpc/client';
 import { splitPromptDecorations } from '@/shared/kernel/promptDecorations';
 import {
+  type MadeFile,
   type ToolCodeDetail,
   type TranscriptItem,
 } from '@/shared/kernel/transcript';
@@ -16,10 +19,23 @@ export function detailFromArgs(name: string, argsSummary: unknown): string | und
     const a = JSON.parse(argsSummary) as Record<string, unknown>;
     if (name === 'terminal' && typeof a.command === 'string') return `$ ${a.command}`;
     if (typeof a.path === 'string') return a.path;
+    // Regent's own switchboard: eight rows that say "regent" say nothing.
+    if (name === 'regent' && typeof a.method === 'string') {
+      const p = Object(a.params) as Record<string, unknown>;
+      return [a.method, ...['title', 'name', 'id', 'path', 'query'].map((key) => p[key])].filter((part) => typeof part === 'string').slice(0, 2).join(' ');
+    }
+    if (typeof a.action === 'string') return [a.action, a.title ?? a.id].filter((part) => typeof part === 'string').join(' ');
+    for (const key of ['query', 'url', 'name', 'title']) if (typeof a[key] === 'string') return a[key];
   } catch {
     return undefined;
   }
   return undefined;
+}
+
+/** The same for a `tool.start` event. One that starts agents says how many. */
+export function detailFromStart(p: Record<string, unknown>): string | undefined {
+  if (typeof p.agents === 'number') return t().chat.agents(p.agents);
+  return typeof p.tool === 'string' ? detailFromArgs(p.tool, p.args_summary) : undefined;
 }
 
 export function codeFromArgs(value: unknown): ToolCodeDetail | undefined {
@@ -49,12 +65,12 @@ export function detailFromResult(
     if (typeof r.error === 'string' && r.error !== '') {
       return { detail: clip(r.error, 160) };
     }
+    // The file a tool made: `path` (render_video, edit_video), `file`
+    // (send_file), `created` (create_document), `paths` (export_project).
+    const single = [r.path, r.file, r.created].find((v): v is string => typeof v === 'string');
+    const list = Array.isArray(r.applied) ? r.applied : Array.isArray(r.paths) ? r.paths : undefined;
     const detail =
-      typeof r.path === 'string'
-        ? r.path
-        : Array.isArray(r.applied)
-          ? r.applied.filter((p): p is string => typeof p === 'string').join(' · ')
-          : undefined;
+      single ?? list?.filter((p): p is string => typeof p === 'string').join(' · ');
     const adds = typeof r.lines_added === 'number' ? r.lines_added : undefined;
     const dels = typeof r.lines_removed === 'number' ? r.lines_removed : undefined;
     return { detail, adds, dels };
@@ -84,6 +100,8 @@ export async function stageAttachments(
   sessionId: string,
   attachments: readonly File[],
   isAlive: () => boolean,
+  /** Files an earlier message staged: they go out again after the new ones. */
+  onDisk: readonly string[] = [],
 ): Promise<{ paths: string[] } | { error: string } | null> {
   const paths: string[] = [];
   for (const file of attachments) {
@@ -97,45 +115,60 @@ export async function stageAttachments(
     if (!put.ok) return { error: put.error.message };
     if (typeof put.value?.path === 'string') paths.push(put.value.path);
   }
-  return { paths };
+  return { paths: [...paths, ...onDisk] };
 }
 
 export interface HistoryRow {
   readonly role?: string;
   readonly text?: string;
   readonly reasoning?: string | null;
+  readonly reasoning_ms?: number | null;
   readonly tool_calls?: readonly string[];
   readonly tool_call_details?: readonly {
     readonly name?: string;
     readonly args_detail?: unknown;
   }[];
+  readonly made?: unknown;
+  /** Set when `text` is only the start of the answer: who stopped it. */
+  readonly stopped?: 'user' | 'broke' | null;
+}
+
+/** The engine's list of what a turn made; an older engine sends none. */
+export function madeFiles(value: unknown): readonly MadeFile[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const files = value.flatMap((v: Partial<MadeFile> | null): MadeFile[] =>
+    typeof v?.name === 'string' && typeof v.rel === 'string'
+      ? [{ name: v.name, rel: v.rel, bytes: typeof v.bytes === 'number' ? v.bytes : 0, kind: v.kind === 'text' || v.kind === 'image' ? v.kind : 'other' }]
+      : [],
+  );
+  return files.length > 0 ? files : undefined;
 }
 
 /** One stored row → transcript items (thinking → text → tool rows). */
 /** Opening of the backend's stopped-turn placeholders (regent-kernel's
- * `NO_REPLY` and the interrupt variant) — matched on the shared prefix so a
- * new flavour of the note doesn't need a second constant here. */
-const NO_REPLY_PREFIX = '(no reply — ';
+ * `NO_REPLY` and the interrupt variant): matched on the words they share. */
+const NO_REPLY_PREFIX = '(no reply';
 
 export function rowToItems(m: HistoryRow): TranscriptItem[] {
   const items: TranscriptItem[] = [];
   if (m.role !== 'user' && m.role !== 'assistant') return items;
   if (typeof m.reasoning === 'string' && m.reasoning !== '') {
-    items.push({ kind: 'thinking', text: m.reasoning });
+    const ms = typeof m.reasoning_ms === 'number' ? { ms: m.reasoning_ms } : {};
+    items.push({ kind: 'thinking', text: m.reasoning, ...ms });
   }
   // Tool calls run BEFORE the text of the same stored row lands — keep
   // chronological order when re-rendering.
   const detailed = m.tool_call_details ?? [];
   if (detailed.length > 0) {
     for (const call of detailed) {
-      if (typeof call.name === 'string') {
+      if (typeof call.name === 'string' && !isInner(call.name)) {
         const code = codeFromArgs(call.args_detail);
         items.push({ kind: 'tool', name: call.name, done: true, code, detail: code?.path });
       }
     }
   } else {
     for (const name of m.tool_calls ?? []) {
-      if (typeof name === 'string') items.push({ kind: 'tool', name, done: true });
+      if (typeof name === 'string' && !isInner(name)) items.push({ kind: 'tool', name, done: true });
     }
   }
   if (typeof m.text === 'string' && m.text !== '') {
@@ -155,9 +188,14 @@ export function rowToItems(m: HistoryRow): TranscriptItem[] {
       // never gave, so the QUESTION stays in the model's context (barging in
       // used to delete it). It is bookkeeping, not something Regent said —
       // replay it as the same quiet line the live turn ended on.
-      items.push({ kind: 'notice', text: m.text, tone: 'ok' });
+      const s = t().chat;
+      items.push({ kind: 'notice', text: m.text.includes('interrupted') ? s.composer.stopped : s.turn.noAnswer, tone: 'ok' });
     } else {
-      items.push({ kind: 'assistant', text: m.text, streaming: false });
+      const made = madeFiles(m.made);
+      items.push({ kind: 'assistant', text: m.text, streaming: false, ...(made === undefined ? {} : { made }) });
+      if (typeof m.stopped === 'string') {
+        items.push({ kind: 'notice', text: m.stopped === 'user' ? t().chat.composer.stopped : t().chat.turn.brokeOff, tone: 'ok' });
+      }
     }
   }
   return items;

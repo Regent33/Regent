@@ -1,0 +1,16 @@
+export const plans = {
+  title: '你的訂閱',
+  name: 'ChatGPT 方案',
+  chatgpt: '用你的 Go、Plus、Pro 或 Business 方案使用 OpenAI 的模型，不需要 API 金鑰。',
+  signIn: '使用 ChatGPT 繼續',
+  another: '其他帳號',
+  waiting: '請在瀏覽器中完成登入。',
+  again: '重新開啟頁面',
+  signedIn: (who: string | undefined): string => `已登入${who === undefined ? '' : `：${who}`}。它的模型現在可以在「模型」頁面選擇。`,
+  usage: '管理用量',
+  signOut: '登出',
+  using: '正在使用你的 ChatGPT 方案。',
+  claude: 'Anthropic 不允許其他應用程式用方案登入。不過 Max、Ultra 和 Team 方案每月附帶 API 金鑰額度。領取後，把金鑰加到下方的 Anthropic。',
+  google: 'Google 也不允許。不過 AI Pro 和 Ultra 方案每月附帶 API 金鑰額度。領取後，把金鑰加到下方的 Google Gemini。',
+  how: '如何領取',
+};

@@ -66,12 +66,12 @@ export function DebugConsole() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b border-stroke-tertiary px-2 py-1">
+      <div className="flex items-center gap-2 px-2 py-0.5">
         <input
           value={filter}
           placeholder={s.filterPlaceholder}
           aria-label={s.filterPlaceholder}
-          className="min-w-0 flex-1 bg-transparent text-[11px] text-text-primary outline-none"
+          className="min-w-0 flex-1 rounded-md bg-well px-2.5 py-1 text-xs text-text-primary outline-none placeholder:text-text-tertiary focus:shadow-[inset_0_0_0_1px_var(--accent)]"
           onChange={(e) => setFilter(e.target.value)}
         />
         <Button size="sm" variant="ghost" onClick={() => setLines(NO_LINES)}>

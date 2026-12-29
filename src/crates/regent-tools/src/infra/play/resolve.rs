@@ -4,13 +4,15 @@
 use super::*;
 
 /// Resolve the top YouTube result to `(id, title)` natively, then try a few
-/// yt-dlp invocations as a compatibility fallback.
-pub(super) async fn resolve_video(query: &str) -> Option<(String, String)> {
+/// yt-dlp invocations as a compatibility fallback. `Err` when nobody could be
+/// asked, `Ok(None)` when there is no such video.
+pub(crate) async fn resolve_video(query: &str) -> Result<Option<(String, String)>, String> {
     // Packaged Regent must work without a developer-installed Python tool.
     // Read YouTube's public web search payload first; yt-dlp remains a
     // compatibility fallback if that payload is unavailable.
-    if let Some(found) = super::youtube::resolve(query).await {
-        return Some(found);
+    let asked = super::youtube::resolve(query).await;
+    if matches!(asked, Ok(Some(_))) {
+        return asked;
     }
 
     // Search the top few and rank, rather than blindly taking #1 (which is often a
@@ -19,22 +21,19 @@ pub(super) async fn resolve_video(query: &str) -> Option<(String, String)> {
     // Invocations, best first. The deacon's PATH often lacks the pip user-install
     // Scripts dir, and `py`/`python` may point at a different interpreter without
     // the yt_dlp module — so try a discovered absolute yt-dlp path first, then
-    // PATH, then the module forms.
+    // PATH, then the module forms: isolated (`-I`), or Python looks for the
+    // module in the folder it stands in first.
     let mut invocations: Vec<Vec<String>> = Vec::new();
     if let Some(full) = discover_yt_dlp() {
         invocations.push(vec![full]);
     }
-    for base in [
-        vec!["yt-dlp".to_owned()],
-        vec!["python".to_owned(), "-m".to_owned(), "yt_dlp".to_owned()],
-        vec!["py".to_owned(), "-m".to_owned(), "yt_dlp".to_owned()],
-        vec!["python3".to_owned(), "-m".to_owned(), "yt_dlp".to_owned()],
-    ] {
-        invocations.push(base);
+    invocations.push(vec!["yt-dlp".to_owned()]);
+    for python in ["python", "py", "python3"] {
+        invocations.push([python, "-I", "-m", "yt_dlp"].map(str::to_owned).to_vec());
     }
 
     for inv in &invocations {
-        let mut cmd = Command::new(&inv[0]);
+        let mut cmd = Command::from(regent_kernel::helper::helper(&inv[0]));
         cmd.args(&inv[1..]).args([
             "--print",
             "%(id)s\t%(title)s\t%(channel)s\t%(view_count)s",
@@ -42,27 +41,29 @@ pub(super) async fn resolve_video(query: &str) -> Option<(String, String)> {
             "--flat-playlist",
             &search,
         ]);
+        // yt-dlp's own program is Python too, and a developer's PYTHONPATH often
+        // names the project.
+        cmd.env_remove("PYTHONPATH");
         cmd.kill_on_drop(true); // a timed-out resolve is killed, not orphaned
-        crate::infra::no_window::hide_tokio(&mut cmd); // no console flash
 
         match tokio::time::timeout(Duration::from_secs(RESOLVE_TIMEOUT_SECS), cmd.output()).await {
             // Present but stalled → stop and let the caller fall back to a search,
             // rather than hang (and rather than retry the other invocations).
-            Err(_) => return None,
+            Err(_) => return asked,
             // Not installed (spawn failed) → try the next invocation.
             Ok(Err(_)) => continue,
             Ok(Ok(out)) => {
                 if out.status.success()
                     && let Some(best) = pick_best(&String::from_utf8_lossy(&out.stdout), query)
                 {
-                    return Some(best);
+                    return Ok(Some(best));
                 }
                 // Ran but produced nothing usable (e.g. `py` without the module) →
                 // keep trying the remaining invocations.
             }
         }
     }
-    None
+    asked
 }
 
 /// Rank yt-dlp search rows (`id\ttitle\tchannel\tview_count`) and pick the most

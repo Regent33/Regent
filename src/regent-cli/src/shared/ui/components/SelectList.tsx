@@ -36,8 +36,8 @@ export function SelectList({ rows, selected }: SelectListProps) {
       {window.map((r, i) => {
         const on = start + i === selected;
         return (
-          <Text key={r.label} color={on ? palette.teal : palette.grey} bold={on} wrap="truncate">
-            {(on ? "❯ " : "  ") + r.label.padEnd(labelW)}
+          <Text key={start + i} color={on ? palette.teal : palette.grey} bold={on} wrap="truncate">
+            {`${on ? "❯ " : "  "}${r.label.padEnd(labelW - 1)} `}
             {truncate(r.hint ?? "", hintW)}
           </Text>
         );

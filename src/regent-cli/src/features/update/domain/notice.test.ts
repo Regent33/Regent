@@ -48,6 +48,7 @@ describe("updateNotice", () => {
     expect(line).toContain("0.2.0");
     expect(line).toContain("0.1.1");
     expect(line).toContain(RELEASES_URL);
+    expect(line).toContain("Run `regent update`");
   });
 
   test("does not assert the deacon and CLI are the same component", () => {

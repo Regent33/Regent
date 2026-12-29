@@ -1,0 +1,91 @@
+/* The window of Regent Setup. The steps stand beside the paper; on the first
+   and the last page the paper slides over them. */
+#root {
+  height: 100%;
+}
+body {
+  background: var(--solid-win);
+  font-size: 13.5px;
+  user-select: none; /* an installer is chrome, not a document */
+}
+/* As wide as SIDE in app/App.tsx, and as long as SLIDE_MS. */
+.setup {
+  grid-template-columns: 196px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 8px 8px 8px 0;
+  transition: grid-template-columns 0.42s var(--ease-pop);
+}
+.setup[data-whole] {
+  grid-template-columns: 8px minmax(0, 1fr);
+}
+.steps {
+  width: 196px;
+  transition: opacity 0.25s 0.15s;
+}
+.setup[data-whole] .steps {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s, visibility 0s 0.2s;
+}
+/* Its box and its R have room on the left: the print itself starts where the
+   words and the button under it do. */
+.setup .wordmark {
+  font-size: 172px;
+  margin-left: -0.076em;
+}
+
+/* ---- REGENT coming off the press (ui/Press). `--r` is how big its dots are:
+   at 5px they run together and the letter is solid. */
+@property --r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 1px;
+}
+.press {
+  --ink: #171918;
+  font-family: var(--font-display);
+  font-size: clamp(120px, 34vh, 236px);
+  margin-left: -0.016em; /* the room its R has on the left */
+  font-weight: 900;
+  line-height: 0.8;
+  letter-spacing: 0.01em;
+}
+@media (prefers-color-scheme: dark) {
+  .press {
+    --ink: #ece9e1;
+  }
+}
+.press span {
+  display: inline-block;
+  padding-block: 0.1em;
+  margin-block: -0.1em;
+  background: radial-gradient(circle, var(--ink) calc(var(--r) - 0.5px), transparent var(--r)) 0 0 / 6.5px 6.5px;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  transition: --r 0.7s var(--ease-pop);
+}
+.press [data-state="running"] {
+  animation: press 1.5s ease-in-out infinite alternate;
+}
+.press [data-state="done"] {
+  --r: 5.2px;
+}
+@keyframes press {
+  from {
+    --r: 1.3px;
+  }
+  to {
+    --r: 3.4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup,
+  .steps {
+    transition: none !important;
+  }
+  .press [data-state="running"] {
+    --r: 2.4px;
+    animation: none;
+  }
+}

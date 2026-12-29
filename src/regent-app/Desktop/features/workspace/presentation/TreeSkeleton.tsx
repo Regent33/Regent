@@ -22,7 +22,7 @@ export function TreeSkeleton({ label }: { label: string }) {
   return (
     // `role="status"`: a screen reader hears that the folder is loading, which
     // the decorative pulse below never announces on its own.
-    <div role="status" aria-live="polite" className="relative">
+    <div role="status" aria-live="polite" aria-label={label} className="wait-in relative">
       <div aria-hidden className="animate-pulse space-y-2 px-2 py-1.5">
         {ROWS.map((row, index) => (
           <div key={index} className={`flex items-center gap-1.5 ${row.indent}`}>
@@ -39,10 +39,7 @@ export function TreeSkeleton({ label }: { label: string }) {
         aria-hidden
         className="pointer-events-none absolute inset-0 flex items-center justify-center"
       >
-        <span className="flex items-center gap-2 rounded-lg bg-surface/90 px-2.5 py-1.5 text-[11px] text-text-tertiary shadow-sm">
-          <Loader />
-          <span>{label}…</span>
-        </span>
+        <Loader />
       </div>
     </div>
   );

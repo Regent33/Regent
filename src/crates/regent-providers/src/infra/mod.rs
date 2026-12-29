@@ -1,7 +1,15 @@
 pub mod adapters;
 pub mod anthropic;
 pub mod anthropic_chat;
+pub mod chatgpt;
 pub mod http;
 pub mod openai_compat;
 mod openai_stream;
-mod window_discovery;
+mod seeing;
+mod sse;
+pub(crate) mod unthinking;
+pub(crate) mod window_discovery;
+
+#[cfg(test)]
+#[path = "tests/thinking.rs"]
+mod thinking_tests;

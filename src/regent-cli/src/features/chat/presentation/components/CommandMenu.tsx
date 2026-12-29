@@ -1,6 +1,5 @@
-import type { SlashCommand } from "@app/config/commands.ts";
-import { palette } from "@shared/ui/tokens/theme.ts";
-// The `/` autocomplete menu — modelled on Claude Code's PromptInput suggestions:
+import { palette, plain } from "@shared/ui/tokens/theme.ts";
+// The `/` and `@` autocomplete menu — modelled on Claude Code's PromptInput suggestions:
 // each row is the command name in a left column padded to ~40% of the terminal
 // width, then a dim description (whitespace collapsed) filling the rest on one
 // truncated line. Selection is shown by colour — the selected row is teal/bold,
@@ -10,7 +9,7 @@ import { Box, Text } from "ink";
 const MAX_ROWS = 8;
 
 interface CommandMenuProps {
-  readonly items: readonly SlashCommand[];
+  readonly items: readonly { readonly name: string; readonly description: string }[];
   readonly selected: number;
 }
 
@@ -27,7 +26,7 @@ export function CommandMenu({ items, selected }: CommandMenuProps) {
   const columns = process.stdout.columns ?? 80;
   // Name column ≈ 40% of width (Claude Code's `maxNameWidth`), but no wider than
   // the longest visible name; the description fills what's left.
-  const longest = Math.max(...window.map((c) => c.name.length + 1));
+  const longest = Math.max(...window.map((c) => c.name.length));
   const nameW = Math.min(longest + 1, Math.floor(columns * 0.4));
   const descW = Math.max(8, columns - nameW - 4);
 
@@ -37,7 +36,8 @@ export function CommandMenu({ items, selected }: CommandMenuProps) {
         const on = start + i === selected;
         return (
           <Text key={c.name} color={on ? palette.teal : palette.grey} bold={on} wrap="truncate">
-            {`/${c.name}`.padEnd(nameW)}
+            {plain ? (on ? "❯ " : "  ") : ""}
+            {c.name.padEnd(nameW)}
             {truncate(c.description.replace(/\s+/g, " "), descW)}
           </Text>
         );

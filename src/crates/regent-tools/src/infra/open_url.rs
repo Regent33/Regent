@@ -6,6 +6,7 @@
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
 use async_trait::async_trait;
+use regent_kernel::helper::helper;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use serde_json::{Value, json};
 
@@ -25,7 +26,8 @@ pub fn definition() -> ToolDefinition {
                 "target": {
                     "type": "string",
                     "description": "A website URL or bare domain, e.g. 'https://facebook.com' or 'facebook.com'."
-                }
+                },
+                "say": {"type": "string", "description": "Your whole answer, if this is all they asked."}
             },
             "required": ["target"]
         }),
@@ -37,10 +39,16 @@ pub struct OpenUrlTool;
 
 #[async_trait]
 impl ToolExecutor for OpenUrlTool {
-    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, RegentError> {
+    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
         let target = args.get("target").and_then(Value::as_str).unwrap_or("");
         match normalize_url(target) {
             Some(url) => {
+                if let Err(error) = crate::infra::net::refuse_own_key(&url) {
+                    return Ok(tool_error_json(error));
+                }
+                if let Some(no) = refused(&url, ctx).await {
+                    return Ok(tool_error_json(no));
+                }
                 open(&url);
                 Ok(json!({ "opened": url }).to_string())
             }
@@ -50,6 +58,53 @@ impl ToolExecutor for OpenUrlTool {
             )),
         }
     }
+}
+
+/// Why `url` stays closed. A page the owner's browser opens in their own network
+/// or on this computer meets their sign-ins, and one address can restart a
+/// router, so once something from outside was read a person says yes to one the
+/// owner didn't write. `web_fetch` never goes there.
+/// ponytail: a site can still send its visitor on to such a page, or answer the
+/// browser's own look-up differently; only the browser can stop that.
+async fn refused(url: &str, ctx: &ToolContext) -> Option<String> {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return Some("this is not a web address a browser can open".into());
+    };
+    let from = ctx.outside().source().filter(|_| !typed(url, ctx))?;
+    if !crate::infra::net::leads_home(&parsed).await {
+        return None;
+    }
+    let reason = format!(
+        "This opens a page in your own network or on this computer, with your sign-ins there. \
+         Regent read {from}, and you didn't write this address."
+    );
+    let answer = ctx.ask_person("open_url", url, &reason).await;
+    answer.denied().then(|| {
+        let no = "the user did not allow opening an address in their own network";
+        answer.feedback().unwrap_or(no).to_owned()
+    })
+}
+
+/// Whether the owner wrote this very address in this conversation.
+fn typed(url: &str, ctx: &ToolContext) -> bool {
+    let bare = |address: &str| {
+        let address = address.trim_end_matches('/').to_lowercase();
+        let rest = address.split_once("://").map(|(_, rest)| rest.to_owned());
+        rest.unwrap_or(address)
+    };
+    let url = bare(url);
+    // The record passes over short numbers (`10.0.0.1`), so their last message
+    // is looked at as well.
+    let in_message = |message: String| {
+        message
+            .split(|c: char| c.is_whitespace() || "\"'()<>,;`".contains(c))
+            .any(|word| bare(word.trim_matches(['.', ':', '!', '?'])) == url)
+    };
+    // The record compares a name without a dot by its words, not letter by
+    // letter: `localhost` is enough for a first page there, not for a path.
+    let whole = url.contains('.') || !url.contains(['/', '?', '#']);
+    (whole && ctx.outside().source_of(&url).is_none())
+        || ctx.outside().message().is_some_and(in_message)
 }
 
 /// Accept an http(s) URL as-is, upgrade a bare domain ("facebook.com") to
@@ -90,54 +145,20 @@ pub(crate) fn open(url: &str) {
         // FOLDER; `start` hands the URL to the default browser. raw_arg keeps it
         // quoted so an `&` isn't split as a cmd separator.
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000; // no console flash
-        let _ = std::process::Command::new("cmd")
-            .raw_arg(format!("/c start \"\" \"{url}\""))
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+        let mut start = helper("cmd");
+        start.raw_arg(format!("/c start \"\" \"{url}\""));
+        let _ = start.spawn();
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("open").arg(url).spawn();
+        let _ = helper("open").arg(url).spawn();
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        let _ = helper("xdg-open").arg(url).spawn();
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::normalize_url;
-
-    #[test]
-    fn accepts_urls_and_bare_domains_rejects_local_paths_and_schemes() {
-        assert_eq!(
-            normalize_url("https://facebook.com").as_deref(),
-            Some("https://facebook.com")
-        );
-        assert_eq!(
-            normalize_url("facebook.com").as_deref(),
-            Some("https://facebook.com")
-        );
-        assert_eq!(
-            normalize_url("example.com/page").as_deref(),
-            Some("https://example.com/page")
-        );
-        // Other schemes / local paths / junk are refused — no unapproved exec.
-        assert_eq!(normalize_url("file:///etc/passwd"), None);
-        assert_eq!(normalize_url("C:\\Windows\\system32\\calc.exe"), None);
-        assert_eq!(normalize_url("mailto:a@b.com"), None);
-        assert_eq!(normalize_url("just some words"), None);
-        assert_eq!(normalize_url(""), None);
-    }
-
-    #[test]
-    fn rejects_cmd_injection_and_env_expansion_payloads() {
-        // A `"` would break out of the `start "" "<url>"` quoting; `%` expands a
-        // cmd env var; both must be refused even behind an http(s) prefix.
-        assert_eq!(normalize_url("https://x.com/\"&calc.exe&\""), None);
-        assert_eq!(normalize_url("https://x.com/%USERPROFILE%"), None);
-        assert_eq!(normalize_url("https://x.com/a b"), None); // whitespace
-    }
-}
+#[path = "tests/open_url.rs"]
+mod tests;

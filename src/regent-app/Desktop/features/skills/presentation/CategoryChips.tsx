@@ -1,35 +1,30 @@
-'use client';
-// Category-chip filter row shared by the Skills and Toolsets tabs: "All"
-// (with the tab's total) first, then one chip per category with its count.
-// Clicking a chip filters both the chip row's own selection and the grouped
-// sections below it.
-export function CategoryChips({
-  counts,
-  chip,
-  onChip,
-  allLabel,
-  total,
-}: {
+// The categories of a tab, with how many match: "All" first, then one each.
+import { Segmented } from '@/shared/ui/Segmented';
+
+export function CategoryChips({ counts, chip, onChip, label, allLabel, total, order }: {
   counts: ReadonlyMap<string, number>;
   chip?: string;
   onChip: (chip?: string) => void;
+  label: string;
   allLabel: string;
   total: number;
+  /** How the groups are sorted. */
+  order: (a: string, b: string) => number;
 }) {
-  const chipClass = (own?: string) =>
-    `rounded-full px-2.5 py-1 text-xs transition-colors ${
-      chip === own ? 'bg-accent text-on-accent' : 'bg-hover text-text-secondary hover:text-text-primary'
-    }`;
+  const rows = [...counts.entries()].sort(([a], [b]) => order(a, b));
   return (
-    <div className="flex flex-wrap gap-1.5 border-b border-stroke-tertiary px-3 py-2">
-      <button type="button" className={chipClass(undefined)} onClick={() => onChip(undefined)}>
-        {allLabel} {total}
-      </button>
-      {[...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => (
-        <button key={name} type="button" className={chipClass(name)} onClick={() => onChip(name)}>
-          {name} {count}
-        </button>
-      ))}
+    <div className="mt-3 px-7">
+      <Segmented
+        label={label}
+        look="chips"
+        className="-m-0.5"
+        value={chip ?? ''}
+        onChange={(id) => onChip(id === '' ? undefined : id)}
+        options={[
+          { id: '', label: allLabel, count: total },
+          ...rows.map(([name, count]) => ({ id: name, label: name, count })),
+        ]}
+      />
     </div>
   );
 }

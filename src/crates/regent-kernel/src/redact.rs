@@ -32,7 +32,7 @@
 /// position. What prefixes uniquely add is reach over credentials this process
 /// does **not** own — a key echoed back inside a fetched page or a third
 /// party's token in an API error body.
-const SECRET_PREFIXES: &[&str] = &[
+pub(crate) const SECRET_PREFIXES: &[&str] = &[
     "sk-ant-api03-",
     "sk-ant-",
     "sk-or-v1-",
@@ -102,20 +102,82 @@ const CREDENTIAL_KEYS: &[&str] = &[
 /// Auth schemes that announce the credential as the next whitespace-separated
 /// token. `Basic` is here because base64 of `user:password` has no prefix to
 /// recognise and is a credential in full.
-const AUTH_SCHEMES: &[&str] = &["bearer", "basic", "digest"];
+pub(crate) const AUTH_SCHEMES: &[&str] = &["bearer", "basic", "digest"];
 
 fn is_token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.'
 }
 
-fn is_credential_key(token: &str) -> bool {
+pub(crate) fn is_credential_key(token: &str) -> bool {
     CREDENTIAL_KEYS
         .iter()
         .any(|k| token.eq_ignore_ascii_case(k))
+        || is_env_style_secret_name(token)
+}
+
+/// `DB_PASSWORD`, `STRIPE_SECRET_KEY`, `slack_bot_token`: the env way of
+/// naming a secret, which is how tool output (a project's `.env`, `printenv`)
+/// spells it. Whole-suffix match, so `MAX_TOKENS` and `PRIMARY_KEYBOARD` are
+/// not secrets. Like every field name, it masks only when `=` or `:` follows.
+fn is_env_style_secret_name(token: &str) -> bool {
+    const SUFFIXES: &[&str] = &[
+        "_password",
+        "_passwd",
+        "_pass",
+        "_pwd",
+        "_secret",
+        "_token",
+        "_key",
+        "_apikey",
+    ];
+    let lower = token.to_ascii_lowercase();
+    SUFFIXES
+        .iter()
+        .any(|s| lower.len() > s.len() && lower.ends_with(s))
 }
 
 fn is_auth_scheme(token: &str) -> bool {
     AUTH_SCHEMES.iter().any(|s| token.eq_ignore_ascii_case(s))
+}
+
+/// Where a credential's value ends, whatever it is made of.
+fn ends_value(c: char) -> bool {
+    c.is_whitespace() || "\"'`,;&<>()[]{}\\".contains(c)
+}
+
+/// The password in `postgres://user:password@host`. The name stays: it says
+/// which login failed.
+fn mask_logins(input: &str) -> std::borrow::Cow<'_, str> {
+    if !input.contains("://") {
+        return input.into();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + 3);
+        out.push_str(before);
+        // A password may hold a `/` or a `#` itself, so a login ends at the
+        // last `@` before the path, or of the whole word after a `:` that is
+        // no port.
+        let word = after.find(ends_value).unwrap_or(after.len());
+        let host = after[..word].find(['/', '?', '#']).unwrap_or(word);
+        let login = after[..host].rfind('@').or_else(|| {
+            let (_, port) = after[..host].split_once(':')?;
+            let number = port.bytes().all(|b| b.is_ascii_digit());
+            (!number).then(|| after[..word].rfind('@')).flatten()
+        });
+        let colon = login.and_then(|end| Some((after[..end].find(':')?, end)));
+        rest = match colon {
+            Some((colon, end)) => {
+                out.push_str(&after[..=colon]);
+                out.push_str("***");
+                &after[end..]
+            }
+            None => after,
+        };
+    }
+    out.push_str(rest);
+    out.into()
 }
 
 /// The most-specific matching secret prefix, if the token is long enough.
@@ -141,6 +203,7 @@ pub fn redact_secrets(input: &str) -> String {
     // caught whatever shape they have and wherever they sit — including inside
     // a URL or a quoted blob the tokenizer below would never split out.
     let input = crate::redact_env::mask_own_secrets(input);
+    let input = mask_logins(input.as_ref());
     let input = input.as_ref();
     let mut out = String::with_capacity(input.len());
     let mut token = String::new();
@@ -150,6 +213,10 @@ pub fn redact_secrets(input: &str) -> String {
     // The token just emitted was a credential field name. It only arms
     // `expect_secret` once a `:` or `=` confirms it is a field and not prose.
     let mut named_key = false;
+    // Inside a value that was just masked: it goes on to its real end. It used
+    // to end at the first `/`, `+`, `!`, `#` or `@`, and the rest of an AWS key
+    // or a password was left readable.
+    let mut in_value = false;
 
     let flush = |token: &mut String, out: &mut String, expect: &mut bool, named: &mut bool| {
         if token.is_empty() {
@@ -173,11 +240,27 @@ pub fn redact_secrets(input: &str) -> String {
     };
 
     for ch in input.chars() {
+        if in_value && !ends_value(ch) {
+            continue;
+        }
+        in_value = false;
         if is_token_char(ch) {
             token.push(ch);
             continue;
         }
+        let expected = expect_secret;
         flush(&mut token, &mut out, &mut expect_secret, &mut named_key);
+        // It was masked by its place, or a value starts with this very sign.
+        let masked = expected && !expect_secret;
+        let starts = expected && expect_secret && !matches!(ch, ':' | '=');
+        if (masked || starts) && !ends_value(ch) {
+            if starts {
+                out.push_str("***");
+                expect_secret = false;
+            }
+            in_value = true;
+            continue;
+        }
         out.push(ch);
         if named_key && matches!(ch, ':' | '=') {
             // `x-api-key: …` / `password=…` — the field is confirmed.

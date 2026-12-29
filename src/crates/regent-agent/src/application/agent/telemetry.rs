@@ -88,8 +88,8 @@ impl Agent {
     /// unaccounted for on *every* turn — a bill the user was charged and never
     /// shown, and headroom compaction never knew to reserve.
     ///
-    /// Re-derived per call rather than cached, because `escalate_profile` swaps
-    /// the catalog mid-session. Serializing a few dozen schemas costs
+    /// Re-derived per call rather than cached, because `load_tools` adds to the
+    /// catalog mid-session. Serializing a few dozen schemas costs
     /// microseconds against a model call.
     #[must_use]
     pub fn tool_schema_tokens(&self) -> u32 {
@@ -141,11 +141,13 @@ impl Agent {
         Some((self.effective_max_context() as f64 * settings.trigger_fraction) as u32)
     }
 
-    /// Prompt/completion tokens the last completed turn spent (summed across its
-    /// model calls). `(0, 0)` before the first turn.
+    /// Prompt/completion tokens the last completed turn spent, summed across its
+    /// model calls and those of its agents. `(0, 0)` before the first turn.
     #[must_use]
     pub fn last_turn_usage(&self) -> (u32, u32) {
-        (self.last_turn_input_tokens, self.last_turn_output_tokens)
+        let (read, written) = self.spent.tokens();
+        let fit = |tokens| u32::try_from(tokens).unwrap_or(u32::MAX);
+        (fit(read), fit(written))
     }
 
     /// Per-phase wall clock for the current/last turn. All zero before the
@@ -155,10 +157,11 @@ impl Agent {
         self.timings
     }
 
-    /// Whether every successful model response in the turn reported usage.
+    /// Whether every successful model response in the turn, and in those of its
+    /// agents, reported usage.
     #[must_use]
     pub fn last_turn_usage_complete(&self) -> bool {
-        self.last_turn_usage_complete
+        self.spent.is_complete()
     }
 
     /// Provider-reported input size of the final request in the turn. `None`

@@ -52,7 +52,7 @@ fn asks_a_question() -> Arc<ScriptedProvider> {
 
 /// Pull notifications until one matches `method`, so unrelated `tool.start` /
 /// `turn.*` traffic can't make the assertion flaky.
-async fn wait_for(rx: &mut UnboundedReceiver<String>, method: &str) -> Value {
+pub(crate) async fn wait_for(rx: &mut UnboundedReceiver<String>, method: &str) -> Value {
     while let Some(line) = rx.recv().await {
         let value: Value = serde_json::from_str(&line).unwrap();
         if value["method"] == method {
@@ -70,7 +70,7 @@ async fn a_capable_client_gets_a_card_and_answers_it_typed() {
     assert!(sm.client_supports_questions());
 
     let manager = Arc::clone(&sm);
-    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None).await });
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
 
     let notification = wait_for(&mut rx, "question.request").await;
     let questionnaire = &notification["params"]["questionnaire"];
@@ -107,6 +107,37 @@ async fn a_capable_client_gets_a_card_and_answers_it_typed() {
     assert_eq!(plan, "PLAN: use spaces");
 }
 
+/// The App shows a coding task's question in the chat it works for, and answers
+/// for that chat.
+#[tokio::test]
+async fn an_answer_given_in_the_chat_reaches_the_coding_task_that_asked() {
+    let dir = TempDir::new().unwrap();
+    let (sm, mut rx) = make_session_manager(&dir, asks_a_question());
+    sm.declare_capabilities(&["questions".to_owned()]);
+    let chat = sm.create_session().await.unwrap();
+    let manager = Arc::clone(&sm);
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
+    let asked = wait_for(&mut rx, "question.request").await;
+    assert_ne!(asked["params"]["session_id"], chat.to_string());
+
+    let answer = |id: &str| regent_kernel::QuestionnaireAnswer {
+        questionnaire_id: id.to_owned(),
+        answers: vec![(
+            "style".to_owned(),
+            regent_kernel::Answer::Selected {
+                option_ids: vec!["space".to_owned()],
+            },
+        )],
+        cancelled: false,
+    };
+    // Some other question's answer is nobody's here.
+    assert!(!sm.resolve_question(&chat, answer("another")).await);
+    let id = asked["params"]["questionnaire"]["id"].as_str().unwrap();
+    assert!(sm.resolve_question(&chat, answer(id)).await);
+    let (_, plan) = turn.await.unwrap().expect("the turn goes on");
+    assert_eq!(plan, "PLAN: use spaces");
+}
+
 #[tokio::test]
 async fn an_old_client_gets_numbered_text_on_the_existing_channel() {
     let dir = TempDir::new().unwrap();
@@ -115,7 +146,7 @@ async fn an_old_client_gets_numbered_text_on_the_existing_channel() {
     assert!(!sm.client_supports_questions());
 
     let manager = Arc::clone(&sm);
-    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None).await });
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
 
     // The card is flattened onto `approval.request`, which every shipped
     // client already renders and can answer.
@@ -133,6 +164,7 @@ async fn an_old_client_gets_numbered_text_on_the_existing_channel() {
             &regent_kernel::SessionId::from_string(session_id),
             false,
             Some("2".to_owned()),
+            None,
         )
         .await
     );
@@ -147,7 +179,7 @@ async fn a_stale_answer_is_dropped_rather_than_put_in_the_users_mouth() {
     sm.declare_capabilities(&["questions".to_owned()]);
 
     let manager = Arc::clone(&sm);
-    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None).await });
+    let turn = tokio::spawn(async move { manager.code_plan("indent it", None, None, None).await });
     let notification = wait_for(&mut rx, "question.request").await;
     let session_id = notification["params"]["session_id"].as_str().unwrap();
 
@@ -264,75 +296,5 @@ async fn a_chat_session_can_actually_ask() {
     println!(
         "ask_user schema ~{} tokens",
         schema.chars().count().div_ceil(4)
-    );
-}
-
-/// The escalation arm of the same bug, and the one that bites a real
-/// conversation rather than a first turn. `escalate_to_full` rebuilds the
-/// catalog from `make_catalogs_and_prompt` and used to stop there, while
-/// `create_session_keyed` registers `ask_user` AFTER that call — so a plain
-/// chat that reached for an agentic tool silently lost the ability to ask for
-/// the rest of its life. It could ask on turn one and not on turn three, which
-/// is far harder to notice than never being able to ask at all.
-#[tokio::test]
-async fn a_chat_session_can_still_ask_after_it_escalates() {
-    use regent_providers::{ChatProvider, ChatRequest, ChatResponse, ProviderError};
-    use std::sync::Mutex;
-
-    /// Reaches for an agentic tool on the first call (the escalation trigger),
-    /// then records what the escalated catalog actually offered.
-    struct Escalator {
-        offered: Mutex<Vec<String>>,
-        calls: Mutex<usize>,
-    }
-
-    #[async_trait::async_trait]
-    impl ChatProvider for Escalator {
-        async fn complete(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-            *self.offered.lock().unwrap() = req.tools.iter().map(|t| t.name.clone()).collect();
-            let mut calls = self.calls.lock().unwrap();
-            *calls += 1;
-            Ok(if *calls == 1 {
-                ChatResponse {
-                    message: ChatMessage::assistant(
-                        None,
-                        vec![ToolCall {
-                            id: "call_1".into(),
-                            name: "load_tools".into(),
-                            arguments: r#"{"names":["kanban"]}"#.into(),
-                        }],
-                    ),
-                    usage: or_core::TokenUsage::default(),
-                    finish_reason: Some("tool_calls".into()),
-                }
-            } else {
-                ScriptedProvider::text_reply("ok")
-            })
-        }
-        fn model(&self) -> &str {
-            "escalator"
-        }
-    }
-
-    let dir = TempDir::new().unwrap();
-    let provider = Arc::new(Escalator {
-        offered: Mutex::new(Vec::new()),
-        calls: Mutex::new(0),
-    });
-    let as_provider: Arc<dyn ChatProvider> = Arc::clone(&provider) as Arc<dyn ChatProvider>;
-    let (sm, _rx) = make_session_manager(&dir, as_provider);
-    sm.install_admin(regent_deacon::AdminDeps::default());
-
-    let session = sm.create_session().await.unwrap();
-    // Turn 1 reaches for the agentic tool; escalation applies before turn 2.
-    sm.run_turn(&session, "load kanban").await.unwrap();
-    sm.run_turn(&session, "now ask me 3 questions")
-        .await
-        .unwrap();
-
-    let offered = provider.offered.lock().unwrap().clone();
-    assert!(
-        offered.iter().any(|n| n == "ask_user"),
-        "an escalated chat session must still be able to ask; offered: {offered:?}"
     );
 }

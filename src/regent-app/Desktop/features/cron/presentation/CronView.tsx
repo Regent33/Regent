@@ -1,81 +1,102 @@
 'use client';
-// Cron — cron.list rows with an enabled toggle (cron.set_enabled), a
-// Run now action (cron.run), and a two-click "are you sure" Remove
-// (cron.remove). Empty state when there are no jobs.
+// Schedule: what Regent does on its own. Today as a row of dots, then the jobs.
 import { useState } from 'react';
 import { t } from '@/shared/i18n/t';
-import { Loader } from '@/shared/ui/Loader';
-import { ErrorState } from '@/shared/ui/ErrorState';
-import { EmptyState } from '@/shared/ui/EmptyState';
 import { Button } from '@/shared/ui/Button';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
+import { EmptyState } from '@/shared/ui/EmptyState';
+import { ErrorState } from '@/shared/ui/ErrorState';
+import { AddIcon } from '@/shared/ui/iconsPages';
+import { PageFrame, Skeleton } from '@/shared/ui/PageFrame';
+import { usePresence } from '@/shared/ui/usePresence';
+import { AnswerSheet } from '@/features/cron/presentation/AnswerSheet';
+import { DayStrip } from '@/features/cron/presentation/DayStrip';
+import { JobForm } from '@/features/cron/presentation/JobForm';
+import { JobRow } from '@/features/cron/presentation/JobRow';
+import type { CronJobRow, LastRun } from '@/features/cron/domain/job';
 import { useCronJobs } from '@/features/cron/viewmodels/useCronJobs';
+import { useNow } from '@/features/cron/viewmodels/useNow';
 
-function formatEpoch(seconds: number | undefined, never: string): string {
-  if (seconds === undefined) return never;
-  return new Date(seconds * 1000).toLocaleString();
-}
+/** What stands before the page. The run that was opened stays, whatever runs meanwhile. */
+type Open = { readonly form: CronJobRow | 'new' } | { readonly job: CronJobRow; readonly run: LastRun };
 
 export function CronView() {
   const s = t().cron;
-  const { jobs, loading, error, setEnabled, runNow, remove } = useCronJobs();
-  const [confirmingId, setConfirmingId] = useState<string>();
-
-  const onRemove = (id: string) => {
-    if (confirmingId === id) {
-      remove(id);
-      setConfirmingId(undefined);
-    } else {
-      setConfirmingId(id);
-    }
-  };
-
+  const vm = useCronJobs();
+  const now = useNow(5_000);
+  const [open, setOpen] = useState<Open>();
+  const [removing, setRemoving] = useState<CronJobRow>();
+  const { shown, closing } = usePresence(open);
+  const close = () => setOpen(undefined);
   return (
-    <div className="p-6">
-      <h1 className="text-lg font-semibold text-text-primary">{s.title}</h1>
-
-      {loading && (
-        <div className="mt-4">
-          <Loader />
+    <PageFrame
+      title={s.title}
+      about={s.about}
+      action={
+        <Button onClick={() => setOpen({ form: 'new' })}>
+          <AddIcon className="size-4" />
+          {s.newJob}
+        </Button>
+      }
+    >
+      {vm.error !== undefined && <ErrorState compact description={vm.error} />}
+      <DayStrip jobs={vm.jobs} />
+      {vm.loading && vm.jobs.length === 0 ? (
+        <div className="mt-4 grid gap-2">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-16" />
+          ))}
         </div>
-      )}
-      {error !== undefined && <ErrorState description={error} />}
-      {!loading && error === undefined && jobs.length === 0 && (
-        <div className="mt-6">
-          <EmptyState title={s.empty} />
-        </div>
-      )}
-
-      {jobs.map((job) => (
-        <div key={job.id} className="mt-3 rounded-md bg-hover px-3 py-2.5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-text-primary">{job.name}</p>
-              {job.prompt !== undefined && (
-                <p className="mt-0.5 truncate text-xs text-text-tertiary">{job.prompt}</p>
-              )}
-              <p className="mt-1 text-xs text-text-tertiary">
-                {s.nextRun}: {formatEpoch(job.nextRunAt, s.never)} · {s.lastRun}:{' '}
-                {formatEpoch(job.lastRunAt, s.never)}
-              </p>
-            </div>
-            <div className="flex shrink-0 gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setEnabled(job.id, !job.enabled)}>
-                {job.enabled ? s.disable : s.enable}
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => runNow(job.id)}>
-                {s.runNow}
-              </Button>
-              <Button
-                variant={confirmingId === job.id ? 'default' : 'ghost'}
-                size="sm"
-                onClick={() => onRemove(job.id)}
-              >
-                {confirmingId === job.id ? s.removeConfirm : s.remove}
-              </Button>
-            </div>
+      ) : vm.jobs.length === 0 ? (
+        vm.error === undefined && (
+          <div className="on-paper alone mx-auto mt-10 w-max max-w-full">
+            <EmptyState title={s.empty} hint={s.emptyHint} />
           </div>
-        </div>
-      ))}
-    </div>
+        )
+      ) : (
+        <ul className="mt-4">
+          {vm.jobs.map((job) => (
+            <JobRow
+              key={job.id}
+              job={job}
+              now={now}
+              actions={{
+                onChange: () => setOpen({ form: job }),
+                onRun: () => vm.runNow(job.id),
+                onRemove: () => setRemoving(job),
+                onAnswer: () => job.lastRun !== undefined && setOpen({ job, run: job.lastRun }),
+                onSwitch: (on) => vm.setEnabled(job.id, on),
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      {shown !== undefined && 'form' in shown && <JobForm job={shown.form === 'new' ? undefined : shown.form} save={vm.save} closing={closing} onClose={close} />}
+      {shown !== undefined && 'run' in shown && (
+        <AnswerSheet
+          job={shown.job}
+          run={shown.run}
+          closing={closing}
+          onAgain={() => {
+            vm.runNow(shown.job.id);
+            close();
+          }}
+          onClose={close}
+        />
+      )}
+      {removing !== undefined && (
+        <ConfirmDialog
+          title={s.removeTitle}
+          description={s.removeAbout(removing.name)}
+          confirmLabel={s.remove}
+          cancelLabel={t().profiles.cancel}
+          onCancel={() => setRemoving(undefined)}
+          onConfirm={() => {
+            vm.remove(removing.id);
+            setRemoving(undefined);
+          }}
+        />
+      )}
+    </PageFrame>
   );
 }

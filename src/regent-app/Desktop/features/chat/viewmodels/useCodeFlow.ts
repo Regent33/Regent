@@ -79,7 +79,7 @@ export function useCodeFlow(
           }
           case 'code.verify': {
             const passed = p.passed === true;
-            const summary = typeof p.summary === 'string' && p.summary !== '' ? ` — ${p.summary}` : '';
+            const summary = typeof p.summary === 'string' && p.summary !== '' ? `: ${p.summary}` : '';
             dispatch({
               type: 'notice',
               text: `${passed ? s.verifyPassed : s.verifyFailed}${summary}`,

@@ -3,7 +3,8 @@
 // search order: env override → sibling → newest cargo build → PATH.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { pathFolders } from "@shared/infrastructure/helper.ts";
 import { err, failure, ok, type Result } from "@shared/kernel/result.ts";
 
 const EXE_SUFFIX = process.platform === "win32" ? ".exe" : "";
@@ -23,16 +24,7 @@ export function locateBinary(base: string, envVar: string): Result<string> {
   }
   const [first] = binaryCandidates(base, envVar);
   if (first) return ok(first);
-  // Name the crate that actually produces `base` — this said `-p regent-deacon`
-  // for every binary, which is the wrong crate for regent-gateway and useless
-  // advice to anyone who installed a release rather than cloning the repo.
-  return err(
-    failure(
-      "deacon-locate",
-      `${base} not found — reinstall Regent, or set ${envVar}, ` +
-        `or build it with \`cargo build --release -p ${base}\``,
-    ),
-  );
+  return err(failure("deacon-locate", "a part of Regent is missing. Install Regent again"));
 }
 
 /** Ordered, de-duplicated regent-deacon candidates to spawn/health-probe in turn. */
@@ -69,12 +61,12 @@ export function binaryCandidates(base: string, envVar: string): string[] {
 
   add(process.env[envVar]);
   add(join(dirname(process.execPath), binaryName));
-  for (const start of [dirname(process.execPath), process.cwd()]) {
+  // Beside this program and where its source is, never the folder one happens to
+  // stand in: a downloaded project could bring an engine of its own.
+  for (const start of [dirname(process.execPath), import.meta.dir]) {
     add(walkUpForTarget(start, binaryName));
   }
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    if (dir) add(join(dir, binaryName));
-  }
+  for (const dir of pathFolders()) add(join(dir, binaryName));
   return out;
 }
 

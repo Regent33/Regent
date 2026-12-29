@@ -1,6 +1,15 @@
-//! Phase prompts for the coding harness (plan / execute / fix). Public —
+//! Prompts for the coding harness (plan / execute / fix, or a whole task). Public —
 //! the deacon's code.start frames its turns identically.
 //! Split from `harness.rs` (file-size rule).
+
+/// How a new project is laid out, and an old one left as it is.
+const STANDARD: &str = "Architecture standard — the default for NEW projects and new features: monorepo \
+    layout, feature-based organization, clean architecture. A feature lives in \
+    features/<name>/ with presentation / application / domain / data layers; \
+    dependencies point INWARD only (presentation -> domain <- data; domain imports \
+    nothing from the outer layers). Keep files under ~200 lines; create folders only \
+    when first used — never scaffold empty structure. In an EXISTING codebase, conform \
+    to its established layout instead; restructuring is never a side effect of a task.";
 
 /// Plan-phase turn text. Applies Claude Code's plan-mode discipline: a hard
 /// read-only constraint that supersedes other instructions, explore-and-reuse,
@@ -21,13 +30,7 @@ pub fn plan_prompt(task: &str) -> String {
          - Files — the specific files to create or modify\n\
          - Reuse — existing code to build on, with file paths\n\
          - Verification — how to confirm it works (the tests/build to run)\n\n\
-         Architecture standard — the default for NEW projects and new features: monorepo \
-         layout, feature-based organization, clean architecture. A feature lives in \
-         features/<name>/ with presentation / application / domain / data layers; \
-         dependencies point INWARD only (presentation -> domain <- data; domain imports \
-         nothing from the outer layers). Keep files under ~200 lines; create folders only \
-         when first used — never scaffold empty structure. In an EXISTING codebase, conform \
-         to its established layout instead; restructuring is never a side effect of a task.\n\n\
+         {STANDARD}\n\n\
          Keep it scannable but detailed enough to execute. Output the plan as your reply."
     )
 }
@@ -53,5 +56,24 @@ pub fn execute_prompt(task: &str, plan: &str) -> String {
          of what you changed.\n\n\
          Task: {task}\n\n\
          Approved plan:\n{plan}"
+    )
+}
+
+/// A whole coding task, handed over by a chat: nobody is shown a plan, so the
+/// session that looks is the one that does it.
+pub fn task_prompt(task: &str) -> String {
+    format!(
+        "A coding task from the user. Do all of it, then reply with a concise report of what you \
+         changed.\n\n\
+         Task: {task}\n\n\
+         - Look first, and only at what the task needs. Ask for all the files and searches you \
+         can name in ONE step; they run at the same time.\n\
+         - A bug: find what causes it, not only where it shows. If the project has tests, add \
+         the one that fails because of it.\n\
+         - Change what the task asks for and nothing else, with what the code already has. Make \
+         edits that don't depend on each other in one step.\n\
+         - Run the tests or the build for what you changed. When you are done they run once \
+         more by themselves; in a git project, a change that leaves them red is taken back.\n\
+         - {STANDARD}"
     )
 }

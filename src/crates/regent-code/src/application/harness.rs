@@ -239,7 +239,11 @@ impl CodeHarness {
     /// across verify-fix attempts.
     fn execute_agent(&self) -> Result<Agent, RegentError> {
         let mut exec_catalog = (*self.catalog).clone();
-        crate::infra::wrap_diagnostics(&mut exec_catalog, &self.tool_context.cwd);
+        crate::infra::wrap_diagnostics(
+            &mut exec_catalog,
+            &self.tool_context.cwd,
+            regent_tools::terminal_backend_from_env()?,
+        );
         Agent::new(
             Arc::clone(&self.provider),
             Arc::new(exec_catalog),
@@ -251,6 +255,6 @@ impl CodeHarness {
     }
 }
 
-pub use prompts::{execute_prompt, fix_prompt, plan_prompt};
+pub use prompts::{execute_prompt, fix_prompt, plan_prompt, task_prompt};
 
 mod prompts;

@@ -11,7 +11,8 @@ pub fn expand_tilde(path: &str) -> PathBuf {
         let home = std::env::var("USERPROFILE")
             .or_else(|_| std::env::var("HOME"))
             .unwrap_or_default();
-        PathBuf::from(home).join(rest)
+        // Joined as it is, `~/\\host\share` would leave home for that computer.
+        PathBuf::from(home).join(rest.trim_start_matches(['/', '\\']))
     } else if path == "~" {
         let home = std::env::var("USERPROFILE")
             .or_else(|_| std::env::var("HOME"))
@@ -77,6 +78,11 @@ fn migrate_config(path: &Path, cfg: &mut DeaconConfig) -> Result<(), DeaconError
         }
         cfg.config_version = 2;
     }
+    // v3 added the `gatekeeper:` section. Additive: serde fills the (off)
+    // default, and the default is not written back, so nothing else changes.
+    if cfg.config_version < 3 {
+        cfg.config_version = 3;
+    }
     save_config(path, cfg)
 }
 
@@ -129,7 +135,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         std::fs::write(dir.path().join("config.yaml"), "_config_version: 1\n").unwrap();
         let cfg = load_config(dir.path()).unwrap();
-        assert_eq!(cfg.model.default, "claude-sonnet-4-6");
+        assert_eq!(cfg.model.default, "claude-sonnet-5-6");
         assert_eq!(cfg.cron.tick_interval_secs, 30);
     }
 
@@ -182,12 +188,13 @@ mod tests {
         .unwrap();
 
         let cfg = load_config(dir.path()).unwrap();
-        assert_eq!(cfg.config_version, 2);
+        // v1 migrates through every later step to the current schema.
+        assert_eq!(cfg.config_version, CURRENT_CONFIG_VERSION);
         assert_eq!(cfg.speech.asr.model, "whisper");
         assert_eq!(cfg.speech.tts.model, "kokoro-en-v0_19");
 
         let saved = std::fs::read_to_string(dir.path().join("config.yaml")).unwrap();
-        assert!(saved.contains("_config_version: 2"));
+        assert!(saved.contains(&format!("_config_version: {CURRENT_CONFIG_VERSION}")));
         assert!(saved.contains("model: whisper"));
         assert!(saved.contains("model: kokoro-en-v0_19"));
     }
@@ -202,8 +209,39 @@ mod tests {
         .unwrap();
 
         let cfg = load_config(dir.path()).unwrap();
-        assert_eq!(cfg.config_version, 2);
+        assert_eq!(cfg.config_version, CURRENT_CONFIG_VERSION);
         assert_eq!(cfg.speech.asr.model, "custom-asr");
         assert_eq!(cfg.speech.tts.model, "custom-tts");
+    }
+
+    /// v2 -> v3 adds the (off) `gatekeeper:` section in memory only: the saved
+    /// file gains no section, so it still loads on a build without one.
+    #[test]
+    fn v2_upgrades_to_v3_without_writing_a_gatekeeper_section() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("config.yaml"),
+            "_config_version: 2
+",
+        )
+        .unwrap();
+        let cfg = load_config(dir.path()).unwrap();
+        assert_eq!(cfg.config_version, 3);
+        assert_eq!(
+            cfg.gatekeeper,
+            crate::domain::config::GatekeeperConfig::default()
+        );
+        let saved = std::fs::read_to_string(dir.path().join("config.yaml")).unwrap();
+        assert!(saved.contains("_config_version: 3"));
+        assert!(!saved.contains("gatekeeper"), "{saved}");
+    }
+
+    #[test]
+    fn a_home_path_stays_in_the_home_folder() {
+        let home = expand_tilde("~");
+        for path in [r"~/\\host\share", "~///host/share", "~/models"] {
+            let full = expand_tilde(path);
+            assert!(full.starts_with(&home), "{path}: {}", full.display());
+        }
     }
 }

@@ -1,8 +1,6 @@
-//! Text → speech-ready text. Two sanitizers, matching the Python server's
-//! `_speakable` pair: [`strip_markdown`] (python_server.py — symbols the TTS
-//! engine would read aloud: "asterisk", "slash", …) and [`strip_spoken`]
-//! (web_call.py — reasoning `<think>` blocks and emoji, which TTS reads as
-//! their names).
+//! Text → speech-ready text. Two sanitizers: [`strip_markdown`] (symbols the
+//! TTS engine would read aloud: "asterisk", "slash", …) and [`strip_spoken`]
+//! (reasoning `<think>` blocks and emoji, which TTS reads as their names).
 
 use regex::Regex;
 use std::sync::LazyLock;

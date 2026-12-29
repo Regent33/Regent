@@ -8,8 +8,20 @@ version.workspace = true
 
 [dependencies]
 regent-kernel = { path = "../regent-kernel" }
-fastembed = "5.17"
+regent-onnx = { path = "../regent-onnx" }
 tracing.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+fastembed = "8.1"
+
+# Linux gets its HTTPS built in. The default needs the OpenSSL 3 of the system,
+# and Fedora 45 has only version 4, so the engine did not start there.
+[target.'cfg(target_os = "linux")'.dependencies]
+fastembed = { version = "8.1", default-features = false, features = [
+    "hf-hub-rustls-tls",
+    "ort-download-binaries-native-tls",
+    "image-models",
+] }
 
 [dev-dependencies]
 # End-to-end fusion eval (ignored): wires the real model through the memory stack.

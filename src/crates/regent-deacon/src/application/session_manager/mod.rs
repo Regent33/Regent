@@ -1,37 +1,61 @@
-//! Per-session Agent lifecycle. One agent mutex per session — one turn at a
-//! time. This file owns the registry struct + constructor/setters; the rest is
-//! split out: `run` (`run_turn`/`drain`), `build` (catalog/prompt assembly),
-//! `hooks` (per-session plumbing types), `queries` (read/approval accessors),
-//! `lifecycle` (session create/resume), `admin` (the in-process admin
-//! dispatcher), `code` (the coding harness `code.plan`/`code.start` flows), and
-//! `telemetry` (the SPL stable-prefix per-turn check).
-
+//! Per-session Agent lifecycle, one turn at a time. Each sibling is one concern.
+mod about_graph;
 mod admin;
+mod answers;
+mod aside;
 mod backfill;
 mod board_queries;
+mod branch;
 mod build;
+mod cards;
 mod catalogs;
 mod code;
-mod escalation;
+mod drawing_line;
+mod entry;
 mod explore;
+mod goal;
+mod guest;
+mod head_start;
 mod hooks;
+mod instant;
+mod job_hook;
+mod library;
 mod lifecycle;
+mod limits;
+mod live_route;
+mod live_turn;
 mod memory_queries;
+mod outside;
+mod prefetch;
 mod profile_estimate;
 mod prompt_lines;
 mod queries;
+mod rewind;
 mod run;
+mod said;
+mod sandbox;
+mod scheduled;
 mod session_ctx;
+mod side_models;
+mod superpowers;
 mod telemetry;
 mod titling;
+mod turn_files;
 mod turn_meta;
+mod turn_setup;
 mod workspace_rebind;
-
 pub use admin::AdminDeps;
 pub use backfill::BackfillReport;
+pub use branch::Branch;
 pub use code::CodeStartResult;
+pub use goal::GOAL_TURNS;
 pub(crate) use hooks::code_detail;
-pub(crate) use titling::exchange_snippet;
+pub(crate) use job_hook::describe;
+pub use limits::agent_template_from;
+pub use rewind::Rewind;
+pub use scheduled::ScheduledJobs;
+pub(crate) use titling::{exchange_snippet, opening_title};
+pub use turn_setup::TurnFacts;
 
 use crate::domain::contracts::{OutboundTx, PlatformDelivery, ProviderFactory};
 use hooks::SessionEntry;
@@ -39,98 +63,89 @@ use regent_agent::AgentConfig;
 use regent_kernel::SessionId;
 use regent_skills::SkillLibrary;
 use regent_store::Store;
-use regent_tools::{DeliverySink, ReactionSink};
+use session_ctx::Asking;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, Weak};
 use tokio::sync::Mutex;
 
-/// Wall-clock seconds since the epoch — the stamp the idle-review sweep
-/// compares against. Seconds are plenty: the threshold is minutes.
+/// Seconds since the epoch, for the idle-review sweep (its threshold is minutes).
 pub(super) fn now_epoch() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    regent_store::now_epoch() as u64
 }
 
-/// How long a session must sit untouched before its tail is learned from.
-/// Long enough that a pause mid-conversation isn't mistaken for the end;
-/// short enough that walking away still teaches Regent something.
+/// How long a session must sit untouched before its tail is learned from: a
+/// pause mid-conversation isn't the end, walking away is.
 pub(super) const IDLE_REVIEW_AFTER_SECS: u64 = 10 * 60;
 
 pub struct SessionManager {
     /// Builds a provider for a model id; new sessions use the current model.
     provider_factory: ProviderFactory,
-    /// Active model for new sessions — mutated by `set_model`.
-    current_model: std::sync::Mutex<String>,
-    /// Bumped on every model/key/config change (`set_model`, the dispatcher's
-    /// reload path). `run_turn` compares each session's stamp against this and
-    /// rebuilds a stale session's provider first, so a switch reaches open
-    /// sessions on their very next turn — not just new sessions.
-    routing_epoch: std::sync::atomic::AtomicU64,
+    /// Active model for new sessions (`set_model`); shared with `live_route`.
+    current_model: Arc<std::sync::Mutex<String>>,
+    own_model: std::sync::atomic::AtomicBool,
+    /// Bumped on every model/key/config change; a session whose stamp lags is
+    /// rebuilt at turn start and before every model call (`live_route`).
+    routing_epoch: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) connector_home: OnceLock<PathBuf>,
+    config_follow: OnceLock<live_route::ConfigFollow>,
+    /// A pinned clock for the session start line (`install_clock`).
+    clock: OnceLock<prompt_lines::Clock>,
     store: Arc<Store>,
     graph: Arc<regent_graph::GraphMemory>,
     skills: Arc<SkillLibrary>,
     cwd: PathBuf,
     /// Template cloned per session (source overridden to "deacon"); built from
     /// config.yaml at the composition root — the single behavior source.
-    agent_template: AgentConfig,
-    /// Tool names filtered out of every session catalog (config `tools.disabled`).
-    disabled_tools: Vec<String>,
-    /// Tool names whose schemas are withheld per request until `load_tools`
-    /// activates them (config `tools.deferred` — token efficiency).
+    agent_template: std::sync::RwLock<AgentConfig>,
+    /// The tools that are switched off (config `tools.disabled`), in every chat.
+    switches: regent_tools::Switches,
+    /// Withheld until `load_tools` activates them (config `tools.deferred`).
     deferred_tools: Vec<String>,
-    /// Adaptive tiering (SPL §3.5): auto-defer tools unused in the last 30
-    /// days at session build (config `tools.auto_tier`).
+    /// Adaptive tiering (SPL §3.5): auto-defer tools used in too small a share
+    /// of the last 30 days' turns (config `tools.auto_tier`, `…_min_share`).
     auto_tier: bool,
-    /// Share of turns a tool must be used in to keep its schema resident
-    /// (config `tools.auto_tier_min_share`).
     auto_tier_min_share: f64,
-    /// Never auto-deferred (config `tools.pinned` — the §3.5 safety valve).
-    pinned_tools: Vec<String>,
+    pinned_tools: Vec<String>, // never auto-deferred (`tools.pinned`, §3.5)
     /// ADR-038 P1: route plain chat sessions to the `light` profile
     /// (config `tools.light_profile`; the kill-switch).
     light_profile: bool,
     /// Gap S7 lifecycle hooks (config `tools.hook_tool_start` /
     /// `tools.hook_tool_complete`); `None` when neither is set.
     shell_hook: Option<Arc<regent_tools::ShellHook>>,
-    /// Auto mode (config `tools.auto_approve`): approve every tool gate
-    /// without prompting. Shared into each session's approval handler and
-    /// checked per request, so a `config.set` toggle reaches OPEN sessions
-    /// immediately — not just new ones.
-    auto_approve: Arc<std::sync::atomic::AtomicBool>,
-    /// The connected client declared `capabilities: ["questions"]` on
-    /// `session.create` — it can render a structured question card. False (the
-    /// default) makes every questionnaire fall back to numbered text down the
-    /// existing `approval.request` path, so a shipped CLI or app keeps working
-    /// unchanged against a new deacon. Connection-scoped, like the client
-    /// itself: the deacon serves one client per process.
+    /// What the owner is asked about: live, so a toggle reaches OPEN sessions.
+    asking: Arc<Asking>,
+    /// The client draws question cards (`capabilities: ["questions"]` on
+    /// `session.create`); otherwise questions go out as numbered text.
     client_supports_questions: Arc<std::sync::atomic::AtomicBool>,
+    /// See `ends_with_the_answer`.
+    one_answer: std::sync::atomic::AtomicBool,
     entries: Mutex<HashMap<SessionId, SessionEntry>>,
+    live_turns: Arc<live_turn::LiveTurns>,
     out_tx: OutboundTx,
-    /// Routes keyed platform sessions' outbound to the platform API. Filled by
-    /// the composition root once the webhook registry exists; empty → every
-    /// session uses the CLI-notification sink (the prior behavior).
+    /// How chats from outside are answered; empty: only the client is told.
     platform_delivery: OnceLock<Arc<dyn PlatformDelivery>>,
-    /// Reviewer model override (config `model.review`) — the learning loop
-    /// runs on this model when set, instead of each session's chat provider.
-    /// Set at boot via `set_review_model`; `None` = inherit (the default).
-    review_model: std::sync::Mutex<Option<String>>,
-    /// Self-handle for the in-process `regent` admin tool to build a dispatcher.
-    /// Set by `install_admin`; absent → the tool isn't registered (e.g. tests).
+    /// The chat apps' own model (`gateway.model`); `None`: the current one.
+    gateway_model: live_route::OwnModel,
+    side_models: side_models::SideModels,
+    /// Self-handle for the `regent` admin tool's dispatcher (`install_admin`).
     self_ref: OnceLock<Weak<SessionManager>>,
     /// Cron/config/speech the admin dispatcher needs. Set by `install_admin`.
     admin: OnceLock<AdminDeps>,
-    /// Durable record of every job that outlives the turn that started it
-    /// (W1). Shared, not per-session: a job survives the session that filed it,
-    /// and — unlike the `Vec` this replaced — the process that ran it.
+    /// Rung when a card should be started now (`board_dispatch`).
+    board_bell: Arc<tokio::sync::Notify>,
+    /// The cards somebody started or sent back through this very engine.
+    started_here: std::sync::Mutex<std::collections::HashSet<String>>,
+    own_cards: cards::OwnCards,
+    /// Durable record of every job that outlives the turn that started it (W1):
+    /// it survives the session that filed it and the process that ran it.
     jobs: Arc<regent_jobs::JobLedger>,
-    /// How many detached jobs may RUN at once. Shared for the same reason the
-    /// ledger is: the catalog builds a fresh `BackgroundTaskTool` per session,
-    /// so a cap owned by the tool would bound each session separately and the
-    /// process not at all.
+    /// How many detached jobs may RUN at once. Shared like the ledger: each
+    /// session has its own `BackgroundTaskTool`, the cap is the process's.
     job_slots: Arc<tokio::sync::Semaphore>,
+    jobs_dir: OnceLock<PathBuf>, // job undo pre-images; see `job_files.rs`
+    /// Part H: where sessions' commands run (`install_sandbox`).
+    sandbox: OnceLock<Arc<regent_tools::SandboxHost>>,
 }
 
 impl SessionManager {
@@ -154,14 +169,18 @@ impl SessionManager {
         jobs.recover();
         Self {
             provider_factory,
-            current_model: std::sync::Mutex::new(initial_model.into()),
-            routing_epoch: std::sync::atomic::AtomicU64::new(0),
+            current_model: Arc::new(std::sync::Mutex::new(initial_model.into())),
+            own_model: Default::default(),
+            routing_epoch: Arc::default(),
+            config_follow: OnceLock::new(),
+            connector_home: OnceLock::new(),
+            clock: OnceLock::new(),
             store,
             graph,
             skills,
             cwd,
-            agent_template,
-            disabled_tools: tools_cfg.disabled,
+            agent_template: agent_template.into(),
+            switches: regent_tools::Switches::new(tools_cfg.disabled),
             deferred_tools: tools_cfg.deferred,
             auto_tier: tools_cfg.auto_tier,
             auto_tier_min_share: tools_cfg.auto_tier_min_share,
@@ -174,18 +193,29 @@ impl SessionManager {
                 );
                 hook.is_active().then(|| Arc::new(hook))
             },
-            auto_approve: Arc::new(std::sync::atomic::AtomicBool::new(tools_cfg.auto_approve)),
+            asking: Arc::new(Asking::new(
+                tools_cfg.auto_approve,
+                tools_cfg.ask_before_final,
+            )),
+            one_answer: std::sync::atomic::AtomicBool::new(false),
             client_supports_questions: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             entries: Mutex::new(HashMap::new()),
+            live_turns: Arc::default(),
             out_tx,
             platform_delivery: OnceLock::new(),
-            review_model: std::sync::Mutex::new(None),
+            gateway_model: Arc::default(),
+            side_models: Arc::default(),
             self_ref: OnceLock::new(),
             admin: OnceLock::new(),
+            board_bell: Arc::default(),
+            started_here: std::sync::Mutex::default(),
+            own_cards: Arc::default(),
             jobs,
             job_slots: Arc::new(tokio::sync::Semaphore::new(
                 crate::application::background_task_tool::MAX_CONCURRENT_JOBS,
             )),
+            jobs_dir: OnceLock::new(),
+            sandbox: OnceLock::new(),
         }
     }
 
@@ -206,57 +236,5 @@ impl SessionManager {
     #[must_use]
     pub fn graph(&self) -> &Arc<regent_graph::GraphMemory> {
         &self.graph
-    }
-
-    /// Installs the platform-delivery resolver (composition root, after the
-    /// webhook registry is built). Idempotent: a second call is ignored.
-    pub fn set_platform_delivery(&self, delivery: Arc<dyn PlatformDelivery>) {
-        let _ = self.platform_delivery.set(delivery);
-    }
-
-    /// Live-reload hook for `tools.auto_approve` (`config.set` path). Every
-    /// session's handler shares this flag, so the flip applies mid-session.
-    pub fn set_auto_approve(&self, on: bool) {
-        self.auto_approve
-            .store(on, std::sync::atomic::Ordering::Release);
-    }
-
-    /// Records what the connected client can render, from `session.create`'s
-    /// optional `capabilities`. One-way: a client that has ever declared
-    /// `questions` keeps the capability for the life of the connection, so a
-    /// later `session.create` from an internal caller that omits the field
-    /// cannot silently downgrade an open surface back to numbered text.
-    pub fn declare_capabilities(&self, capabilities: &[String]) {
-        if capabilities.iter().any(|c| c == "questions") {
-            self.client_supports_questions
-                .store(true, std::sync::atomic::Ordering::Release);
-        }
-    }
-
-    /// True when the connected client declared it can render question cards.
-    #[must_use]
-    pub fn client_supports_questions(&self) -> bool {
-        self.client_supports_questions
-            .load(std::sync::atomic::Ordering::Acquire)
-    }
-
-    /// Reviewer model override (config `model.review`) — applies to sessions
-    /// built after the call; `None` restores inherit-the-chat-model.
-    pub fn set_review_model(&self, model: Option<String>) {
-        *self.review_model.lock().unwrap() = model;
-    }
-
-    /// The platform sink for a keyed session, if the key names a known outbound
-    /// webhook target. `None` for local CLI sessions and unkeyed creation.
-    pub(super) fn platform_sink(&self, key: Option<&str>) -> Option<Arc<dyn DeliverySink>> {
-        let key = key?;
-        self.platform_delivery.get()?.sink_for(key)
-    }
-
-    /// The same conversation's reaction sink, when its platform has one.
-    /// `None` leaves `react_to_message` out of the catalog entirely.
-    pub(super) fn reaction_sink(&self, key: Option<&str>) -> Option<Arc<dyn ReactionSink>> {
-        let key = key?;
-        self.platform_delivery.get()?.reaction_sink_for(key)
     }
 }

@@ -11,7 +11,10 @@ use tower::ServiceExt;
 
 use super::pages::CALL_PROTOCOL;
 
-fn app() -> (Router, Arc<AppState>) {
+#[path = "screen_tests.rs"]
+mod screen;
+
+pub(super) fn app() -> (Router, Arc<AppState>) {
     let state = Arc::new(AppState {
         engines: RwLock::new(Engines::default()),
         deacon: RwLock::new(None),
@@ -21,11 +24,18 @@ fn app() -> (Router, Arc<AppState>) {
             std::time::Instant::now() + std::time::Duration::from_secs(3600),
         )),
         token: "sekrit".into(),
+        address: "127.0.0.1:8000".into(),
+        last_heard: Arc::default(),
+        cards: Arc::default(),
+        live: Arc::default(),
+        early: Arc::default(),
+        ready: Arc::default(),
+        rest: Default::default(),
     });
     (router(Arc::clone(&state)), state)
 }
 
-fn req(method: &str, uri: &str) -> axum::http::request::Builder {
+pub(super) fn req(method: &str, uri: &str) -> axum::http::request::Builder {
     Request::builder()
         .method(method)
         .uri(uri)
@@ -46,6 +56,26 @@ async fn health_identifies_the_call_protocol_for_stale_server_detection() {
     assert_eq!(value["call_protocol"], CALL_PROTOCOL);
 }
 
+/// What a program that only holds the port can't answer.
+#[tokio::test]
+async fn it_shows_that_it_is_regents_own_to_whoever_asks() {
+    let (app, _) = app();
+    let ask = async |nonce: &str| {
+        let asked = req("GET", &format!("/prove?nonce={nonce}"));
+        let answer = app.clone().oneshot(asked.body(Body::empty()).unwrap());
+        let answer = answer.await.unwrap();
+        let status = answer.status();
+        let body = axum::body::to_bytes(answer.into_body(), 1000).await;
+        (status, String::from_utf8(body.unwrap().to_vec()).unwrap())
+    };
+    let nonce = "00112233445566778899aabbccddeeff";
+    let expected = crate::domain::proof::proof("127.0.0.1:8000", nonce, "sekrit");
+    assert_eq!(ask(nonce).await, (StatusCode::OK, expected));
+    let (status, said) = ask("short").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(!said.contains("sekrit"), "{said}");
+}
+
 #[tokio::test]
 async fn non_local_host_is_forbidden() {
     let (app, _) = app();
@@ -61,111 +91,13 @@ async fn non_local_host_is_forbidden() {
     );
 }
 
-#[tokio::test]
-async fn call_turn_requires_the_token() {
-    let (app, _) = app();
-    let bad = req("POST", "/call/turn").body(Body::empty()).unwrap();
-    assert_eq!(
-        app.clone().oneshot(bad).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
-    let good = req("POST", "/call/turn")
-        .header("x-call-token", "sekrit")
-        .body(Body::empty())
-        .unwrap();
-    assert_eq!(app.oneshot(good).await.unwrap().status(), StatusCode::OK);
-}
-
-#[tokio::test]
-async fn call_text_is_token_gated_and_validates_input() {
-    let (app, _) = app();
-    let bad = req("POST", "/call/text").body(Body::from("hello")).unwrap();
-    assert_eq!(
-        app.clone().oneshot(bad).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
-    let blank = req("POST", "/call/text")
-        .header("x-call-token", "sekrit")
-        .body(Body::from("   "))
-        .unwrap();
-    assert_eq!(
-        app.clone().oneshot(blank).await.unwrap().status(),
-        StatusCode::BAD_REQUEST
-    );
-    let good = req("POST", "/call/text")
-        .header("x-call-token", "sekrit")
-        .body(Body::from("hello"))
-        .unwrap();
-    assert_eq!(app.oneshot(good).await.unwrap().status(), StatusCode::OK);
-}
-
-/// `/call/answer` resumes a paused agent turn, so it is gated exactly like
-/// `/call/turn`: a drive-by page must not be able to answer a question the
-/// user is being asked. The size cap and the JSON check are the other two
-/// halves of the same boundary.
-#[tokio::test]
-async fn call_answer_is_token_gated_and_validates_input() {
-    let (app, _) = app();
-    let anonymous = req("POST", "/call/answer")
-        .body(Body::from(r#"{"questionnaire_id":"q","answers":[]}"#))
-        .unwrap();
-    assert_eq!(
-        app.clone().oneshot(anonymous).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
-
-    let not_json = req("POST", "/call/answer")
-        .header("x-call-token", "sekrit")
-        .body(Body::from("not json at all"))
-        .unwrap();
-    assert_eq!(
-        app.clone().oneshot(not_json).await.unwrap().status(),
-        StatusCode::BAD_REQUEST
-    );
-
-    let too_big = req("POST", "/call/answer")
-        .header("x-call-token", "sekrit")
-        .body(Body::from(vec![b'x'; 64 * 1024 + 1]))
-        .unwrap();
-    assert_eq!(
-        app.clone().oneshot(too_big).await.unwrap().status(),
-        StatusCode::PAYLOAD_TOO_LARGE
-    );
-
-    // Authorised and well-formed, but no call is up: the answer has nowhere to
-    // go, and that is reported rather than swallowed as a success.
-    let orphan = req("POST", "/call/answer")
-        .header("x-call-token", "sekrit")
-        .body(Body::from(r#"{"questionnaire_id":"q","answers":[]}"#))
-        .unwrap();
-    assert_eq!(
-        app.oneshot(orphan).await.unwrap().status(),
-        StatusCode::SERVICE_UNAVAILABLE
-    );
-}
-
-#[tokio::test]
-async fn call_session_is_token_gated() {
-    let (app, _) = app();
-    let missing = req("POST", "/call/session").body(Body::empty()).unwrap();
-    assert_eq!(
-        app.clone().oneshot(missing).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
-    let allowed = req("POST", "/call/session")
-        .header("x-call-token", "sekrit")
-        .body(Body::empty())
-        .unwrap();
-    assert_eq!(
-        app.oneshot(allowed).await.unwrap().status(),
-        StatusCode::SERVICE_UNAVAILABLE
-    );
-}
+#[path = "call_tests.rs"]
+mod calls;
 
 #[tokio::test]
 async fn cors_grant_only_for_the_call_ui_origin() {
     let (app, _) = app();
-    let allowed = req("GET", "/call/token")
+    let allowed = req("GET", "/health")
         .header(header::ORIGIN, "http://localhost:3000")
         .body(Body::empty())
         .unwrap();
@@ -176,7 +108,7 @@ async fn cors_grant_only_for_the_call_ui_origin() {
             .unwrap(),
         "http://localhost:3000"
     );
-    let other = req("GET", "/call/token")
+    let other = req("GET", "/health")
         .header(header::ORIGIN, "http://attacker.example")
         .body(Body::empty())
         .unwrap();
@@ -187,6 +119,35 @@ async fn cors_grant_only_for_the_call_ui_origin() {
             .is_none(),
         "no CORS grant for unknown origins — the browser blocks the read"
     );
+}
+
+/// A page can't read the answer, but its form post would still have been
+/// transcribed, on this computer or on the owner's account.
+#[tokio::test]
+async fn another_web_page_cannot_make_the_server_work() {
+    let (app, _) = app();
+    let post = |origin: Option<&'static str>| {
+        let app = app.clone();
+        async move {
+            let mut r = req("POST", "/v1/audio/transcriptions")
+                .header(header::CONTENT_TYPE, "multipart/form-data; boundary=x");
+            if let Some(origin) = origin {
+                r = r.header(header::ORIGIN, origin);
+            }
+            let r = r.body(Body::from("--x--\r\n")).unwrap();
+            app.oneshot(r).await.unwrap().status()
+        }
+    };
+    for page in ["http://attacker.example", "null", "http://localhost:9000"] {
+        assert_eq!(post(Some(page)).await, StatusCode::FORBIDDEN, "{page}");
+    }
+    // It has no pages of its own any more, so none is let through as one.
+    let own = "http://localhost:8000";
+    assert_eq!(post(Some(own)).await, StatusCode::FORBIDDEN);
+    // The App, and a program (which sends no origin), are asked for the token.
+    for page in [Some("tauri://localhost"), None] {
+        assert_eq!(post(page).await, StatusCode::UNAUTHORIZED, "{page:?}");
+    }
 }
 
 #[tokio::test]
@@ -206,15 +167,56 @@ async fn preflight_answers_for_the_allowed_origin() {
     assert!(allow.to_str().unwrap().contains("x-call-token"));
 }
 
+/// Sandbox critic C3: any local process can ask, so no route hands the token
+/// out. The App reads it over IPC. The call page in the browser was retired on
+/// 2026-12-29.
 #[tokio::test]
-async fn served_call_page_carries_the_real_token() {
+async fn there_is_no_page_and_no_route_that_hands_out_the_token() {
     let (app, _) = app();
-    let r = req("GET", "/call").body(Body::empty()).unwrap();
-    let res = app.oneshot(r).await.unwrap();
-    let body = axum::body::to_bytes(res.into_body(), 1_000_000)
+    for path in ["/", "/call", "/ui/style.css"] {
+        let r = req("GET", path).body(Body::empty()).unwrap();
+        let status = app.clone().oneshot(r).await.unwrap().status();
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+    for path in ["/call/token", "/health"] {
+        let r = req("GET", path).body(Body::empty()).unwrap();
+        let res = app.clone().oneshot(r).await.unwrap();
+        let body = axum::body::to_bytes(res.into_body(), 1_000_000)
+            .await
+            .unwrap();
+        assert!(!String::from_utf8_lossy(&body).contains("sekrit"), "{path}");
+    }
+}
+
+#[test]
+fn the_token_is_published_only_inside_the_regent_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = super::publish_token(dir.path(), "sekrit").unwrap();
+    assert_eq!(file, dir.path().join("voice-call.token"));
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "sekrit");
+}
+
+// A server the CLI started never got the App's grant, and Butler failed.
+#[tokio::test]
+async fn the_desktop_app_is_granted_without_an_env_grant_and_lookalikes_are_not() {
+    let (app, _) = app();
+    let grant = |origin: &'static str| {
+        let app = app.clone();
+        async move {
+            let r = req("OPTIONS", "/call/turn")
+                .header(header::ORIGIN, origin)
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                .body(Body::empty())
+                .unwrap();
+            let res = app.oneshot(r).await.unwrap();
+            res.headers()
+                .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
+                .map(|h| h.to_str().unwrap().to_owned())
+        }
+    };
+    let allowed = grant("http://tauri.localhost")
         .await
-        .unwrap();
-    let page = String::from_utf8_lossy(&body);
-    assert!(page.contains("content=\"sekrit\""));
-    assert!(!page.contains("__CALL_TOKEN__"));
+        .expect("the App is granted");
+    assert!(allowed.contains("x-call-session"), "{allowed}");
+    assert_eq!(grant("http://tauri.localhost.evil.example").await, None);
 }

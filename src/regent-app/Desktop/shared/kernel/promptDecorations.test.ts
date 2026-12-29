@@ -26,6 +26,11 @@ describe('splitPromptDecorations', () => {
     });
   });
 
+  test('lifts a staged folder out the same way', () => {
+    const stored = 'read this\n\n[attached folder: C:\\h\\attachments\\s1\\k3-proj]';
+    expect(splitPromptDecorations(stored)).toEqual({ text: 'read this', attachments: ['k3-proj'] });
+  });
+
   test('does not eat prose that merely mentions the phrase', () => {
     const line = 'the log said [attached file: x] somewhere mid-sentence';
     expect(splitPromptDecorations(line).attachments).toEqual([]);
@@ -72,5 +77,10 @@ describe('splitPromptDecorations', () => {
     const out = splitPromptDecorations(stored);
     expect(out.text).toBe('ok\n\n[The user manual says to press enter]');
     expect(out.context).toBeUndefined();
+  });
+
+  test('a Create request opened as a chat shows the words of the person, not the instructions', () => {
+    const stored = 'Make a Regent Create project from: poster for a jazz night (make it a mockup)\n\n1. load_tools(["create_project"]), then read it.\n5. Reply.\n\n[attached file: /a/band.png]';
+    expect(splitPromptDecorations(stored)).toEqual({ text: 'poster for a jazz night', attachments: ['band.png'] });
   });
 });
