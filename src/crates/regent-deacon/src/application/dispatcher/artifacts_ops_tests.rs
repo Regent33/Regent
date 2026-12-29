@@ -82,6 +82,33 @@ fn empty_or_missing_root_is_empty_array() {
     );
 }
 
+/// Code files previewed only if their extension was on an 18-name list, so a
+/// PHP project (live, 2026-12-16) showed "No preview" for every file. Text is
+/// now judged by the bytes: no NUL and valid UTF-8.
+#[test]
+fn any_text_file_previews_and_binaries_do_not() {
+    let root = tempfile::tempdir().unwrap();
+    let slug = root.path().join("lab");
+    std::fs::create_dir_all(&slug).unwrap();
+    std::fs::write(slug.join("auth.php"), "<?php\n$a = ['k' => 1];\n").unwrap();
+    std::fs::write(slug.join("Dockerfile"), "FROM php:8\n").unwrap();
+    std::fs::write(slug.join("blob.bin"), b"\x00\x01\x02").unwrap();
+    std::fs::write(slug.join("a.pdf"), b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n").unwrap();
+    for (rel, text) in [
+        ("lab/auth.php", "<?php\n$a = ['k' => 1];\n"),
+        ("lab/Dockerfile", "FROM php:8\n"),
+    ] {
+        let got = get_artifact(root.path(), rel).unwrap();
+        assert_eq!(got["kind"], "text", "{rel}");
+        assert_eq!(got["text"], text, "{rel}");
+    }
+    for rel in ["lab/blob.bin", "lab/a.pdf"] {
+        let got = get_artifact(root.path(), rel).unwrap();
+        assert_eq!(got["kind"], "other", "{rel}");
+        assert!(got.get("text").is_none(), "{rel}");
+    }
+}
+
 #[test]
 fn get_returns_text_and_rejects_escape() {
     let root = tempfile::tempdir().unwrap();

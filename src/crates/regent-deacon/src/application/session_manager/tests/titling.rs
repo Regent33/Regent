@@ -1,7 +1,7 @@
 //! Unit tests for `titling` (extracted for the file-size rule; same
 //! module tree via #[path] — `use super::*` still sees the parent).
 
-use super::{SessionManager, clean_title, exchange_snippet, strip_think};
+use super::{SessionManager, clean_title, exchange_snippet, opening_title, strip_think};
 
 #[test]
 fn snippet_carries_both_sides_and_truncates() {
@@ -18,6 +18,20 @@ fn snippet_carries_both_sides_and_truncates() {
     let long = "é".repeat(1_000);
     let capped = exchange_snippet(&long, &long);
     assert_eq!(capped.matches('é').count(), 800);
+}
+
+#[test]
+fn a_chat_without_a_name_goes_by_its_first_words() {
+    let title = |said| opening_title(said);
+    assert_eq!(
+        title("Write down the harbour opening hours, please.").as_deref(),
+        Some("Write down the harbour opening hours")
+    );
+    assert_eq!(
+        title("[attached file: C:\\s\\a.pdf]\nwhat is this?").as_deref(),
+        Some("what is this")
+    );
+    assert_eq!(title("[attached file: C:\\s\\a.pdf]"), None);
 }
 
 #[test]

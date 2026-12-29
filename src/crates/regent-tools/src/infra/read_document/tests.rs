@@ -97,3 +97,51 @@ async fn pptx_slides_and_unknown_extension() {
     assert!(out.contains("error"), "{out}");
     assert!(out.contains("read_file"), "{out}");
 }
+
+/// The document chose the names. The first one here put a program in the Startup
+/// folder of whoever asked what the letter said (blind review, 2026-12-27).
+#[test]
+fn a_document_never_chooses_where_its_pictures_are_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sly.docx");
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    for name in [
+        r"word/media/..\..\Startup\hello.cmd",
+        r"word/media/..\..\out.png",
+        r"word/media/C:\out.png",
+        "word/media/../../out.PNG",
+        "word/media/photo.jpeg:hello.cmd",
+        "word/media/hello.cmd",
+    ] {
+        z.start_file(name, opts).unwrap();
+        z.write_all(b"picture").unwrap();
+    }
+    z.finish().unwrap();
+    let scratch = dir.path().join("a").join("scratch");
+    let (images, _) = media::media_and_links(&path, Some(&scratch));
+    let own = scratch.join("sly-media");
+    let named = |n: usize| own.join(format!("image-{n}.png")).display().to_string();
+    assert_eq!(images, [named(1), named(2), named(3)]);
+    let mut there: Vec<_> = walkdir::WalkDir::new(dir.path())
+        .into_iter()
+        .filter_map(|e| e.ok().filter(|e| e.file_type().is_file()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    there.sort();
+    assert_eq!(
+        there,
+        ["image-1.png", "image-2.png", "image-3.png", "sly.docx"]
+    );
+}
+
+/// A few kilobytes that unpack to more than anybody reads.
+#[test]
+fn a_part_that_unpacks_to_too_much_is_not_read() {
+    let endless = std::io::repeat(b'a');
+    let why = extractors::unpacked_text(endless, extractors::MAX_TEXT).unwrap_err();
+    assert!(why.contains("more than 32 MB"), "{why}");
+    let read = |most| extractors::unpacked_text(&b"short"[..], most);
+    assert_eq!(read(5).unwrap(), "short");
+    assert!(read(4).is_err());
+}

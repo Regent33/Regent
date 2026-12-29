@@ -66,7 +66,7 @@ pub async fn core(app: &AppHandle, options: &InstallOptions) -> Result<(), Strin
     let bin_dir = Path::new(&options.install_dir).join("bin");
 
     let mut cmd = if cfg!(windows) {
-        let mut c = Command::new("powershell");
+        let mut c = Command::new(crate::launch::windows_program("powershell.exe"));
         c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]);
         c.arg(&script);
         c
@@ -75,6 +75,7 @@ pub async fn core(app: &AppHandle, options: &InstallOptions) -> Result<(), Strin
         c.arg(&script);
         c
     };
+    crate::launch::as_from_outside(cmd.as_std_mut());
     cmd.env("REGENT_LOCAL_ARCHIVE", &archive)
         .env("REGENT_BIN_DIR", &bin_dir)
         // The GUI drives its own finish screen and Launch button, so the script

@@ -1,100 +1,59 @@
-import { useEffect, useRef } from "react";
-import { PageHeader } from "@/app/ui/Logo";
-import type { Stage, StageStatus } from "@/app/state";
+import { useEffect, useRef, useState } from "react";
+import type { Mode, Stage } from "@/app/state";
+import { Details } from "@/app/ui/Details";
+import { Press } from "@/app/ui/Press";
+import { Step } from "@/app/ui/Step";
+import { paper } from "@/shared/ui/dots/paper";
+import { Wave } from "@/shared/ui/dots/Wave";
+import { CheckIcon, CloseIcon } from "@/shared/ui/icons";
 
-// The ✓/✕/dots carry status visually; this is the same information for anyone
-// listening rather than looking.
-const STATUS_TEXT: Record<StageStatus, string> = {
-  pending: "waiting",
-  running: "in progress",
-  done: "done",
-  failed: "failed",
-};
+const STATUS = { pending: "Waiting", running: "Working", done: "Done", failed: "Failed" } as const;
 
-export function Progress({
-  stages,
-  log,
-  title = "Installing…",
-}: {
-  stages: Stage[];
-  log: string[];
-  title?: string;
-}) {
-  const logEnd = useRef<HTMLDivElement>(null);
-  // Keep the newest log line in view as install output streams in.
-  useEffect(() => {
-    logEnd.current?.scrollIntoView({ block: "end" });
-  }, [log]);
-
+export function Progress({ mode, stages, log }: { mode: Mode; stages: readonly Stage[]; log: readonly string[] }) {
+  const removing = mode === "uninstall";
+  const title = removing ? "Removing Regent" : "Installing Regent";
+  // Opened details take the room of the word; the list still says it all.
+  const [open, setOpen] = useState(false);
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col">
-      <PageHeader
-        title={title}
-        subtitle="This takes a minute. Keep this window open."
-      />
-
-      {/* The stages are the progress a screen reader needs; the log below streams
-          far too fast to announce. */}
-      <ul className="mt-6 space-y-0.5" role="status" aria-live="polite">
-        {stages.map((s) => (
-          <li key={s.id} className="flex items-center gap-3 px-2 py-1.5">
-            <StageIcon status={s.status} />
-            <span
-              className={
-                s.status === "pending"
-                  ? "text-sm text-text-tertiary"
-                  : "text-sm text-text-primary"
-              }
-            >
-              {s.label}
-            </span>
-            <span className="sr-only">{STATUS_TEXT[s.status]}</span>
-          </li>
-        ))}
-      </ul>
-
-      <div
-        tabIndex={0}
-        aria-label="Install output"
-        className="mt-5 flex-1 select-text overflow-y-auto rounded-xl border border-stroke-tertiary bg-surface p-3 font-mono text-xs leading-relaxed text-text-tertiary"
-      >
-        {log.length === 0 ? (
-          <span className="opacity-60">Waiting…</span>
-        ) : (
-          log.map((l, i) => <div key={i}>{l}</div>)
-        )}
-        <div ref={logEnd} />
-      </div>
-    </div>
+    <Step title={title} lead="This takes about a minute. Please keep this window open.">
+      {!removing && !open && <Press label={title} stages={stages.map((s) => s.status)} />}
+      <Stages stages={stages} hints={!removing} />
+      <Details log={log} open={open} onToggle={setOpen} />
+    </Step>
   );
 }
 
-const POP = "animate-[stage-pop_180ms_cubic-bezier(0.23,1,0.32,1)]";
-
-function StageIcon({ status }: { status: StageStatus }) {
-  if (status === "done")
-    return (
-      <span className={`inline-block w-4 text-center text-accent ${POP}`}>✓</span>
-    );
-  if (status === "failed")
-    return (
-      <span className={`inline-block w-4 text-center text-danger ${POP}`}>✕</span>
-    );
-  if (status === "running")
-    return (
-      <span className="flex w-4 items-center justify-center gap-0.5">
-        {[0, 0.15, 0.3].map((d) => (
-          <i
-            key={d}
-            className="loader-dot inline-block h-1.5 w-1.5 rounded-full bg-accent"
-            style={{ animationDelay: `${d}s` }}
-          />
-        ))}
-      </span>
-    );
+/** What a screen reader needs to follow along; the details stream far too fast
+ *  to announce. Rings run out over the paper from the stage being worked on. */
+function Stages({ stages, hints }: { stages: readonly Stage[]; hints: boolean }) {
+  const list = useRef<HTMLUListElement>(null);
+  const at = stages.findIndex((s) => s.status === "running");
+  useEffect(() => {
+    const mark = list.current?.children[at]?.firstElementChild;
+    if (mark === null || mark === undefined) return undefined;
+    paper.dots?.work(0.8, paper.spot(mark));
+    return () => paper.dots?.work(0);
+  }, [at]);
   return (
-    <span className="flex w-4 justify-center">
-      <span className="h-1.5 w-1.5 rounded-full bg-stroke-primary" />
-    </span>
+    <ul ref={list} role="status" className="mt-6 grid shrink-0 gap-3.5">
+      {stages.map(({ id, label, hint, status }) => (
+        <li key={id} className="flex items-center gap-3.5">
+          <span aria-hidden className="grid w-11 place-items-center">
+            {status === "done" && (
+              <span className="foam grid size-5.5 place-items-center rounded-sm motion-safe:animate-[fadeIn_200ms_var(--ease-pop)]">
+                <CheckIcon className="size-3.5" />
+              </span>
+            )}
+            {status === "failed" && <CloseIcon className="size-4.5 text-danger" />}
+            {status === "running" && <Wave />}
+          </span>
+          <span data-words className={status === "pending" ? "text-text-tertiary" : ""}>
+            <b className="block w-max text-[13.5px] font-[580]">{label}</b>
+            {hints && <span className="block w-max text-[12.5px] text-text-secondary">{hint}</span>}
+          </span>
+          <span className="sr-only">{STATUS[status]}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

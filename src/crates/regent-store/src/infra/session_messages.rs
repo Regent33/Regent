@@ -4,6 +4,7 @@
 use super::sessions::row_to_stored;
 use crate::domain::entities::StoredMessage;
 use crate::domain::errors::StoreError;
+use crate::domain::import_entities::IMPORTED;
 use crate::infra::db::{Store, now_epoch};
 use regent_kernel::{ChatMessage, SessionId};
 use rusqlite::{OptionalExtension, params};
@@ -28,8 +29,9 @@ impl Store {
         self.with_write(|tx| {
             tx.execute(
                 "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls,
-                                       tool_name, reasoning, timestamp, token_count, finish_reason)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                       tool_name, reasoning, timestamp, token_count, finish_reason,
+                                       reasoning_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     session_id.as_str(),
                     message.role.as_str(),
@@ -41,6 +43,7 @@ impl Store {
                     now_epoch(),
                     token_count,
                     finish_reason,
+                    message.reasoning_ms,
                 ],
             )?;
             let row_id = tx.last_insert_rowid();
@@ -107,12 +110,14 @@ impl Store {
     /// A raw use count cannot say whether a tool is worth its schema: 21 uses is
     /// a lot in a hundred turns and nothing in four thousand. Measured here, one
     /// month of real use ran 4,152 turns, which made `create_document` cost
-    /// ~6.2M tokens of residency to serve those 21 calls.
+    /// ~6.2M tokens of residency to serve those 21 calls. Answers copied in from
+    /// another tool don't count: Regent's tools had no part in them.
     pub fn assistant_turns(&self, days: f64) -> Result<u32, StoreError> {
         self.with_read(|conn| {
             conn.query_row(
-                "SELECT COUNT(*) FROM messages WHERE role = 'assistant' AND timestamp > ?1",
-                params![now_epoch() - days * 86_400.0],
+                "SELECT COUNT(*) FROM messages WHERE role = 'assistant' AND timestamp > ?1
+                   AND finish_reason IS NOT ?2",
+                params![now_epoch() - days * 86_400.0, IMPORTED],
                 |r| r.get(0),
             )
         })
@@ -137,11 +142,44 @@ impl Store {
         self.with_read(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, role, content, tool_call_id, tool_calls, tool_name, reasoning,
-                        timestamp, finish_reason
+                        timestamp, finish_reason, reasoning_ms
                  FROM messages WHERE session_id = ?1 ORDER BY id",
             )?;
             let rows = stmt.query_map(params![session_id.as_str()], row_to_stored)?;
             rows.collect()
+        })
+    }
+
+    /// What the person said first in this chat.
+    pub fn opening_words(&self, session_id: &str) -> Result<Option<String>, StoreError> {
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT content FROM messages
+                 WHERE session_id = ?1 AND role = 'user' ORDER BY id LIMIT 1",
+            )?;
+            let mut rows = stmt.query(params![session_id])?;
+            Ok(rows.next()?.map(|row| row.get(0)).transpose()?.flatten())
+        })
+    }
+
+    /// Deletes this session's messages from row `from_id` on (`/undo`,
+    /// `/retry`) and returns how many went. Search forgets them through the
+    /// `messages_fts` delete trigger.
+    pub fn truncate_conversation(
+        &self,
+        session_id: &SessionId,
+        from_id: i64,
+    ) -> Result<usize, StoreError> {
+        self.with_write(|tx| {
+            let removed = tx.execute(
+                "DELETE FROM messages WHERE session_id = ?1 AND id >= ?2",
+                params![session_id.as_str(), from_id],
+            )?;
+            tx.execute(
+                "UPDATE sessions SET message_count = MAX(0, message_count - ?1) WHERE id = ?2",
+                params![removed as i64, session_id.as_str()],
+            )?;
+            Ok(removed)
         })
     }
 
@@ -166,3 +204,7 @@ impl Store {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "tests/session_messages.rs"]
+mod tests;

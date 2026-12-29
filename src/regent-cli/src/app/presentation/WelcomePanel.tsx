@@ -17,6 +17,8 @@ interface WelcomePanelProps {
   readonly skills: readonly SkillInfo[];
   readonly tools: readonly ToolInfo[];
   readonly commandGroups: Record<string, readonly string[]>;
+  /** The most rows a section may take. */
+  readonly perSection?: number;
 }
 
 export function WelcomePanel({
@@ -26,6 +28,7 @@ export function WelcomePanel({
   skills,
   tools,
   commandGroups,
+  perSection = MAX_ROWS,
 }: WelcomePanelProps) {
   // Sized once at launch width (minus the greeting's paddingX), matching the
   // input frame. The greeting commits to native scrollback, so — per the resize
@@ -42,7 +45,7 @@ export function WelcomePanel({
   return (
     <Panel title={`${BRAND.name} v${BRAND.version}`} width={width}>
       {/* Two columns spanning the panel: text hugs the left border, the king
-          mark hugs the right — so there's no dead space to the right of the art
+          mark hugs the right: so there's no dead space to the right of the art
           (the earlier flex-start dumped all slack there). The gap sits between
           the columns instead. */}
       <Box marginTop={1} justifyContent="space-between" alignItems="flex-start">
@@ -51,18 +54,25 @@ export function WelcomePanel({
           <CategorySection
             heading="Skills"
             groups={skillGroups}
-            empty="none yet — they grow as we work together"
+            empty="none yet; they grow as we work together"
             maxChars={lineBudget}
+            maxRows={perSection}
           />
           <CategorySection
             heading="Tools"
             groups={toolGroups}
             empty="none enabled"
             maxChars={lineBudget}
+            maxRows={perSection}
           />
-          <CategorySection heading="Commands" groups={commandGroups} maxChars={lineBudget} />
+          <CategorySection
+            heading="Commands"
+            groups={commandGroups}
+            maxChars={lineBudget}
+            maxRows={perSection}
+          />
           <Text color={palette.grey}>
-            tip: run any command in chat with / — e.g. /status, /soul
+            tip: run any command in chat with /, such as /status or /soul
           </Text>
         </Box>
         {/* Right: the king mark, with model / cwd / session centred beneath it.
@@ -170,7 +180,7 @@ function groupBy<T extends { name: string }>(
 // Cap rows + items so the left column stays compact and never dwarfs the king
 // mark on the right; overflow collapses to a "…" so the section reads at a
 // glance. MAX_ROWS bounds height; MAX_ITEMS bounds each line's width.
-const MAX_ROWS = 6;
+export const MAX_ROWS = 6;
 const MAX_ITEMS = 12;
 
 function CategorySection({
@@ -178,14 +188,16 @@ function CategorySection({
   groups,
   empty,
   maxChars,
+  maxRows,
 }: {
   heading: string;
   groups: Record<string, readonly string[]>;
   empty?: string;
   maxChars: number;
+  maxRows: number;
 }) {
   const categories = Object.keys(groups).sort();
-  const shown = categories.slice(0, MAX_ROWS);
+  const shown = categories.slice(0, maxRows);
   const hiddenRows = categories.length - shown.length;
   return (
     <Box flexDirection="column" marginBottom={1}>
@@ -193,7 +205,7 @@ function CategorySection({
         {heading}
       </Text>
       {categories.length === 0 ? (
-        <Text color={palette.grey}>{empty ?? "—"}</Text>
+        <Text color={palette.grey}>{empty ?? "-"}</Text>
       ) : (
         <>
           {shown.map((c) => (

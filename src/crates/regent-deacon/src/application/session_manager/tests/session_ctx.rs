@@ -2,10 +2,10 @@
 //! tool gates without prompting, never swallows `ask_user`, and restores the
 //! RPC prompt path the moment it's flipped off.
 
-use super::{ConfigGatedApprover, env_auto_approver};
+use super::{Asking, ConfigGatedApprover, env_auto_approver};
 use crate::application::session_manager::hooks::{ApprovalTx, RpcApprovalHandler};
 use regent_tools::{ApprovalDecision, ApprovalHandler};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{Mutex, mpsc::unbounded_channel};
 
@@ -21,12 +21,15 @@ fn gated(
     let sid: Arc<OnceLock<String>> = Arc::new(OnceLock::new());
     let _ = sid.set("sess_test".to_owned());
     let approver = ConfigGatedApprover {
-        auto: Arc::new(AtomicBool::new(auto)),
+        asking: Arc::new(Asking::new(auto, false)),
         inner: RpcApprovalHandler {
             session_id: sid,
             out_tx,
             pending: Arc::clone(&pending),
+            card_up: Mutex::default(),
+            lapsed: AtomicBool::default(),
             supports_questions: Arc::new(AtomicBool::new(false)),
+            chat: None,
         },
     };
     (approver, out_rx, pending)
@@ -87,10 +90,22 @@ async fn off_means_the_rpc_prompt_path_runs() {
     assert!(matches!(decision, ApprovalDecision::Approve));
 }
 
+/// Clicking "Allow" is not the user taking the computer back from Regent.
+#[tokio::test]
+async fn the_click_that_answers_a_card_pauses_nothing() {
+    use regent_tools::infra::computer_use::human;
+    let acted = human::now_ms();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    human::note_human_input();
+    let (approver, out_rx, pending) = gated(false);
+    passthrough(approver, out_rx, pending, "terminal", (true, None)).await;
+    assert!(!human::took_over_since(acted));
+}
+
 #[tokio::test]
 async fn flag_is_live_per_request() {
     let (approver, mut out_rx, _pending) = gated(false);
-    approver.auto.store(true, Ordering::Release);
+    approver.asking.set(true, false);
     let decision = approver.request("delete_file", "x", "y").await;
     assert!(matches!(decision, ApprovalDecision::Approve));
     assert!(out_rx.try_recv().is_err());
@@ -121,7 +136,7 @@ fn select_with_env(
             None => unsafe { std::env::remove_var(k) },
         }
     }
-    let handler = env_auto_approver();
+    let handler = env_auto_approver().map(|(gates, _)| gates);
     for (k, v) in &prior {
         match v {
             Some(val) => unsafe { std::env::set_var(k, val) },
@@ -210,5 +225,21 @@ fn no_auto_approve_env_yields_no_posture() {
     assert!(
         select_with_env(&[("REGENT_AUTO_APPROVE", None)]).is_none(),
         "without REGENT_AUTO_APPROVE the RPC prompt path is used"
+    );
+}
+
+#[tokio::test]
+async fn manual_voice_uses_the_card_path_even_with_global_auto_or_full_control() {
+    for full in [None, Some("1")] {
+        let handler = select_with_env(&[
+            ("REGENT_AUTO_APPROVE", Some("0")),
+            ("REGENT_VOICE", Some("1")),
+            ("REGENT_VOICE_FULL_CONTROL", full),
+        ])
+        .expect("manual voice still needs a question card, not a plain RPC prompt");
+        assert!(handler.request("control_app", "test", "").await.denied());
+    }
+    assert!(
+        select_with_env(&[("REGENT_AUTO_APPROVE", Some("0")), ("REGENT_VOICE", None)]).is_none()
     );
 }

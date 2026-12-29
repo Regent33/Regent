@@ -1,4 +1,5 @@
-//! A failed tool call reveals deferred schemas before the next model call.
+//! A tool that fails twice in a row reveals the deferred ones. Once is a typo:
+//! all of them weigh 11,000 tokens in every request that follows.
 
 use crate::helpers::{call, test_context, text_response, tool_call_response};
 use async_trait::async_trait;
@@ -43,6 +44,10 @@ impl ChatProvider for DeferredRecoveryProvider {
                 tool_call_response(vec![call("wrong", "visible_tool", json!({}))])
             }
             1 => {
+                assert!(!names.contains(&"read_document"), "one failure is a typo");
+                tool_call_response(vec![call("again", "visible_tool", json!({}))])
+            }
+            2 => {
                 assert!(names.contains(&"read_document"));
                 assert!(names.contains(&"create_document"));
                 text_response("document tools available")
@@ -80,7 +85,7 @@ fn deferred_recovery_catalog() -> Arc<ToolCatalog> {
 }
 
 #[tokio::test]
-async fn tool_error_reveals_deferred_schemas_before_next_model_call() {
+async fn a_tool_that_fails_twice_in_a_row_reveals_the_deferred_ones() {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let provider: Arc<dyn ChatProvider> = Arc::new(DeferredRecoveryProvider {
         step: AtomicUsize::new(0),
@@ -100,7 +105,14 @@ async fn tool_error_reveals_deferred_schemas_before_next_model_call() {
     let rows = store.get_conversation(agent.session_id()).unwrap();
     assert_eq!(
         rows.iter().map(|row| row.message.role).collect::<Vec<_>>(),
-        vec![Role::User, Role::Assistant, Role::Tool, Role::Assistant,]
+        [
+            Role::User,
+            Role::Assistant,
+            Role::Tool,
+            Role::Assistant,
+            Role::Tool,
+            Role::Assistant
+        ]
     );
     assert!(
         rows[2]

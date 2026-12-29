@@ -2,10 +2,9 @@
 
 use super::super::Agent;
 use crate::application::agent::telemetry::elapsed_ms;
-use crate::domain::prompts::WRAP_UP_PROMPT;
 use regent_kernel::{ChatMessage, RegentError};
-use regent_providers::ChatRequest;
-use std::sync::Arc;
+use regent_providers::{ChatRequest, Effort};
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 impl Agent {
@@ -16,32 +15,27 @@ impl Agent {
     /// `budget_exhausted` (via the flag `record_turn_outcome` reads); if this
     /// last call itself fails, `run_turn`'s recovery drops the trailing
     /// wrap-up user message and the transcript stays legal.
-    pub(super) async fn budget_wrap_up(&mut self) -> Result<String, RegentError> {
+    pub(super) async fn budget_wrap_up(&mut self, prompt: &str) -> Result<String, RegentError> {
         self.last_turn_budget_exhausted = true;
-        let wrap_up = ChatMessage::user(WRAP_UP_PROMPT);
+        let wrap_up = ChatMessage::user(prompt);
         self.transcript.push(wrap_up.clone())?;
         self.persist(wrap_up, None, None).await?;
 
-        let request = ChatRequest::new(
-            self.system_prompt.clone(),
-            self.transcript.messages().to_vec(),
-        );
+        let mut request =
+            ChatRequest::new(self.instructions(), self.transcript.messages().to_vec());
+        request.picture = self.context_notes.picture();
+        // Out of budget, so at the model's own level; but off stays off.
+        let set = *self.config.effort.read().unwrap_or_else(|e| e.into_inner());
+        if set == Effort::Off {
+            request.effort = set;
+        }
         let clock = Instant::now();
-        let response = match &self.delta_sink {
-            Some(sink) => {
-                let sink = Arc::clone(sink);
-                let on_delta = move |fragment: &str| sink(fragment);
-                tokio::select! {
-                    biased;
-                    () = self.cancel.cancelled() => return Err(RegentError::Interrupted),
-                    result = self.provider.complete_streaming(&request, &on_delta) => result?,
-                }
-            }
-            None => tokio::select! {
-                biased;
-                () = self.cancel.cancelled() => return Err(RegentError::Interrupted),
-                result = self.provider.complete(&request) => result?,
-            },
+        // Its words are kept when it is stopped, like any other answer's.
+        let spoke = AtomicBool::new(false);
+        let response = tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => return Err(RegentError::Interrupted),
+            result = self.complete(&request, &spoke, None, None) => result?,
         };
         // The wrap-up is still a completion the user waits on, so it belongs in
         // `model_ms` — leaving it out would make an exhausted turn look like it

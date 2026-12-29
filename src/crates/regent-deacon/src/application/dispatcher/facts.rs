@@ -26,9 +26,8 @@ const DEACON_RPC_PROTOCOL: u32 = 1;
 
 /// Live voice-call protocol. This mirrors `regent-voice-server`'s
 /// `CALL_PROTOCOL`; the deacon cannot depend on that crate, so this is the one
-/// deacon-side copy — the cross-language parity CI check (Phase 0 item 2, a
-/// separate slice) is what guards it against drift.
-const CALL_PROTOCOL: u32 = 7;
+/// deacon-side copy; scripts/tests/verify-versions.py keeps it in step.
+const CALL_PROTOCOL: u32 = 14;
 
 /// Prompt-schema number parsed from the real system prompt's marker line
 /// (`regent-prompt-schema:vN`) so it cannot drift from the prompt itself.

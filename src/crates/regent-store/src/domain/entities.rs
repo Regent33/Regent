@@ -20,6 +20,8 @@ pub struct SearchHit {
     pub role: String,
     pub snippet: String,
     pub timestamp: f64,
+    /// The source of the chat it is in.
+    pub source: String,
 }
 
 /// One conversational turn beside a search hit (W11).
@@ -178,21 +180,6 @@ pub struct EdgeRow {
     pub weight: f64,
 }
 
-/// A kanban task on the multi-agent work board.
-#[derive(Debug, Clone, PartialEq)]
-pub struct KanbanTaskRow {
-    pub id: String,
-    pub board: String,
-    pub title: String,
-    pub description: String,
-    /// `todo` | `in_progress` | `in_review` | `done` | `blocked`.
-    pub status: String,
-    /// Worker profile that claimed it (None while unclaimed).
-    pub assignee: Option<String>,
-    pub created_at: f64,
-    pub updated_at: f64,
-}
-
 /// A persistent, reusable named agent definition. A kanban task assigned to
 /// `name` is worked by this agent (its prompt/model/tools).
 #[derive(Debug, Clone, PartialEq)]
@@ -204,6 +191,10 @@ pub struct AgentRow {
     pub model: Option<String>,
     /// CSV tool allow-list; None = the full catalog.
     pub tools: Option<String>,
+    /// It writes down what it learns in its tasks.
+    pub learns: bool,
+    /// It may read what Regent knows about the owner.
+    pub reads_owner: bool,
     pub created_at: f64,
     pub updated_at: f64,
 }

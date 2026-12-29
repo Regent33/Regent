@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use or_core::TokenUsage;
 use regent_agent::{Agent, AgentConfig};
 use regent_graph::{GraphMemory, MemoryTarget};
+use regent_kernel::constitution::{constitution_block, with_constitution};
 use regent_kernel::{ChatMessage, ToolCall};
 use regent_providers::{ChatProvider, ChatRequest, ChatResponse, ProviderError};
 use regent_store::Store;
@@ -13,6 +14,12 @@ use regent_tools::{DenyAll, ToolCatalog, ToolContext, register_memory_tools};
 use serde_json::json;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+
+/// What the always-present constitution adds to a window whose compaction
+/// threshold is half of it.
+fn constitution_room() -> u32 {
+    2 * (constitution_block().len() as u32).div_ceil(4)
+}
 
 /// Scripted provider that also captures every request's system prompt.
 struct CapturingProvider {
@@ -109,10 +116,12 @@ async fn memory_writes_mid_turn_never_mutate_the_cached_prompt() {
     assert_eq!(entries, vec!["User prefers Rust and tabs".to_owned()]);
 
     // …but every API call in this session saw byte-identical system bytes.
+    let told = with_constitution(system_prompt.clone());
+    let sent = format!("{told}\n\nThe model you run on right now: capturing-model");
     let systems = provider.systems.lock().unwrap();
     assert_eq!(systems.len(), 3);
     assert!(
-        systems.iter().all(|s| *s == system_prompt),
+        systems.iter().all(|s| *s == sent),
         "cached prefix must never change"
     );
 
@@ -136,7 +145,7 @@ async fn compression_records_an_episode_node_for_the_parent_session() {
         text_response("final answer"),
     ]);
     let config = AgentConfig {
-        max_context_tokens: 500,
+        max_context_tokens: 500 + constitution_room(),
         compression: regent_agent::CompressionConfig {
             protect_last_n: 2,
             ..Default::default()
@@ -195,7 +204,7 @@ async fn ineffective_compaction_opens_the_circuit_breaker() {
         text_response("answer three"),
     ]);
     let config = AgentConfig {
-        max_context_tokens: 500,
+        max_context_tokens: 500 + constitution_room(),
         compression: regent_agent::CompressionConfig {
             protect_last_n: 2,
             ..Default::default()

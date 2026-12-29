@@ -3,6 +3,7 @@
 // the current user via icacls — the platform-native 0600. Secret writes fail
 // closed: publishing a plaintext key with unknown ACLs is not a safe fallback.
 import { spawnSync } from "node:child_process";
+import { program } from "@shared/infrastructure/helper.ts";
 
 export interface CommandResult {
   readonly status: number | null;
@@ -13,7 +14,7 @@ export interface CommandResult {
 export type CommandRunner = (command: string, args: readonly string[]) => CommandResult;
 
 const runCommand: CommandRunner = (command, args) =>
-  spawnSync(command, [...args], {
+  spawnSync(program(command), [...args], {
     encoding: "utf8",
     windowsHide: true,
   });

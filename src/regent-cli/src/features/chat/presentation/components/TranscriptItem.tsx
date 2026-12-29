@@ -1,5 +1,5 @@
 import { COPY } from "@app/config/brand.ts";
-import { splitThinking } from "@features/chat/domain/thinking.ts";
+import { splitThinking, thinkingTime } from "@features/chat/domain/thinking.ts";
 import type { TranscriptEntry } from "@features/chat/domain/transcript.ts";
 import { AssistantFrame } from "@features/chat/presentation/components/AssistantFrame.tsx";
 import { AssistantText } from "@features/chat/presentation/components/AssistantText.tsx";
@@ -34,6 +34,12 @@ export function TranscriptItem({ entry }: { readonly entry: TranscriptEntry }) {
         </AssistantFrame>
       );
     }
+    case "thought":
+      return (
+        <Text italic color={palette.grey}>
+          {COPY.thoughtFor(thinkingTime(entry.ms))}
+        </Text>
+      );
     case "tool":
       return <Text color={palette.tealDim}> {COPY.toolRunning(entry.tool)}</Text>;
     case "toolError":

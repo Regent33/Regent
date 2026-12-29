@@ -16,10 +16,16 @@ pub mod application;
 pub mod domain;
 pub mod infra;
 
-pub use application::approval::{ApprovalRouter, ChatApprovalHandler};
+pub use application::approval::{ApprovalRouter, ChatApprovalHandler, auto_command};
 pub use application::capabilities::apply_capability_defaults;
+pub use application::guest::{
+    GUEST_PROMPT, chat_of, conversation_for, guest_area, is_guest, keep_guest_tools,
+};
 pub use application::runner::GatewayRunner;
-pub use domain::auth::{AuthPolicy, AuthSnapshot, load_auth_snapshot, persist_auth_snapshot};
+pub use application::split::{for_app, split_message};
+pub use domain::auth::{
+    AuthPolicy, AuthSnapshot, Role, load_auth_snapshot, persist_auth_snapshot, proves_sender,
+};
 pub use domain::contracts::{
     ConversationHandler, PlatformAdapter, SendAuth, SendBody, SendRequest, SyncReply,
     WebhookAdapter, WebhookFileSender, WebhookReactor, WebhookRequest,
@@ -29,6 +35,7 @@ pub use domain::entities::{
     resolve_command,
 };
 pub use domain::errors::GatewayError;
+pub use domain::gate::{admit, is_since, operators_only, pair, sent_just_now, turn_reply};
 pub use domain::platform_env::{NOT_SETTABLE_BY_DESIGN, PLATFORM_CREDENTIALS, UNREAD_BY_RUNTIME};
 pub use domain::queue_gate::{QueueGate, QueueGateGuard};
 pub use domain::rate::RateLimiter;
@@ -43,11 +50,12 @@ pub use infra::platforms::mattermost::MattermostAdapter;
 pub use infra::platforms::messenger::MessengerAdapter;
 pub use infra::platforms::slack::SlackAdapter;
 pub use infra::platforms::teams::TeamsAdapter;
-pub use infra::platforms::telegram::TelegramAdapter;
+pub use infra::platforms::telegram::{TelegramAdapter, Watch};
 pub use infra::platforms::trello::TrelloAdapter;
 pub use infra::platforms::twilio_sms::TwilioSmsAdapter;
 pub use infra::platforms::twilio_voice::TwilioVoiceAdapter;
 pub use infra::platforms::wechat::WeChatAdapter;
 pub use infra::platforms::wecom::WeComAdapter;
 pub use infra::platforms::whatsapp::WhatsAppAdapter;
-pub use infra::speech_http::ReqwestExecutor;
+pub use infra::seen::Seen;
+pub use infra::send::{deliver, use_stand_in};

@@ -11,6 +11,7 @@
 use crate::domain::contracts::{SendAuth, SendBody, SendRequest, SyncReply, WebhookAdapter};
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::infra::send::at;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -58,7 +59,7 @@ impl GoogleChatAdapter {
     }
 
     async fn fetch_keys(&self) -> Result<HashMap<String, DecodingKey>, reqwest::Error> {
-        let jwks: Value = self.client.get(JWK_URL).send().await?.json().await?;
+        let jwks: Value = self.client.get(at(JWK_URL)).send().await?.json().await?;
         let mut keys = HashMap::new();
         for jwk in jwks
             .get("keys")
@@ -129,11 +130,13 @@ impl WebhookAdapter for GoogleChatAdapter {
             .pointer("/message/sender/name")
             .and_then(Value::as_str)
             .unwrap_or(space);
+        let is = |at: &str, what: &str| value.pointer(at).is_some_and(|v| v == what);
         Ok(vec![MessageEvent {
             platform: "google_chat".to_owned(),
             chat_id: space.to_owned(),
             user_id: user.to_owned(),
             text: text.to_owned(),
+            private: is("/message/space/type", "DM") || is("/space/type", "DM"),
         }])
     }
 
@@ -145,6 +148,14 @@ impl WebhookAdapter for GoogleChatAdapter {
             auth: SendAuth::None,
             body: SendBody::Json(Value::Null),
         }
+    }
+
+    fn inbound_message_ids(&self, body: &[u8]) -> Vec<(String, String)> {
+        let value: Value = serde_json::from_slice(body).unwrap_or_default();
+        let id = value.pointer("/message/name").and_then(Value::as_str);
+        id.map(|id| ("message".to_owned(), id.to_owned()))
+            .into_iter()
+            .collect()
     }
 
     fn signature_header(&self) -> Option<&str> {

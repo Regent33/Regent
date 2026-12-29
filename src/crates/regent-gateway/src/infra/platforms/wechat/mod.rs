@@ -14,6 +14,8 @@ use super::wechat_crypto;
 use crate::domain::contracts::{SendAuth, SendBody, SendRequest, WebhookAdapter, WebhookRequest};
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::domain::gate::sent_just_now;
+use crate::domain::webhook_adapter::ids_or_text;
 use serde_json::json;
 
 pub struct WeChatAdapter {
@@ -92,6 +94,9 @@ impl WebhookAdapter for WeChatAdapter {
         ) else {
             return false;
         };
+        if !sent_just_now(ts) {
+            return false;
+        }
         match &self.encoding_aes_key {
             Some(_) => {
                 let Some(sig) = Self::param(&query, "msg_signature") else {
@@ -138,7 +143,15 @@ impl WebhookAdapter for WeChatAdapter {
                 "wechat: undecryptable callback body".to_owned(),
             ));
         };
-        if wechat_crypto::xml_field(&xml, "MsgType") != Some("text") {
+        let kind = wechat_crypto::xml_field(&xml, "MsgType");
+        if let Some(what) = wechat_crypto::sent_instead(kind)
+            && let Some(user) = wechat_crypto::xml_field(&xml, "FromUserName")
+        {
+            return Ok(vec![MessageEvent::unreadable(
+                "wechat", user, user, what, "",
+            )]);
+        }
+        if kind != Some("text") {
             return Ok(Vec::new());
         }
         let (Some(user), Some(text)) = (
@@ -152,6 +165,7 @@ impl WebhookAdapter for WeChatAdapter {
             chat_id: user.to_owned(),
             user_id: user.to_owned(),
             text: text.to_owned(),
+            private: true,
         }])
     }
 
@@ -170,8 +184,36 @@ impl WebhookAdapter for WeChatAdapter {
         }
     }
 
+    fn inbound_message_ids(&self, body: &[u8]) -> Vec<(String, String)> {
+        let xml = std::str::from_utf8(body)
+            .ok()
+            .and_then(|raw| self.message_xml(raw));
+        wechat_crypto::message_id(&xml.unwrap_or_default())
+    }
+
+    /// Without a key only the address is signed, and nothing about the words:
+    /// each address is good for one message.
+    fn marks(&self, request: &WebhookRequest<'_>) -> Vec<String> {
+        if self.proves_words() {
+            return ids_or_text(&self.inbound_message_ids(request.body), request.body);
+        }
+        let query = Self::url_query(request.url);
+        let part = |key| Self::param(&query, key).unwrap_or_default();
+        let signed = [&self.token, part("timestamp"), part("nonce")];
+        vec![wechat_crypto::signature(&signed)]
+    }
+
+    fn proves_words(&self) -> bool {
+        self.encoding_aes_key.is_some()
+    }
+
     /// WeChat carries the signature in the query string, not a header.
     fn signature_header(&self) -> Option<&str> {
         None
+    }
+
+    /// 2048 bytes; a Chinese character is three.
+    fn max_text(&self) -> usize {
+        680
     }
 }

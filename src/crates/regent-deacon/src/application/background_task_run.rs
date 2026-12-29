@@ -5,6 +5,7 @@
 use super::background_task_tool::{DEFAULT_TIMEOUT_SECS, MAX_CONCURRENT_JOBS};
 use crate::application::session_manager::SessionManager;
 use regent_jobs::{Completion, Fact, JobLedger, StopReason};
+use regent_store::domain::job_entities::JobMessage;
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
@@ -57,6 +58,15 @@ pub(super) fn take_slot(
     })
 }
 
+/// What a job does, and where its wording may have come from when that wasn't
+/// the user (ADR-051).
+pub(super) struct Task {
+    pub text: String,
+    pub from: Option<&'static str>,
+    /// The session it was started from.
+    pub parent: Option<String>,
+}
+
 /// Drives one job to a terminal state. Three ways out, and each records a
 /// DIFFERENT outcome — collapsing them is how a job that was killed for time
 /// used to be indistinguishable from one that quietly succeeded.
@@ -65,10 +75,13 @@ pub(super) async fn run_to_completion(
     ledger: Arc<JobLedger>,
     job_id: String,
     attempt: i64,
-    task: String,
+    task: Task,
     label: String,
+    workspace: Option<std::path::PathBuf>,
 ) {
-    let state = drive(&sessions, &ledger, &job_id, attempt, task).await;
+    let state = drive(&sessions, &ledger, &job_id, attempt, task, workspace).await;
+    // A job that was stopped may leave a message nobody will read.
+    ledger.take_messages(&job_id);
     // The ONE push a background job makes. Until this existed, a finished job
     // reached the user only by riding `wrap_prompt` into their next message —
     // so a job could complete and sit silent indefinitely while the user waited
@@ -92,12 +105,27 @@ async fn drive(
     ledger: &Arc<JobLedger>,
     job_id: &str,
     attempt: i64,
-    task: String,
+    task: Task,
+    workspace: Option<std::path::PathBuf>,
 ) -> &'static str {
     // Records the transcript this job runs in the moment it exists, so the
     // evidence pointer is set even if the job is later interrupted or killed.
-    let work = sessions.run_detached_task(&task, |session| {
+    // In a git repo, a checkpoint before its first turn lets `git diff <base>`
+    // show everything since, terminal writes included (T5.2), taken in the
+    // job session's sandbox (CR3). Not a repo: no-op.
+    let root = workspace.clone();
+    let parent = task.parent.clone();
+    let work = sessions.run_detached_task(&task.text, workspace, parent, async |session| {
+        if let Some(from) = task.from {
+            sessions.heard(session, from, &task.text).await;
+        }
         ledger.attach_session(job_id, &session.to_string());
+        sessions.listen_as_job(session, job_id).await;
+        if let Some(root) = root.as_deref() {
+            let files = crate::application::job_files::JobFiles::new(&sessions.jobs_dir(), job_id);
+            let sandbox = sessions.session_sandbox(session).await;
+            files.record_git_base(root, sandbox).await;
+        }
     });
     tokio::pin!(work);
     let deadline = tokio::time::sleep(std::time::Duration::from_secs(DEFAULT_TIMEOUT_SECS));
@@ -110,6 +138,7 @@ async fn drive(
             outcome = &mut work => {
                 return match outcome {
                     Ok(report) => {
+                        let report = with_unread(report, &ledger.take_messages(job_id));
                         let artifacts = ledger.artifacts(job_id).len();
                         ledger.finish(job_id, attempt, assess(&report, artifacts), Some(&report));
                         "finished"
@@ -121,6 +150,11 @@ async fn drive(
                 };
             }
             () = &mut deadline => {
+                // A pause stops the clock, and a resume moves the limit.
+                if let Some(left) = ledger.time_left(job_id) {
+                    deadline.as_mut().reset(tokio::time::Instant::now() + left);
+                    continue;
+                }
                 // Dropping the future cancels the async chain. The job did not
                 // finish, and we cannot say whether it would have.
                 ledger.stop(
@@ -145,4 +179,16 @@ async fn drive(
             }
         }
     }
+}
+
+/// What was sent too late for the worker to read: the report says so.
+pub(super) fn with_unread(report: String, unread: &[JobMessage]) -> String {
+    if unread.is_empty() {
+        return report;
+    }
+    let texts: Vec<_> = unread.iter().map(|m| format!("- {}", m.text)).collect();
+    format!(
+        "{report}\n\nNot done: this was sent as the job ended, and it never read it:\n{}",
+        texts.join("\n")
+    )
 }

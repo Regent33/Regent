@@ -1,0 +1,16 @@
+export const plans = {
+  title: '你的订阅',
+  name: 'ChatGPT 套餐',
+  chatgpt: '用你的 Go、Plus、Pro 或 Business 套餐使用 OpenAI 的模型，不需要 API 密钥。',
+  signIn: '使用 ChatGPT 继续',
+  another: '其他账号',
+  waiting: '请在浏览器中完成登录。',
+  again: '重新打开页面',
+  signedIn: (who: string | undefined): string => `已登录${who === undefined ? '' : `：${who}`}。它的模型现在可以在“模型”页面选择。`,
+  usage: '管理用量',
+  signOut: '退出登录',
+  using: '正在使用你的 ChatGPT 套餐。',
+  claude: 'Anthropic 不允许其他应用用套餐登录。不过 Max、Ultra 和 Team 套餐每月附带 API 密钥额度。领取后，把密钥添加到下方的 Anthropic。',
+  google: 'Google 也不允许。不过 AI Pro 和 Ultra 套餐每月附带 API 密钥额度。领取后，把密钥添加到下方的 Google Gemini。',
+  how: '如何领取',
+};

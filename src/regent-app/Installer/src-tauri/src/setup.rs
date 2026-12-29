@@ -73,7 +73,7 @@ Wait-Process -Id $env:REGENT_SETUP_PID
 Start-Process -FilePath $exe -ArgumentList '/S' -Wait
 "#;
 
-    match std::process::Command::new("powershell")
+    match std::process::Command::new(crate::launch::windows_program("powershell.exe"))
         .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
         // Somewhere else to stand. A child inherits our working directory —
         // the Setup directory it is here to delete — and nothing can remove its
@@ -101,10 +101,10 @@ pub fn discard(_app: &AppHandle, _install_dir: &str) {}
 /// `C:\Regent Setup` does not claim `C:\Regent Setup 2`.
 #[cfg(windows)]
 fn overlapping(a: &Path, b: &Path) -> bool {
-    // canonicalize() resolves 8.3 short names (RALPHL~1 → Ralph Lacanlale) and
+    // canonicalize() resolves 8.3 short names (ADALOV~1 → Ada Lovelace) and
     // adds a \\?\ prefix — but only for paths that EXIST. A plain fallback for
-    // the other side means `\\?\c:\users\ralph lacanlale\x` vs
-    // `c:\users\ralphl~1\x`: no textual match, and the guard waves through the
+    // the other side means `\\?\c:\users\ada lovelace\x` vs
+    // `c:\users\adalov~1\x`: no textual match, and the guard waves through the
     // very overlap it exists to block. So the part of the path that exists is
     // always canonicalized — for a path that isn't there yet, its deepest
     // existing ancestor is, with the phantom tail re-appended — and the prefix

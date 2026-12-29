@@ -5,7 +5,7 @@
 // the server, and `/call/answer` is the endpoint that knows which session that
 // is. Token-gated exactly like `/call/turn` — this resumes an agent turn.
 import { SPEECH_URL } from '@/shared/infrastructure/voice/ensure';
-import { fetchCallToken } from '@/features/butler/data/speechClient';
+import { callHeaders } from '@/features/butler/data/speechClient';
 import type { QuestionnaireAnswer } from '@/shared/kernel/questionnaire';
 
 /**
@@ -19,10 +19,7 @@ export async function sendQuestionAnswer(answer: QuestionnaireAnswer): Promise<b
     const res = await fetch(`${SPEECH_URL}/call/answer`, {
       method: 'POST',
       body: JSON.stringify(answer),
-      headers: {
-        'content-type': 'application/json',
-        'x-call-token': await fetchCallToken(),
-      },
+      headers: await callHeaders({ 'content-type': 'application/json' }),
     });
     if (!res.ok) return false;
     const body = (await res.json()) as { resolved?: unknown };

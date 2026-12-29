@@ -6,6 +6,7 @@
 // real hook needs a veto the rules can't express.
 
 use crate::domain::contracts::DispatchHook;
+use regent_kernel::helper::helper;
 use serde_json::Value;
 
 /// Payload cap for `REGENT_HOOK_PAYLOAD` — hooks get a summary, not a stream.
@@ -46,7 +47,7 @@ impl ShellHook {
         #[cfg(windows)]
         let mut cmd = {
             use std::os::windows::process::CommandExt;
-            let mut c = std::process::Command::new("cmd");
+            let mut c = helper("cmd");
             // raw_arg: hand cmd.exe the tail verbatim — std's default arg
             // quoting would wrap the whole command line and break redirects.
             c.arg("/C").raw_arg(command);
@@ -54,7 +55,7 @@ impl ShellHook {
         };
         #[cfg(not(windows))]
         let mut cmd = {
-            let mut c = std::process::Command::new("sh");
+            let mut c = helper("sh");
             c.args(["-c", command]);
             c
         };
@@ -64,7 +65,7 @@ impl ShellHook {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        let spawned = crate::infra::no_window::hide_std(&mut cmd).spawn();
+        let spawned = cmd.spawn();
         match spawned {
             // Reap off-thread so the child never zombies (Unix) and never
             // blocks the dispatch path.
@@ -124,7 +125,9 @@ mod tests {
         hook.before_dispatch("read_file", &serde_json::json!({"path": "x"}));
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !marker.exists() && std::time::Instant::now() < deadline {
+        // The file is there a moment before its words are.
+        let written = || std::fs::read_to_string(&marker).is_ok_and(|said| said.contains('\n'));
+        while !written() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         let content = std::fs::read_to_string(&marker).expect("hook wrote the marker");

@@ -97,3 +97,16 @@ fn rejects_messages_while_tools_pending_and_bad_ids() {
     // answering the same id twice is rejected
     assert!(t.push(ChatMessage::tool_result("a", "echo", "{}")).is_err());
 }
+
+#[test]
+fn words_that_were_read_stay_when_an_answer_is_stopped() {
+    let mut t = Transcript::new();
+    t.push(ChatMessage::user("tell me a story")).unwrap();
+    let kept = t.close_half_said("Once upon a time\n", true).unwrap();
+    let kept = kept.content.unwrap();
+    assert_eq!(split_cut_off(&kept), Some(("Once upon a time", true)));
+    t.push(ChatMessage::user("go on")).unwrap();
+    let broke = cut_off("Two", false);
+    assert_eq!(split_cut_off(&broke), Some(("Two", false)));
+    assert_eq!(split_cut_off("Two (of three)"), None);
+}

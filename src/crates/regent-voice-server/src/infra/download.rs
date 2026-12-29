@@ -1,25 +1,77 @@
 //! First-run model download (`local-onnx` feature): fetch + extract the
-//! sherpa-onnx release bundles into the models dir, exactly like the Python
-//! server fetched Kokoro on first run. Skipped when the folder already
-//! exists, or entirely with `REGENT_VOICE_AUTODOWNLOAD=0`. NOTE: the old
-//! kokoro-v1.0/piper/Qwen3 files in the models dir are different formats —
-//! the sherpa engines can't read them, so this download is genuinely needed.
+//! sherpa-onnx release bundles into the models dir. Skipped when the folder
+//! already exists, or entirely with `REGENT_VOICE_AUTODOWNLOAD=0`. NOTE: any
+//! kokoro-v1.0/piper/Qwen3 files there are left from the retired Python server.
+//! The sherpa engines can't read them, so this download is genuinely needed.
 
+use sha2::Digest;
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const ASR_BASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models";
 const TTS_BASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models";
+
+/// Hears English on this computer (`super::parakeet`), with the checksum of
+/// the archive measured in `tests/hearing.rs`: the release may replace files.
+const PARAKEET: &str = "sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming";
+const PARAKEET_SHA256: &str = "99f63605b3a85a54c250c0869670a687b7d6598a47bf2421515e1f839a76e150";
+/// The two every computer gets, as measured on 2026-12-28 (Kokoro's is on the
+/// release's page too). Another size of Whisper, which the owner has to name
+/// themselves, is taken as it comes.
+const CHECKED: &[(&str, &str)] = &[
+    (
+        "sherpa-onnx-whisper-small",
+        "486a46afbb7ba798507190ffe02fea2dd726049af212e774537efac6afb210a6",
+    ),
+    (
+        "kokoro-en-v0_19",
+        "912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7",
+    ),
+];
+/// The archive and its files take 1.2 GB for a moment, 0.7 GB after. A disk
+/// with less than this left is not the place for a second recognizer.
+const PARAKEET_ROOM: u64 = 3_000_000_000;
+
+#[must_use]
+pub fn parakeet_dir(base: &Path) -> PathBuf {
+    base.join(PARAKEET)
+}
+
+/// The Parakeet folder, fetched if this computer has room for it.
+pub fn ensure_parakeet(base: &Path) -> Result<PathBuf, String> {
+    let dir = parakeet_dir(base);
+    if dir.exists() {
+        return Ok(dir);
+    }
+    if !allowed() {
+        return Err("model downloads are off (REGENT_VOICE_AUTODOWNLOAD)".into());
+    }
+    std::fs::create_dir_all(base).map_err(|e| e.to_string())?;
+    let free = fs2::available_space(base).map_err(|e| e.to_string())?;
+    if free < PARAKEET_ROOM {
+        return Err(format!(
+            "it needs 3 GB free to install and {:.1} GB is",
+            free as f64 / 1e9
+        ));
+    }
+    let url = format!("{ASR_BASE}/{PARAKEET}.tar.bz2");
+    fetch_and_unpack(&url, Some(PARAKEET_SHA256), base, PARAKEET, &|line| {
+        println!("  {line}");
+    })?;
+    Ok(dir)
+}
+
+fn allowed() -> bool {
+    std::env::var("REGENT_VOICE_AUTODOWNLOAD")
+        .map_or(true, |v| !matches!(v.trim(), "0" | "false" | "no"))
+}
 
 /// Ensure the whisper + kokoro bundles exist under `base`, reporting live
 /// progress (shown in /health and the call UI while loading). Returns notes
 /// for anything that failed.
 pub fn ensure_models(base: &Path, whisper_size: &str, progress: &dyn Fn(String)) -> Vec<String> {
-    let auto = std::env::var("REGENT_VOICE_AUTODOWNLOAD")
-        .map(|v| !matches!(v.trim(), "0" | "false" | "no"))
-        .unwrap_or(true);
-    if !auto {
+    if !allowed() {
         return Vec::new();
     }
     let mut notes = Vec::new();
@@ -38,7 +90,9 @@ pub fn ensure_models(base: &Path, whisper_size: &str, progress: &dyn Fn(String))
             continue;
         }
         progress(format!("downloading {dir_name} (one-time)…"));
-        if let Err(e) = fetch_and_unpack(&url, base, &dir_name, progress) {
+        let sha256 = CHECKED.iter().find(|(name, _)| *name == dir_name);
+        let sha256 = sha256.map(|(_, sha256)| *sha256);
+        if let Err(e) = fetch_and_unpack(&url, sha256, base, &dir_name, progress) {
             notes.push(format!("{dir_name} download failed: {e}"));
         } else {
             progress(format!("{dir_name} ready"));
@@ -78,6 +132,7 @@ impl<R: Read> Read for Counting<'_, R> {
 /// that the probe would mistake for an install.
 fn fetch_and_unpack(
     url: &str,
+    sha256: Option<&str>,
     base: &Path,
     name: &str,
     progress: &dyn Fn(String),
@@ -106,6 +161,9 @@ fn fetch_and_unpack(
     let result = (|| {
         let mut file = File::create(&tmp_file).map_err(|e| e.to_string())?;
         std::io::copy(&mut counted, &mut file).map_err(|e| e.to_string())?;
+        if let Some(want) = sha256 {
+            verify(&tmp_file, want)?;
+        }
         progress(format!("unpacking {name}…"));
         let _ = std::fs::remove_dir_all(&tmp_dir);
         let file = File::open(&tmp_file).map_err(|e| e.to_string())?;
@@ -118,3 +176,23 @@ fn fetch_and_unpack(
     let _ = std::fs::remove_dir_all(&tmp_dir);
     result
 }
+
+pub(super) fn verify(file: &Path, want: &str) -> Result<(), String> {
+    let mut hash = sha2::Sha256::new();
+    let mut file = File::open(file).map_err(|e| e.to_string())?;
+    let mut part = vec![0; 1 << 20];
+    loop {
+        match file.read(&mut part).map_err(|e| e.to_string())? {
+            0 => break,
+            n => hash.update(&part[..n]),
+        }
+    }
+    let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    (got == want)
+        .then_some(())
+        .ok_or_else(|| format!("the file's checksum is {got}, not {want}"))
+}
+
+#[cfg(test)]
+#[path = "tests/download.rs"]
+mod tests;

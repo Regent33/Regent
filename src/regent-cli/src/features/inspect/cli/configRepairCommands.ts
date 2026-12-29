@@ -10,14 +10,13 @@ import { err, out, printError } from "@app/cli/runtime.ts";
 import { runDeaconConfig } from "@features/inspect/cli/deaconConfig.ts";
 import { style } from "@shared/ui/style.ts";
 
-const APPLIES_NEXT_RUN =
-  "(applies on the next `regent` command — the deacon reloads config each run)";
+const APPLIES_NEXT_RUN = "(from the next `regent` command on)";
 
 /** Turn a non-ok status into the right message and exit code. */
 function report(status: string | null, detail: string, key?: string): number {
   if (status === "malformed") {
     printError(`config.yaml is not valid YAML and was left untouched: ${detail}`);
-    err("  it has to be fixed by hand — `config unset` cannot parse it either");
+    err("  it has to be fixed by hand: `config unset` cannot parse it either");
     return EXIT.failure;
   }
   if (status === "invalid") {
@@ -63,6 +62,11 @@ export function configValidateCommand(profile: string): number {
 
 /** `regent config list` — every key the config type defines, with its value. */
 export function configListCommand(profile: string, args: string[]): number {
+  const bad = args.filter((a) => a !== "--all" && a !== "--json");
+  if (bad.length > 0) {
+    printError(`unknown option: ${bad.join(" ")}   (regent config list [--all] [--json])`);
+    return EXIT.usage;
+  }
   const r = runDeaconConfig(profile, ["describe"]);
   if (r.json === null) return report(r.status, r.detail);
   const keys = (r.json.keys ?? []) as Array<Record<string, unknown>>;
@@ -85,7 +89,7 @@ export function configListCommand(profile: string, args: string[]): number {
   const all = args.includes("--all");
   const shown = all ? keys : keys.filter((k) => k.origin === "config.yaml");
   if (shown.length === 0) {
-    out(style.grey("every key is at its default — `regent config list --all` shows them"));
+    out(style.grey("every key is at its default: `regent config list --all` shows them"));
     return EXIT.ok;
   }
   const width = Math.max(...shown.map((k) => String(k.path).length));
@@ -95,6 +99,6 @@ export function configListCommand(profile: string, args: string[]): number {
     const origin = k.origin === "config.yaml" ? "" : style.grey("  (default)");
     out(`  ${String(k.path).padEnd(width)}  ${value}${origin}`);
   }
-  if (!all) out(style.grey(`\n${keys.length - shown.length} more at their defaults — --all`));
+  if (!all) out(style.grey(`\n${keys.length - shown.length} more at their defaults: --all`));
   return EXIT.ok;
 }

@@ -1,0 +1,28 @@
+<!doctype html>
+<title>Regent practice page</title>
+<style>
+  body { margin: 0; font: 20px 'Segoe UI', sans-serif; background: #fff; color: #111 }
+  .box { position: absolute; display: grid; place-items: center; width: 240px; height: 80px; background: #dce9f7 }
+  #tall { position: absolute; left: 640px; top: 40px; width: 260px; height: 160px; overflow: auto }
+</style>
+<button class="box" id="press" style="left:40px;top:40px">Press here</button>
+<div class="box" id="twice" style="left:340px;top:40px">Knock twice</div>
+<div id="tall"><div style="height:2000px">Scroll over me</div></div>
+<div class="box" id="card" draggable="true" style="left:40px;top:240px;background:#bfe3c8">Green card</div>
+<div class="box" id="drop" style="left:640px;top:260px;background:#f7dcdc">Drop zone</div>
+<script>
+  // Every real event goes back to the test that opened this page.
+  const say = (what) => void fetch('/said?' + encodeURIComponent(what));
+  const on = (id, event, tell) => document.getElementById(id).addEventListener(event, tell);
+  on('press', 'click', (e) => say(`press ${e.isTrusted}`));
+  on('twice', 'dblclick', () => say('twice double'));
+  on('twice', 'contextmenu', (e) => { e.preventDefault(); say(`menu ${e.target.id}`); });
+  on('tall', 'scroll', (e) => say(`scrolled ${e.target.scrollTop > 0}`));
+  on('drop', 'dragover', (e) => e.preventDefault());
+  on('drop', 'drop', () => say('dropped'));
+  // Where the page is on the screen, in physical pixels.
+  setTimeout(() => {
+    const k = devicePixelRatio, side = (outerWidth - innerWidth) / 2;
+    say(`page ${Math.round((screenX + side) * k)} ${Math.round((screenY + outerHeight - innerHeight - side) * k)} ${k}`);
+  }, 800);
+</script>

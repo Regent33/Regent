@@ -35,6 +35,8 @@ jobs:
         with:
           toolchain: stable
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
 
       # The installer crate opts out of the workspace, so the main CI never
       # compiles or tests it — this is the only place its tests run in CI.
@@ -148,6 +150,8 @@ jobs:
         with:
           toolchain: stable
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
 
       # What Tauri needs to compile (webkit webview) and to bundle an AppImage.
       # Before `cargo test` too: the installer crate links tauri even for tests.
@@ -178,13 +182,6 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
 
-      # The payload now carries regent-voice-server, and building it runs
-      # bindgen. Without this the step failed with only "exit code 1" — the
-      # build inherited the Windows LIBCLANG_PATH from .cargo/config.toml.
-      # Same action release.yml uses, so the fix cannot drift between them.
-      - name: libclang for bindgen
-        uses: ./.github/actions/libclang
-
       - name: Build Regent Setup
         working-directory: src/regent-app/Installer
         run: sh scripts/build-setup.sh
@@ -192,7 +189,9 @@ jobs:
       - name: Locate the artifact
         id: artifact
         run: |
-          appimage=$(find src/regent-app/Installer/src-tauri/target/release/bundle/appimage -name '*.AppImage' | head -1)
+          # Tauri keeps its own packing tools in a folder below, as AppImages too.
+          appimage=$(find src/regent-app/Installer/src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -1)
+          test -n "$appimage"
           echo "path=$appimage" >> "$GITHUB_OUTPUT"
 
       # A checksum beside the AppImage so anyone downloading it from the

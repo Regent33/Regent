@@ -6,7 +6,17 @@
 // safety gate. Off-shape → null spec; the caption/log still get the cleaned
 // prose. `stripPresentTail` keeps a half-streamed block out of the live caption.
 
+import type { FigureSpec } from './figure';
+import type { FractionSpec } from './fraction';
+import type { GridSpec } from './grid';
+import type { NumberLineSpec } from './numberLine';
+import type { MoreSpec } from './kinds';
+import type { NewSpec } from './presentNew';
+import type { SpaceSpec } from './presentSpace';
+import type { PresentBar, PresentClass, PresentState } from './presentMore';
+import type { StepsSpec } from './steps';
 import { validate } from './presentValidate';
+import { closeSpecFence, objectEnd } from './specFence';
 
 export type PresentNode = { id: string; label: string };
 export type PresentEdge = { from: string; to: string; label?: string };
@@ -29,7 +39,18 @@ export type PresentSpec =
   | { type: 'pie'; title: string; slices: PresentSlice[] }
   | { type: 'sequence'; title: string; messages: PresentMessage[] }
   | { type: 'journey'; title: string; sections: PresentJourneySection[] }
-  | { type: 'quadrant'; title: string; xAxis: [string, string]; yAxis: [string, string]; points: PresentPoint[] };
+  | { type: 'quadrant'; title: string; xAxis: [string, string]; yAxis: [string, string]; points: PresentPoint[] }
+  | PresentState
+  | PresentClass
+  | PresentBar
+  | GridSpec
+  | FractionSpec
+  | NumberLineSpec
+  | StepsSpec
+  | FigureSpec
+  | NewSpec
+  | SpaceSpec
+  | MoreSpec;
 
 // Every fenced block, whatever the language tag (```present / ```json / ```).
 const FENCE_RE = /```[a-zA-Z]*[ \t]*\r?\n?([\s\S]*?)```/g;
@@ -38,7 +59,8 @@ const FENCE_RE = /```[a-zA-Z]*[ \t]*\r?\n?([\s\S]*?)```/g;
  * first — the spec goes at the end) then a bare trailing JSON object; the strict
  * validator gates, so a real code block simply won't parse as a spec. Returns
  * the spec (or null) and the reply with that block removed. */
-export function extractPresentSpec(reply: string): { spec: PresentSpec | null; text: string } {
+export function extractPresentSpec(raw: string): { spec: PresentSpec | null; text: string } {
+  const reply = closeSpecFence(raw);
   const blocks: Array<{ start: number; end: number; body: string }> = [];
   FENCE_RE.lastIndex = 0;
   for (let m = FENCE_RE.exec(reply); m !== null; m = FENCE_RE.exec(reply)) {
@@ -47,10 +69,16 @@ export function extractPresentSpec(reply: string): { spec: PresentSpec | null; t
   for (let i = blocks.length - 1; i >= 0; i--) {
     const spec = tryParse(blocks[i].body);
     if (spec) {
-      const text = (reply.slice(0, blocks[i].start) + reply.slice(blocks[i].end)).replace(/\s+$/, '');
+      const text = (reply.slice(0, blocks[i].start) + reply.slice(blocks[i].end)).trim();
       return { spec, text: stripToolCallNoise(text) };
     }
   }
+  return bareSpec(reply);
+}
+
+/** A diagram written without a block around it, at the start or the end of a
+ * reply, and the reply without it. */
+export function bareSpec(reply: string): { spec: PresentSpec | null; text: string } {
   // A bare LEADING object (no fence). The prompt tells the model to lead with
   // the spec, and weaker voice models routinely drop the fence — the trailing
   // scan below can never match those, because the spoken explanation follows
@@ -109,32 +137,12 @@ function parseFirstObject(body: string): unknown {
   }
 }
 
-/** Index of the `}` that closes the object opening at `start`, or -1 if it never
- * closes (still streaming / broken). String-aware: a brace inside a JSON string
- * does not open or close the object. */
-function objectEnd(s: string, start: number): number {
-  let depth = 0;
-  let inStr = false;
-  let esc = false;
-  for (let i = start; i < s.length; i++) {
-    const ch = s[i];
-    if (inStr) {
-      if (esc) esc = false;
-      else if (ch === '\\') esc = true;
-      else if (ch === '"') inStr = false;
-    } else if (ch === '"') inStr = true;
-    else if (ch === '{') depth += 1;
-    else if (ch === '}' && --depth === 0) return i;
-  }
-  return -1;
-}
-
 /** For the STREAMING caption: drop a partial/complete spec block so half-written
  * JSON never shows mid-stream, then scrub any printed tool call out of what's
  * left. Two steps because a tool call can sit BEFORE the spec fence, where the
  * tail cut can't reach it. */
 export function stripPresentTail(live: string): string {
-  return stripToolCallNoise(stripSpecTail(live));
+  return stripToolCallNoise(stripSpecTail(closeSpecFence(live)));
 }
 
 /** Remove any brace-balanced object that is really a tool call the model PRINTED
