@@ -20,10 +20,10 @@ fn configured_mode_accepts_matching_basic_and_rejects_others() {
 }
 
 #[test]
-fn unconfigured_mode_accepts_anything() {
+fn without_a_password_nothing_is_let_in() {
     let adapter = AzureDevOpsAdapter::new(None, None, "pat", "https://x");
-    assert!(adapter.verify(b"{}", None, None));
-    assert!(adapter.verify(b"{}", Some("anything"), None));
+    assert!(!adapter.verify(b"{}", None, None));
+    assert!(!adapter.verify(b"{}", Some("anything"), None));
 }
 
 #[test]

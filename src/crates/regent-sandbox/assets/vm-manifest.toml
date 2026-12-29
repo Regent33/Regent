@@ -1,0 +1,7 @@
+# Input for the local x86_64 HCS test image. No silent download.
+# The developer supplies the locally installed kernel and built guest separately.
+[alpine]
+version = "3.24.4"
+url = "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-minirootfs-3.24.4-x86_64.tar.gz"
+size = 3704088
+sha256 = "cdaa38cb8de3537967ee5b6c9b6cd00cc962da2b018e6eea48696bb274923012"

@@ -14,12 +14,17 @@ import type { IRpcClient } from "@shared/kernel/contracts.ts";
 import { err, failure, ok, type Result } from "@shared/kernel/result.ts";
 import { buildEnv } from "./env.ts";
 
-// Grace window for the deacon to drain on stdin EOF before we force-kill it.
-// A healthy one-shot exits in <100ms; this only fires when the deacon is stuck
-// (slow init, AV scan of the freshly-built exe, store-lock deadlock). Without
-// it, close() waited on `exit` forever → the CLI hung until an external 60s
-// SIGKILL with no output.
+// Grace window for a deacon that never said a word: stuck in its start (AV scan
+// of the freshly-built exe, store-lock deadlock). Then it is force-killed.
+// Without it, close() waited on `exit` forever → the CLI hung until an external
+// 60s SIGKILL with no output.
 const CLOSE_GRACE_MS = 2_000;
+
+// One that did answer goes over the chat for what is worth remembering, some
+// seconds of work. It leaves by itself, within 40 s whatever happens, so nobody
+// waits for it. It was killed after two: 32 of 60 of those looks were paid for
+// and lost (2026-12-28). One with nothing to do is gone sooner than this.
+const LEAVE_IT_MS = 150;
 
 // Cap on retained early stderr — enough for a fatal line plus a little context,
 // small enough that a long-lived healthy deacon never accumulates its logs.
@@ -41,27 +46,38 @@ export function ensureHome(home: string): Result<null> {
     mkdirSync(home, { recursive: true });
     return ok(null);
   } catch (cause) {
-    return err(failure("deacon-spawn", `create REGENT_HOME ${home}`, cause));
+    return err(failure("deacon-spawn", `Regent's folder can't be made: ${home}`, cause));
   }
 }
 
 /**
  * Spawn one deacon binary and wire an RpcClient to its stdio. Does NOT health-
  * probe — the caller does that and closes the returned client if it fails.
+ * `extra` goes on top of the normal environment.
  */
-export function spawnDeaconChild(deaconPath: string, home: string): Result<SpawnedDeacon> {
+export function spawnDeaconChild(
+  deaconPath: string,
+  home: string,
+  extra: Readonly<Record<string, string>> = {},
+): Result<SpawnedDeacon> {
   let child: ChildProcess;
   try {
     // stderr piped (not "inherit"/"ignore"): we drain it ourselves so the pipe
     // never blocks the child, keep a bounded snapshot for diagnostics, and keep
     // it off the terminal so Ink's frame erase stays in sync.
-    child = spawn(deaconPath, [], { stdio: ["pipe", "pipe", "pipe"], env: buildEnv(home) });
+    child = spawn(deaconPath, [], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...buildEnv(home), ...extra },
+      // Else Windows ends it together with us (see LEAVE_IT_MS).
+      detached: true,
+      windowsHide: true,
+    });
   } catch (cause) {
-    return err(failure("deacon-spawn", `spawn deacon ${deaconPath}`, cause));
+    return err(failure("deacon-spawn", `the engine can't be started: ${deaconPath}`, cause));
   }
   if (!child.stdout || !child.stdin || !child.stderr) {
     child.kill();
-    return err(failure("deacon-spawn", "deacon stdio pipes were not created"));
+    return err(failure("deacon-spawn", "the engine started without its pipes"));
   }
 
   let captured = "";
@@ -76,6 +92,9 @@ export function spawnDeaconChild(deaconPath: string, home: string): Result<Spawn
   });
   // A force-killed child's stderr pipe can emit EPIPE; swallow it (we're done).
   child.stderr.on("error", () => {});
+  // An engine that can't start closes its stdin before the first question. The
+  // write reports that itself; without a listener Bun also prints our source.
+  child.stdin.on("error", () => {});
   // A bogus/non-executable candidate fails to launch AFTER spawn() returns, via
   // an async 'error' event. Without a listener that event throws (uncaught);
   // handle it, record why, and destroy stdout so a pending health probe rejects
@@ -86,13 +105,18 @@ export function spawnDeaconChild(deaconPath: string, home: string): Result<Spawn
   });
 
   const stdin = child.stdin;
-  const client = new RpcClient(child.stdout, stdin, () => closeChild(child, stdin));
+  let answered = false;
+  child.stdout.once("data", () => {
+    answered = true;
+  });
+  const close = () => closeChild(child, stdin, answered);
+  const client = new RpcClient(child.stdout, stdin, close);
   return ok({ client, earlyStderr: () => captured.trim() });
 }
 
-/** Graceful shutdown: signal stdin EOF, wait CLOSE_GRACE_MS for a clean drain,
- *  then force-kill so close() never hangs on a stuck deacon. */
-function closeChild(child: ChildProcess, stdin: Writable): Promise<void> {
+/** Graceful shutdown: signal stdin EOF and give it a moment. One that works is
+ *  then left to finish on its own, one that never answered is force-killed. */
+export function closeChild(child: ChildProcess, stdin: Writable, works: boolean): Promise<void> {
   return new Promise<void>((resolve) => {
     if (
       (child.exitCode !== null || child.signalCode !== null) &&
@@ -109,12 +133,17 @@ function closeChild(child: ChildProcess, stdin: Writable): Promise<void> {
       resolve();
     };
     child.once("close", finish);
-    // EOF → deacon drains and exits. If it doesn't within the grace window,
-    // force-kill so the CLI never hangs (bounded shutdown, not infinite wait).
-    const timer = setTimeout(() => {
-      child.kill();
-      finish();
-    }, CLOSE_GRACE_MS);
+    const timer = setTimeout(
+      () => {
+        if (works) {
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          child.unref();
+        } else child.kill();
+        finish();
+      },
+      works ? LEAVE_IT_MS : CLOSE_GRACE_MS,
+    );
     try {
       stdin.end();
     } catch {

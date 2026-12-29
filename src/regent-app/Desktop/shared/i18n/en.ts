@@ -11,8 +11,16 @@ import { skills } from './en/skills';
 import { cron } from './en/cron';
 import { artifacts } from './en/artifacts';
 import { profiles } from './en/profiles';
+import { board } from './en/board';
 import { graph } from './en/graph';
 import { workspace } from './en/workspace';
+import { create } from './en/create';
+import { fileLinks } from './en/fileLinks';
+import { jobs } from './en/jobs';
+import { effort } from './en/effort';
+import { appUpdate } from './en/appUpdate';
+import { commands } from './en/commands';
+import { turnError } from './en/turnError';
 
 export const en = {
   ...core,
@@ -25,6 +33,14 @@ export const en = {
   ...cron,
   ...artifacts,
   ...profiles,
+  ...board,
   ...graph,
   ...workspace,
+  ...create,
+  ...fileLinks,
+  ...jobs,
+  ...effort,
+  ...appUpdate,
+  ...commands,
+  ...turnError,
 } as const;

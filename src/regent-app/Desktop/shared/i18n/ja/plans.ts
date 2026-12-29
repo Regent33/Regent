@@ -1,0 +1,16 @@
+export const plans = {
+  title: '契約中のプラン',
+  name: 'ChatGPT プラン',
+  chatgpt: 'Go、Plus、Pro、Business のプランで、API キーなしで OpenAI のモデルを使えます。',
+  signIn: 'ChatGPT で続ける',
+  another: '別のアカウント',
+  waiting: 'ブラウザでサインインを完了してください。',
+  again: 'ページをもう一度開く',
+  signedIn: (who: string | undefined): string => `${who === undefined ? '' : `${who} で`}サインインしました。モデルは「モデル」ページで選べます。`,
+  usage: '使用量を管理',
+  signOut: 'サインアウト',
+  using: 'ChatGPT プランを使用中です。',
+  claude: 'Anthropic は、ほかのアプリがプランでサインインすることを認めていません。ただし Max、Ultra、Team には API キー用の月間クレジットが付きます。受け取ってから、下の Anthropic にキーを追加してください。',
+  google: 'Google も認めていません。ただし AI Pro と Ultra には API キー用の月間クレジットが付きます。受け取ってから、下の Google Gemini にキーを追加してください。',
+  how: '受け取り方',
+};

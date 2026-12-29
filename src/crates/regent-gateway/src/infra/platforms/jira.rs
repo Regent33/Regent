@@ -4,11 +4,11 @@
 //! agent replies by posting a comment via REST v3 (Atlassian Document Format).
 //!
 //! Verification: Jira can sign the raw body as `X-Hub-Signature: sha256=<hex>`
-//! (HMAC-SHA256). With a secret configured we require and constant-time-check it
-//! (fail closed); Jira webhooks are often *unsigned*, so with no secret we
-//! accept and rely on a secret webhook URL. Nothing here logs the secret/token.
+//! (HMAC-SHA256), checked in constant time. Without a secret nothing is let in:
+//! the adapter can then only send. Nothing here logs the secret/token.
 
-use crate::domain::contracts::{SendAuth, SendBody, SendRequest, WebhookAdapter};
+use super::when::written;
+use crate::domain::contracts::{SendAuth, SendBody, SendRequest, WebhookAdapter, WebhookRequest};
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
 use hmac::digest::KeyInit;
@@ -48,12 +48,9 @@ impl WebhookAdapter for JiraAdapter {
     }
 
     fn verify(&self, body: &[u8], signature: Option<&str>, _timestamp: Option<&str>) -> bool {
-        // Unsigned mode (no shared secret): Jira webhooks are often unsigned, so
-        // accept and rely on the webhook URL being secret.
         let Some(secret) = &self.webhook_secret else {
-            return true;
+            return false;
         };
-        // Signed mode: require `sha256=<hex>` and constant-time verify it.
         let Some(hex_part) = signature.and_then(|s| s.strip_prefix("sha256=")) else {
             return false;
         };
@@ -104,6 +101,7 @@ impl WebhookAdapter for JiraAdapter {
             chat_id: key.to_owned(),
             user_id: user.to_owned(),
             text: format!("[{event}] {key}: {detail}"),
+            private: false,
         }])
     }
 
@@ -125,18 +123,35 @@ impl WebhookAdapter for JiraAdapter {
                 "body": {
                     "type": "doc",
                     "version": 1,
-                    "content": [{
-                        "type": "paragraph",
-                        "content": [{ "type": "text", "text": message.text }]
-                    }]
+                    "content": paragraphs(&message.text)
                 }
             })),
         }
     }
 
+    fn written_at(&self, request: &WebhookRequest<'_>) -> Option<u64> {
+        written(request.body, "/timestamp")
+    }
+
     fn signature_header(&self) -> Option<&str> {
         Some("x-hub-signature")
     }
+
+    fn max_text(&self) -> usize {
+        30_000
+    }
+
+    fn hears_itself(&self) -> bool {
+        true
+    }
+}
+
+/// One paragraph a line. Jira refuses a document that has an empty text in it.
+fn paragraphs(text: &str) -> Vec<Value> {
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| json!({ "type": "paragraph", "content": [{ "type": "text", "text": line }] }))
+        .collect()
 }
 
 #[cfg(test)]

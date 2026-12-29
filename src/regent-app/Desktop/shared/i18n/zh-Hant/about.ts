@@ -1,0 +1,26 @@
+export const about = {
+  name: 'Regent',
+  version: '版本',
+  privacy: '你的金鑰、聊天和記憶都留在這台電腦上。使用線上模型時，你的問題會傳給它的服務商來回答；使用這台電腦上的模型時，內容不會傳到任何地方。Regent 不傳送使用資料。',
+  licence: '免費開源，MIT 授權。',
+  source: '原始碼',
+  issue: 'GitHub 上的問題',
+  news: '更新內容',
+  report: {
+    title: '回報問題',
+    hint: '儲存一個文字檔，可以附在錯誤回報裡。Regent 不會傳送任何內容。',
+    inside: '檔案裡有',
+    insideItems: [
+      'Regent 的版本和這台電腦的系統',
+      '你的設定，機密內容已隱藏',
+      'Regent 最近三天的記錄檔',
+    ],
+    outside: '不包含',
+    outsideItems: ['你的金鑰', '你的對話和記憶'],
+    note: '記錄檔裡可能出現你的檔案、資料夾和網站名稱。分享之前請先看過一遍。',
+    save: '儲存報告',
+    saving: '儲存中…',
+    saved: '報告已儲存',
+    show: '在資料夾中顯示',
+  },
+} as const;

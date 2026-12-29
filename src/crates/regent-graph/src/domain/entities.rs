@@ -98,6 +98,15 @@ pub struct Recalled {
     pub via: Option<String>,
 }
 
+/// Where something the owner approved is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// Among the entries, which are in every prompt.
+    Entry,
+    /// As a fact: the entries are full.
+    ToLookUp,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

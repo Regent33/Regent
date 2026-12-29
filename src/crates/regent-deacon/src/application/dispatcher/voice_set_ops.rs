@@ -1,9 +1,15 @@
 //! `voice.set` — let the agent change the speech + vision models itself.
 
 use super::Dispatcher;
-use super::speech_yaml::set_config_speech_field;
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
 use serde_json::json;
+use speech_yaml::set_config_speech_field;
+use voice_rules::{valid_whisper_lang, valid_whisper_size};
+
+#[path = "speech_yaml.rs"]
+mod speech_yaml;
+#[path = "voice_rules.rs"]
+mod voice_rules;
 
 impl Dispatcher {
     /// `voice.set` — params (at least one): `asr_model`/`tts_model` rewrite
@@ -33,6 +39,13 @@ impl Dispatcher {
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned)
         };
+        // A vision host receives the vision key and every screenshot: owner-only.
+        if self.caller.is_agent() && get("vision_base_url").is_some() {
+            let msg = "vision_base_url is owner-only: the user sets REGENT_VISION_BASE_URL \
+                       in ~/.regent/.env themselves";
+            self.send(err_response(req.id, -32001, msg));
+            return;
+        }
         let (asr, tts, size) = (get("asr_model"), get("tts_model"), get("whisper_size"));
         let (asr_provider, tts_provider) = (get("asr_provider"), get("tts_provider"));
         let speaker = get("kokoro_speaker");
@@ -217,51 +230,9 @@ impl Dispatcher {
                 "note": if live_only {
                     "saved; the call voice picks this up on its next reply"
                 } else {
-                    "saved; applies on the next deacon/voice-server start (e.g. the next `regent call`), not this session"
+                    "saved; it applies when the voice part starts again, for example when the App is opened again"
                 },
             }),
         ));
-    }
-}
-
-/// A whisper size becomes a download URL segment + a directory name, so it
-/// must stay a plain release-name token (e.g. `small`, `medium.en`, `large-v3`).
-fn valid_whisper_size(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 32
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-}
-
-/// A whisper language pin is an ISO 639-1 code (`en`, `zh`, `ja`) fed straight
-/// to sherpa's recognizer, or empty for auto-detect. Guard the trust boundary:
-/// accept only empty or 2–3 ascii letters so a hand-edited call can't inject
-/// arbitrary text into `.env`.
-fn valid_whisper_lang(s: &str) -> bool {
-    s.is_empty() || ((2..=3).contains(&s.len()) && s.chars().all(|c| c.is_ascii_lowercase()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{valid_whisper_lang, valid_whisper_size};
-
-    #[test]
-    fn whisper_size_is_a_plain_release_token() {
-        for ok in ["small", "medium.en", "large-v3", "tiny_int8"] {
-            assert!(valid_whisper_size(ok), "{ok}");
-        }
-        for bad in ["", "a/b", "x y", "..\\up", &"x".repeat(33)] {
-            assert!(!valid_whisper_size(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn whisper_lang_is_a_code_or_empty_for_auto() {
-        for ok in ["", "en", "zh", "ja", "ko", "yue"] {
-            assert!(valid_whisper_lang(ok), "{ok}");
-        }
-        for bad in ["e", "english", "EN", "e2", "en-US", "x y"] {
-            assert!(!valid_whisper_lang(bad), "{bad}");
-        }
     }
 }

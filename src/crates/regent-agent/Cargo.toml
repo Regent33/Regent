@@ -11,7 +11,6 @@ regent-kernel = { path = "../regent-kernel" }
 regent-store = { path = "../regent-store" }
 regent-graph = { path = "../regent-graph" }
 regent-skills = { path = "../regent-skills" }
-regent-cron = { path = "../regent-cron" }
 regent-providers = { path = "../regent-providers" }
 regent-tools = { path = "../regent-tools" }
 or-core.workspace = true
@@ -23,5 +22,7 @@ tracing.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# `test-util` for `#[tokio::test(start_paused = true)]`: how long an answer waits.
+tokio = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true
 serde_json.workspace = true

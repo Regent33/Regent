@@ -11,7 +11,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 /// How many providers one request may attempt: the first, plus this many
-/// failover hops.
+/// failover hops. One that turns it down at once (no such model, no credit)
+/// doesn't count: see `walk.rs`.
 ///
 /// W2 — the amplification bound. Every provider call already retries internally
 /// (`run_with_retry`, 3 attempts), so an unbounded walk costs
@@ -40,6 +41,8 @@ const MAX_STATED_COOLDOWN: Duration = Duration::from_secs(5 * 60);
 pub struct FallbackHealth {
     cooldown: Duration,
     cooling_until: Mutex<HashMap<String, Instant>>,
+    strikes: Mutex<HashMap<String, u32>>,
+    unpaid: Mutex<HashMap<(String, u8), Instant>>,
 }
 
 impl Default for FallbackHealth {
@@ -54,7 +57,31 @@ impl FallbackHealth {
         Self {
             cooldown,
             cooling_until: Mutex::new(HashMap::new()),
+            strikes: Mutex::default(),
+            unpaid: Mutex::default(),
         }
+    }
+
+    pub(crate) fn no_credit(&self, slot: &(String, u8)) {
+        // It was ten minutes. A refusal costs a fifth of a second, and someone
+        // who has just added credit, or a key, waits for this.
+        let wait = self.cooldown.max(Duration::from_secs(60));
+        self.unpaid
+            .lock()
+            .unwrap()
+            .insert(slot.clone(), Instant::now() + wait);
+    }
+
+    pub(crate) fn paid(&self, slot: &(String, u8)) {
+        self.unpaid.lock().unwrap().remove(slot);
+    }
+
+    pub(crate) fn unpaid(&self, slot: &(String, u8)) -> bool {
+        self.unpaid
+            .lock()
+            .unwrap()
+            .get(slot)
+            .is_some_and(|until| *until > Instant::now())
     }
 
     pub(crate) fn cooling(&self, key: &str) -> bool {
@@ -84,7 +111,13 @@ impl FallbackHealth {
     /// chain came back while the provider was still refusing — one of the ways
     /// a single outage turned into repeated hits.
     pub(crate) fn failed_for(&self, key: &str, retry_after: Option<Duration>) {
-        let wait = retry_after.map_or(self.cooldown, |stated| stated.min(MAX_STATED_COOLDOWN));
+        let mut strikes = self.strikes.lock().unwrap();
+        let again = strikes.entry(key.to_owned()).or_default();
+        // A chain goes back to its first model once this is over, so one that
+        // stays down is asked less and less often.
+        let own = self.cooldown * 2u32.pow((*again).min(4));
+        *again += 1;
+        let wait = retry_after.map_or(own, |stated| stated.min(MAX_STATED_COOLDOWN));
         self.cooling_until
             .lock()
             .unwrap()
@@ -93,5 +126,6 @@ impl FallbackHealth {
 
     pub(crate) fn healthy(&self, key: &str) {
         self.cooling_until.lock().unwrap().remove(key);
+        self.strikes.lock().unwrap().remove(key);
     }
 }

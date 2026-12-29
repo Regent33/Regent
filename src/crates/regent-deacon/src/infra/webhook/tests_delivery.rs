@@ -83,7 +83,7 @@ async fn a_bare_react_targets_the_last_inbound_message_and_an_explicit_id_wins()
     sink.react(None, "OK").await.unwrap();
     assert_eq!(reactor.0.lock().unwrap()[0].1, None);
 
-    super::last_inbound::remember("stub", "react-chat", "m-42");
+    super::last_inbound::remember("stub", "react-chat", "m-42".into());
     sink.react(None, "OK").await.unwrap();
     assert_eq!(
         reactor.0.lock().unwrap()[1].1.as_deref(),
@@ -105,6 +105,9 @@ fn sink_for_resolves_known_platforms_and_rejects_the_rest() {
         .sink_for("stub:c1")
         .expect("known platform resolves");
     assert_eq!(sink.targets(), vec!["stub:c1".to_owned()]);
+    // A guest's conversation answers in the same chat.
+    let guests = delivery.sink_for("stub:c1#guest").expect("same chat");
+    assert_eq!(guests.targets(), vec!["stub:c1".to_owned()]);
     // Unknown platform and malformed keys → no sink (falls back to CLI).
     assert!(delivery.sink_for("nope:c1").is_none());
     assert!(delivery.sink_for("nocolon").is_none());
@@ -128,9 +131,9 @@ async fn sync_reply_returns_the_reply_in_the_response_body() {
         reg,
         Arc::new(StubChat),
         allow_all_auth(),
-        test_home(),
         test_rate(),
         test_queue(),
+        test_seen(),
     );
     let req = Request::post("/webhook/sync")
         .header("x-stub-sig", "good")
@@ -157,9 +160,9 @@ async fn unauthorized_sender_gets_pairing_prompt_and_runs_no_turn() {
         reg,
         Arc::new(CountingChat(Arc::clone(&calls))),
         deny_auth(),
-        test_home(),
         test_rate(),
         test_queue(),
+        test_seen(),
     );
     let req = Request::post("/webhook/sync")
         .header("x-stub-sig", "good")
@@ -197,9 +200,9 @@ async fn rate_limited_sender_is_told_to_slow_down_and_runs_no_extra_turn() {
         reg,
         Arc::new(CountingChat(Arc::clone(&calls))),
         allow_all_auth(),
-        test_home(),
         Arc::new(RateLimiter::per_minute(1)),
         test_queue(),
+        test_seen(),
     );
     let body = |resp: axum::response::Response| async move {
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
@@ -207,16 +210,16 @@ async fn rate_limited_sender_is_told_to_slow_down_and_runs_no_extra_turn() {
             .unwrap();
         serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
     };
-    let req = || {
+    let req = |body: &'static str| {
         Request::post("/webhook/sync")
             .header("x-stub-sig", "good")
-            .body(axum::body::Body::from("{}"))
+            .body(axum::body::Body::from(body))
             .unwrap()
     };
 
-    let first = body(app.clone().oneshot(req()).await.unwrap()).await;
+    let first = body(app.clone().oneshot(req("1")).await.unwrap()).await;
     assert_eq!(first["text"], "ok", "first message runs a turn");
-    let second = body(app.oneshot(req()).await.unwrap()).await;
+    let second = body(app.oneshot(req("2")).await.unwrap()).await;
     assert!(
         second["text"]
             .as_str()
@@ -229,6 +232,38 @@ async fn rate_limited_sender_is_told_to_slow_down_and_runs_no_extra_turn() {
         1,
         "only the first message runs a turn"
     );
+}
+
+/// Two people in one chat with different rights have two conversations, so a
+/// guest never reads the operator's.
+#[tokio::test]
+async fn an_operator_and_a_guest_get_separate_conversations() {
+    let operator = Arc::new(AuthPolicy::new(AuthSnapshot {
+        allowlist: ["sync:c1".to_owned()].into(),
+        ..Default::default()
+    }));
+    for (auth, key) in [(operator, "sync:c1"), (allow_all_auth(), "sync:c1#guest")] {
+        let mut reg = Registry::new();
+        reg.insert("sync".into(), Arc::new(SyncStubAdapter));
+        let app = router(
+            reg,
+            Arc::new(KeyChat),
+            auth,
+            test_rate(),
+            test_queue(),
+            test_seen(),
+        );
+        let req = Request::post("/webhook/sync")
+            .header("x-stub-sig", "good")
+            .body(axum::body::Body::from("{}"))
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["text"], key);
+    }
 }
 
 /// A `ChatService` whose `chat_keyed` blocks on a `Notify` until released —
@@ -268,26 +303,26 @@ async fn a_burst_beyond_the_pending_cap_gets_told_to_wait_and_runs_no_extra_turn
             release: Arc::clone(&release),
         }),
         allow_all_auth(),
-        test_home(),
         test_rate(),
         Arc::new(QueueGate::new(1)),
+        test_seen(),
     );
-    let req = || {
+    let req = |body: &'static str| {
         Request::post("/webhook/sync")
             .header("x-stub-sig", "good")
-            .body(axum::body::Body::from("{}"))
+            .body(axum::body::Body::from(body))
             .unwrap()
     };
 
     let first_app = app.clone();
-    let first = tokio::spawn(async move { first_app.oneshot(req()).await.unwrap() });
+    let first = tokio::spawn(async move { first_app.oneshot(req("1")).await.unwrap() });
     // Wait until the first request has actually entered chat_keyed (and is
     // therefore holding the gate's one slot) before firing the second.
     while calls.load(Ordering::SeqCst) == 0 {
         tokio::task::yield_now().await;
     }
 
-    let second = app.oneshot(req()).await.unwrap();
+    let second = app.oneshot(req("2")).await.unwrap();
     let bytes = axum::body::to_bytes(second.into_body(), usize::MAX)
         .await
         .unwrap();

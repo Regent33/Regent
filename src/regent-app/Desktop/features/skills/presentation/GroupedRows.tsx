@@ -1,5 +1,5 @@
 'use client';
-// Grouped section list shared by the Skills and Toolsets tabs: one uppercase
+// Grouped section list shared by the Skills and Toolsets tabs: one
 // heading per category, each followed by its rows (name + description left,
 // toggle right). Categories are pre-computed by the caller (see SkillsView) —
 // this component only buckets and renders.
@@ -17,13 +17,13 @@ export interface GroupedItem {
 function Row({ name, description, dimmed, toggle }: Omit<GroupedItem, 'category' | 'key'>) {
   return (
     <div
-      className={`flex items-center gap-3 rounded-md px-2.5 py-2 transition-colors hover:bg-hover ${
-        dimmed === true ? 'opacity-50' : ''
+      className={`flex items-start gap-3.5 py-2 ${
+        dimmed === true ? 'opacity-55' : ''
       }`}
     >
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-text-primary">{name}</p>
-        {description !== undefined && <p className="truncate text-xs text-text-tertiary">{description}</p>}
+        <p className="truncate text-[13.5px] font-[580] text-text-primary">{name}</p>
+        {description !== undefined && <p className="line-clamp-2 text-[12.5px]/[1.4] text-text-secondary">{description}</p>}
       </div>
       {toggle}
     </div>
@@ -33,14 +33,15 @@ function Row({ name, description, dimmed, toggle }: Omit<GroupedItem, 'category'
 export function GroupedRows({
   items,
   emptyLabel,
-  otherLast,
+  order,
 }: {
   items: readonly GroupedItem[];
   emptyLabel: string;
-  otherLast?: string;
+  /** How the groups are sorted. */
+  order: (a: string, b: string) => number;
 }) {
   if (items.length === 0) {
-    return <p className="px-3 py-4 text-xs text-text-tertiary">{emptyLabel}</p>;
+    return <p className="py-4 text-[13px] text-text-tertiary">{emptyLabel}</p>;
   }
 
   const groups = new Map<string, GroupedItem[]>();
@@ -50,20 +51,16 @@ export function GroupedRows({
     groups.set(item.category, list);
   }
 
-  const ordered = [...groups.entries()].sort(([a], [b]) => {
-    if (a === otherLast) return 1;
-    if (b === otherLast) return -1;
-    return a.localeCompare(b);
-  });
+  const ordered = [...groups.entries()].sort(([a], [b]) => order(a, b));
 
   return (
-    <div className="flex flex-col gap-5 p-3">
+    <div className="flex flex-col gap-5 pt-2">
       {ordered.map(([category, rows]) => (
         <section key={category}>
-          <h3 className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-text-tertiary">
+          <h3 className="pb-1 text-[13px] font-[550] text-text-tertiary">
             {category}
           </h3>
-          <div className="flex flex-col">
+          <div className="grid grid-cols-1 gap-x-6.5 min-[860px]:grid-cols-2">
             {rows.map(({ key, ...item }) => (
               <Row key={key} {...item} />
             ))}

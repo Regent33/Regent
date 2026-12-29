@@ -10,7 +10,7 @@
 
 use super::model::{DocFormat, DocumentSpec};
 use super::theme::{self, Theme};
-use super::{deck, docx, html, pdf, pptx, renderer, xlsx};
+use super::{authored, deck, docx, flow_docx, html, pdf, pptx, renderer, workbook_build, xlsx};
 use serde_json::json;
 
 /// What the caller must tell the model when the designed renderer was missing.
@@ -25,12 +25,29 @@ pub const FALLBACK_NOTE: &str = "the designed renderer was not found, so this fi
 pub async fn synthesize(spec: DocumentSpec) -> Result<(Vec<u8>, Option<String>), String> {
     let theme = theme::resolve(spec.theme.as_ref(), theme_seed(&spec));
     let designed = renderer::find_renderer().is_some();
+    if authored::is_authored(&spec) {
+        if designed {
+            return Ok((build_authored(&spec, &theme).await?, None));
+        }
+        if spec.title.is_none() && spec.sections.is_empty() && spec.slides.is_empty() {
+            return Err(format!(
+                "a document in `html` needs the designed renderer, and {FALLBACK_NOTE} Until \
+                 then, send `sections` (pdf, docx) or `slides` (pptx) instead"
+            ));
+        }
+    }
     let bytes = match spec.format {
         DocFormat::Pdf => build_pdf(&spec, &theme, designed).await,
         DocFormat::Pptx => build_pptx(&spec, &theme, designed).await,
         // Native by design, not by fallback — these two carry no renderer path.
         DocFormat::Docx => return Ok((run_native(spec, theme, docx::build).await?, None)),
-        DocFormat::Xlsx => return Ok((run_native(spec, theme, xlsx::build).await?, None)),
+        DocFormat::Xlsx => {
+            let build = |spec: &DocumentSpec, theme: &Theme| match &spec.workbook {
+                Some(book) => workbook_build::build(book),
+                None => xlsx::build(spec, theme),
+            };
+            return Ok((run_native(spec, theme, build).await?, None));
+        }
     }?;
     if !designed {
         tracing::warn!(format = spec.format.as_str(), "{FALLBACK_NOTE}");
@@ -38,14 +55,24 @@ pub async fn synthesize(spec: DocumentSpec) -> Result<(Vec<u8>, Option<String>),
     Ok((bytes, (!designed).then(|| FALLBACK_NOTE.to_owned())))
 }
 
+/// A document the model designed: the renderer lays its HTML out, and each format
+/// takes it from there.
+async fn build_authored(spec: &DocumentSpec, theme: &Theme) -> Result<Vec<u8>, String> {
+    match spec.format {
+        DocFormat::Pptx => renderer::render(&authored::job("pptx", spec, theme)).await,
+        DocFormat::Docx => {
+            let layout = renderer::render(&authored::job("measure", spec, theme)).await?;
+            tokio::task::spawn_blocking(move || flow_docx::build(&layout))
+                .await
+                .map_err(|join| format!("generation task failed: {join}"))?
+        }
+        _ => renderer::render(&authored::job("pdf", spec, theme)).await,
+    }
+}
+
 async fn build_pdf(spec: &DocumentSpec, theme: &Theme, designed: bool) -> Result<Vec<u8>, String> {
     if designed {
-        // Model-authored markup wins over the built-in template: the whole
-        // point of the escape hatch is that the model owns the layout.
-        let html = match spec.html.as_deref() {
-            Some(raw) => super::authored::as_document(super::authored::usable_html(raw)?),
-            None => html::report(spec, theme)?,
-        };
+        let html = html::report(spec, theme)?;
         renderer::render(&json!({ "kind": "pdf", "html": html })).await
     } else {
         run_native(spec.clone(), theme.clone(), |spec, _| pdf::build(spec)).await

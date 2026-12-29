@@ -3,8 +3,8 @@
 // {path, abs, mime, kind, text?, data_base64?} (artifacts_ops.rs::get_artifact).
 // Text/images are inlined only under the backend's size caps (256 KB text,
 // 5 MB image); anything larger, or any other kind, comes back with `abs`
-// only — the caller falls back to metadata + copy-path. Traversal-unsafe or
-// missing paths arrive as a JSON-RPC error, surfaced verbatim.
+// only, and its view reads the bytes itself (data/artifactFile.ts).
+// Traversal-unsafe or missing paths arrive as a JSON-RPC error, surfaced verbatim.
 import { useEffect, useState } from 'react';
 import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
 import type { ArtifactKind } from '@/features/artifacts/viewmodels/useArtifactsList';
@@ -33,7 +33,8 @@ function toDetail(value: unknown): ArtifactDetail | undefined {
   if (path === undefined || abs === undefined || mime === undefined) return undefined;
   return {
     path,
-    abs,
+    // Windows' own long form (`\\?\C:\x`) means nothing to a person, and Explorer refuses it.
+    abs: abs.replace(/^\\\\\?\\(?!UNC)/, ''),
     mime,
     kind: v.kind === 'text' || v.kind === 'image' ? v.kind : 'other',
     text: typeof v.text === 'string' ? v.text : undefined,

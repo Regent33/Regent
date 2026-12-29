@@ -5,8 +5,10 @@
 // localStorage (shared/infrastructure/camera) — Butler reads it.
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '@/shared/i18n/t';
-import { Button } from '@/shared/ui/Button';
 import { FieldRow, SelectField } from '@/features/settings/presentation/primitives';
+import { MediaGrantControl } from '@/features/settings/presentation/MediaGrantControl';
+import { useMediaGrant } from '@/features/settings/viewmodels/useMediaGrant';
+import { mediaFailureMessage } from '@/shared/infrastructure/mediaAccess';
 import {
   type CameraDevice,
   enumerateCameras,
@@ -31,15 +33,7 @@ export function CameraPicker() {
     void refresh();
   }, [refresh]);
 
-  const grant = useCallback(async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      for (const track of stream.getTracks()) track.stop();
-      await refresh();
-    } catch {
-      // Denied — leave the enable prompt; Butler works camera-less anyway.
-    }
-  }, [refresh]);
+  const { problem, grant } = useMediaGrant('camera', refresh);
 
   const pick = (id: string) => {
     setSelected(id);
@@ -49,12 +43,15 @@ export function CameraPicker() {
   return (
     <FieldRow
       label={s.cameraLabel}
-      description={s.cameraHint}
+      description={problem === undefined ? s.cameraHint : mediaFailureMessage('camera', problem)}
       control={
         needsGrant ? (
-          <Button size="sm" onClick={grant}>
-            {s.cameraGrant}
-          </Button>
+          <MediaGrantControl
+            kind="camera"
+            label={s.cameraGrant}
+            problem={problem}
+            onGrant={() => void grant()}
+          />
         ) : (
           <SelectField
             label={s.cameraLabel}

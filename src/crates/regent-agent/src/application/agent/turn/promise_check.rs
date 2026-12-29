@@ -50,7 +50,8 @@ pub(super) fn promises_action(content: &str) -> bool {
     // "Let me know if…" is a sign-off, not a promise, and it is far too common
     // to leave matching "let me ". Removed before the search so a real promise
     // in the same breath ("I'll build the deck. Let me know if…") still counts.
-    let lower = trimmed.to_lowercase().replace("let me know", "");
+    let lower = trimmed.to_lowercase().replace('\u{2019}', "'");
+    let lower = lower.replace("let me know", "");
     PROMISES.iter().any(|phrase| lower.contains(phrase))
 }
 
@@ -73,6 +74,8 @@ mod tests {
         assert!(promises_action("Let me create that presentation now."));
         assert!(promises_action("I'm going to write the file."));
         assert!(promises_action("I will generate the deck."));
+        // As GPT-6 Luna writes it (2026-12-27).
+        assert!(promises_action("I\u{2019}ll open Paint for you."));
     }
 
     #[test]

@@ -81,12 +81,13 @@ VERSION_SURFACES = [
 
 
 def _proto_const(root: Path, rel: str) -> int:
-    return int(_re_group(_read(root, rel), r"CALL_PROTOCOL\s*=\s*(\d+)"))
+    return int(_re_group(_read(root, rel), r"CALL_PROTOCOL\s*(?::\s*u32\s*)?=\s*(\d+)"))
 
 
 PROTOCOL_SURFACES = [
     ("cli voiceServe.ts", "src/regent-cli/src/features/voice/cli/voiceServe.ts"),
     ("desktop protocol.ts", "src/regent-app/Desktop/shared/infrastructure/voice/protocol.ts"),
+    ("deacon facts.rs", "src/crates/regent-deacon/src/application/dispatcher/facts.rs"),
 ]
 
 

@@ -3,19 +3,26 @@
 //! work); restore rewinds tracked modifications/deletions and removes files the
 //! execute phase newly created. Outside a git repo, snapshot returns `None` so
 //! the harness degrades to report-only rather than guessing.
+//!
+//! Given the session's sandbox ([`GitCheckpoint::with_sandbox`]), every git
+//! call runs inside it, so a filter a sandboxed command planted runs
+//! sandboxed (sandbox critic r2 CR3).
 
+use super::host_git::DIFF_HEAD;
 use crate::application::Checkpoint;
 use async_trait::async_trait;
 use regent_kernel::RegentError;
+use regent_sandbox::Wrap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use std::sync::Mutex;
-use tokio::process::Command;
+use std::sync::{Arc, Mutex};
 
 /// Reverts via `git`, rooted at a workspace directory.
 pub struct GitCheckpoint {
     workspace: PathBuf,
+    /// Where git runs; `None` is the host.
+    sandbox: Option<Arc<dyn Wrap>>,
     /// Untracked files present at snapshot time. On restore, untracked files
     /// NOT in this set were created during execute and are removed.
     /// ponytail: assumes one snapshot→restore per instance (one harness run),
@@ -28,8 +35,16 @@ impl GitCheckpoint {
     pub fn new(workspace: impl Into<PathBuf>) -> Self {
         Self {
             workspace: workspace.into(),
+            sandbox: None,
             untracked_before: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Runs every git call inside `sandbox`.
+    #[must_use]
+    pub fn with_sandbox(mut self, sandbox: Arc<dyn Wrap>) -> Self {
+        self.sandbox = Some(sandbox);
+        self
     }
 
     /// Runs a git subcommand, returning stdout with only its trailing newline
@@ -39,13 +54,10 @@ impl GitCheckpoint {
     /// record and lost its space — re-opening, for whitespace-prefixed names,
     /// exactly the content-blind hole `-z` was added to close.
     async fn git(&self, args: &[&str]) -> Result<String, RegentError> {
-        let output = Command::new("git")
-            .args(args)
-            .current_dir(&self.workspace)
-            .output()
+        let output = super::host_git::run(&self.workspace, args, self.sandbox.as_deref())
             .await
-            .map_err(|e| ckpt_err(format!("git {}: {e}", args.join(" "))))?;
-        if !output.status.success() {
+            .map_err(ckpt_err)?;
+        if output.code != Some(0) {
             return Err(ckpt_err(format!(
                 "git {} failed: {}",
                 args.join(" "),
@@ -109,8 +121,9 @@ impl Checkpoint for GitCheckpoint {
         if !self.is_git_repo().await {
             return None;
         }
-        let status = self.git(&["status", "--porcelain", "-uall"]).await.ok()?;
-        let diff = self.git(&["diff", "HEAD"]).await.unwrap_or_default();
+        let status = ["status", "--porcelain", "-uall", "--ignore-submodules=all"];
+        let status = self.git(&status).await.ok()?;
+        let diff = self.git(DIFF_HEAD).await.unwrap_or_default();
         let mut hasher = DefaultHasher::new();
         // `--exclude-standard` (see `untracked`) already drops ignored paths,
         // so this reads new source files, not build output.
@@ -146,6 +159,11 @@ impl Checkpoint for GitCheckpoint {
     }
 
     async fn restore(&self, id: &str) -> Result<(), RegentError> {
+        // Only what `snapshot` returns, a hex commit id: it reaches `checkout`
+        // (and, sandboxed, a cmd.exe line).
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(ckpt_err(format!("{id:?} is not a checkpoint id")));
+        }
         // Restore tracked files (modified + deleted) to the snapshot state.
         self.git(&["checkout", id, "--", "."]).await?;
         // Remove files the execute phase newly created (untracked now, but not
@@ -168,169 +186,5 @@ impl Checkpoint for GitCheckpoint {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Runs a setup git command synchronously; returns false if git is missing
-    /// or the command fails (so the test self-skips in a gitless environment).
-    fn setup(dir: &std::path::Path, args: &[&str]) -> bool {
-        std::process::Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    }
-
-    #[tokio::test]
-    async fn restore_rewinds_edits_and_removes_new_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        // Self-skip when git isn't available / can't be configured.
-        if !setup(root, &["init", "-q"])
-            || !setup(root, &["config", "user.email", "t@t.t"])
-            || !setup(root, &["config", "user.name", "t"])
-            || !setup(root, &["config", "commit.gpgsign", "false"])
-        {
-            return;
-        }
-        std::fs::write(root.join("a.txt"), "original").unwrap();
-        assert!(setup(root, &["add", "-A"]));
-        assert!(setup(root, &["commit", "-q", "-m", "init"]));
-
-        let ckpt = GitCheckpoint::new(root);
-        let id = ckpt.snapshot().await.unwrap().expect("inside a git repo");
-
-        // Simulate an execute phase: modify a tracked file + create a new one.
-        std::fs::write(root.join("a.txt"), "clobbered").unwrap();
-        std::fs::write(root.join("b.txt"), "new file").unwrap();
-
-        ckpt.restore(&id).await.unwrap();
-
-        assert_eq!(
-            std::fs::read_to_string(root.join("a.txt")).unwrap(),
-            "original"
-        );
-        assert!(
-            !root.join("b.txt").exists(),
-            "a newly-created file is removed on revert"
-        );
-    }
-
-    #[tokio::test]
-    async fn snapshot_outside_git_degrades_to_none() {
-        let dir = tempfile::tempdir().unwrap();
-        let ckpt = GitCheckpoint::new(dir.path());
-        assert!(ckpt.snapshot().await.unwrap().is_none());
-    }
-
-    /// The fingerprint decides whether the harness re-runs the verify gate. A
-    /// blind spot here is not a missed optimisation — the stale RED stands and
-    /// `restore` then deletes the file the fix turn just corrected. `git status`
-    /// prints `?? path` whatever the file holds and `git diff HEAD` ignores
-    /// untracked paths entirely, so this is exactly the case that got missed.
-    #[tokio::test]
-    async fn fingerprint_sees_a_content_edit_to_an_untracked_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        if !setup(root, &["init", "-q"])
-            || !setup(root, &["config", "user.email", "t@t.t"])
-            || !setup(root, &["config", "user.name", "t"])
-            || !setup(root, &["config", "commit.gpgsign", "false"])
-        {
-            return;
-        }
-        std::fs::write(root.join("a.txt"), "original").unwrap();
-        assert!(setup(root, &["add", "-A"]));
-        assert!(setup(root, &["commit", "-q", "-m", "init"]));
-
-        let ckpt = GitCheckpoint::new(root);
-
-        // The execute turn creates a new file — never staged, so untracked.
-        std::fs::write(root.join("new_mod.rs"), "fn broken( {").unwrap();
-        let after_create = ckpt.fingerprint().await.expect("inside a git repo");
-
-        // The fix turn edits that same untracked file. Nothing about its
-        // git STATUS changes; only its contents do.
-        std::fs::write(root.join("new_mod.rs"), "fn fixed() {}").unwrap();
-        let after_fix = ckpt.fingerprint().await.unwrap();
-
-        assert_ne!(
-            after_create, after_fix,
-            "an edit to an untracked file must move the fingerprint, or the              harness skips the gate and reverts a tree the fix just made green"
-        );
-
-        // And an untouched tree must still compare equal, or the optimisation
-        // never fires at all.
-        assert_eq!(after_fix, ckpt.fingerprint().await.unwrap());
-    }
-
-    /// git C-quotes non-ASCII paths by default, so the untracked list came back
-    /// as the literal `"caf\303\251.rs"` — a path that resolves to nothing. The
-    /// fingerprint then hashed its unreadable marker instead of the contents,
-    /// which is exactly the blind spot it exists to close, narrowed to files
-    /// with accented or CJK names.
-    #[tokio::test]
-    async fn fingerprint_sees_an_edit_to_an_untracked_non_ascii_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        if !setup(root, &["init", "-q"])
-            || !setup(root, &["config", "user.email", "t@t.t"])
-            || !setup(root, &["config", "user.name", "t"])
-            || !setup(root, &["config", "commit.gpgsign", "false"])
-        {
-            return;
-        }
-        std::fs::write(root.join("a.txt"), "original").unwrap();
-        assert!(setup(root, &["add", "-A"]));
-        assert!(setup(root, &["commit", "-q", "-m", "init"]));
-
-        let ckpt = GitCheckpoint::new(root);
-        std::fs::write(root.join("café.rs"), "fn broken( {").unwrap();
-        let before = ckpt.fingerprint().await.expect("inside a git repo");
-        std::fs::write(root.join("café.rs"), "fn fixed() {}").unwrap();
-
-        assert_ne!(
-            before,
-            ckpt.fingerprint().await.unwrap(),
-            "a C-quoted path must still resolve, or the gate is blind again"
-        );
-    }
-
-    /// git sorts 0x20 first, so a file named " leading.txt" is deterministically
-    /// the FIRST record — and a `.trim()` over the whole stdout buffer ate that
-    /// space, leaving a path that resolves to nothing. Same blind spot as the
-    /// C-quoting one, just moved next door.
-    #[tokio::test]
-    async fn fingerprint_sees_an_edit_to_a_path_beginning_with_whitespace() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        if !setup(root, &["init", "-q"])
-            || !setup(root, &["config", "user.email", "t@t.t"])
-            || !setup(root, &["config", "user.name", "t"])
-            || !setup(root, &["config", "commit.gpgsign", "false"])
-        {
-            return;
-        }
-        std::fs::write(root.join("a.txt"), "original").unwrap();
-        assert!(setup(root, &["add", "-A"]));
-        assert!(setup(root, &["commit", "-q", "-m", "init"]));
-
-        let ckpt = GitCheckpoint::new(root);
-        std::fs::write(root.join(" leading.txt"), "v1").unwrap();
-        let before = ckpt.fingerprint().await.expect("inside a git repo");
-        std::fs::write(root.join(" leading.txt"), "v2 entirely different").unwrap();
-
-        assert_ne!(
-            before,
-            ckpt.fingerprint().await.unwrap(),
-            "a leading space must survive, or the gate is blind for that file"
-        );
-    }
-
-    #[tokio::test]
-    async fn fingerprint_outside_git_is_none_so_the_gate_always_runs() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(GitCheckpoint::new(dir.path()).fingerprint().await.is_none());
-    }
-}
+#[path = "checkpoint_tests.rs"]
+mod tests;

@@ -10,17 +10,17 @@
 //! fixture of its own. `LIGHT_PINNED`'s own shape is checked here, pure.
 
 use super::super::prompt_lines::{VOICE_SESSION_ENV, voice_flag_enabled};
-use super::{LIGHT_PINNED, must_stay_resident, unearned};
+use super::tool_residency::{LIGHT_PINNED, must_stay_resident, unearned};
 
 // ADR-038 P0(b): the light profile's pinned set must be a strict subset of
 // what a real config-pinned session keeps resident — narrower on purpose
-// (that's the whole savings) — and must always include the escalation
-// trigger so P2's routing (not yet built) has something to route on.
+// (that's the whole savings) — and must always include `code_task`, the way
+// into a session that edits code.
 #[test]
-fn light_pinned_is_the_minimal_escalation_safe_set() {
+fn light_pinned_is_minimal_and_has_the_way_to_code() {
     assert!(
         LIGHT_PINNED.contains(&"code_task"),
-        "escalation trigger stays visible"
+        "the way to code stays visible"
     );
     // Grew from 6 as owner repros proved direct recall/media/skill discovery
     // load-bearing, then to 12 when board tracking became unconditional (owner
@@ -30,11 +30,13 @@ fn light_pinned_is_the_minimal_escalation_safe_set() {
     // schema is cheap enough to make that a real trade rather than a wish —
     // and to 14 when an owner repro showed computer_use hidden until they
     // reminded the model it existed.
+    // And to 20 with the tools that look at files, change them and run a command:
+    // every other benchmark run made a model call only to fetch them (2026-12-28).
     // Keep a hard ceiling so "light" cannot silently become full — raise it only
     // for a tool the profile genuinely cannot work without.
     assert!(
-        LIGHT_PINNED.len() <= 14,
-        "the light set stays small (at most 14 pinned tools)"
+        LIGHT_PINNED.len() <= 20,
+        "the light set stays small (at most 20 pinned tools)"
     );
     for required in [
         "memory",
@@ -50,6 +52,9 @@ fn light_pinned_is_the_minimal_escalation_safe_set() {
         // cannot depend on a hop weak models skip.
         "kanban",
         "delegate_task",
+        "read_file",
+        "write_file",
+        "terminal",
     ] {
         assert!(
             LIGHT_PINNED.contains(&required),
@@ -67,16 +72,23 @@ fn light_pinned_is_the_minimal_escalation_safe_set() {
 fn voice_sessions_keep_direct_media_and_app_control_tools_resident() {
     assert_eq!(VOICE_SESSION_ENV, "REGENT_VOICE");
     let voice_session = voice_flag_enabled(Some("1"));
-    for tool in ["play", "control_app"] {
-        assert!(must_stay_resident(tool, voice_session), "{tool}");
-        assert!(!must_stay_resident(tool, false), "{tool}");
+    for tool in [
+        "play",
+        "show_media",
+        "control_app",
+        "point_at",
+        "camera_capture",
+        "vision_analyze",
+    ] {
+        assert!(must_stay_resident(tool, voice_session, false), "{tool}");
+        assert!(!must_stay_resident(tool, false, false), "{tool}");
     }
-    assert!(must_stay_resident("kanban", false));
+    assert!(must_stay_resident("kanban", false, false));
     assert!(
-        must_stay_resident("computer_use", false),
+        must_stay_resident("computer_use", false, false),
         "an enabled automation tool must not disappear behind load_tools in any profile"
     );
-    assert!(!must_stay_resident("create_document", true));
+    assert!(!must_stay_resident("create_document", true, false));
 }
 
 /// The measured pathology, as a test: a tool used a handful of times across
