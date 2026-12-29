@@ -1,13 +1,14 @@
 // Idle-onset detection and utterance capture/endpointing for the VAD loop.
 // Mutates the shared LoopState; callLoop.ts starts the turn when
 // handleCaptureFrame returns a finished utterance.
+import { SHORTEST_PAUSE_MS, type Said, turnIsOver } from '../domain/answerWindow';
 import {
   adaptNoiseFloor,
   confirmsSpeechWindow,
   isSpeechLikeFrame,
   isStationaryNonSpeech,
   isStationaryNoise,
-  shouldEndUtterance,
+  MAX_UTTERANCE_FRAMES,
 } from '@/features/butler/domain/vad';
 import {
   type LoopState,
@@ -19,6 +20,9 @@ import {
   USER_LEVEL_RATIO,
   average,
 } from '@/features/butler/data/loopState';
+
+/** One frame at Chromium's usual 48 kHz. */
+const FRAME_MS = 2048 / 48;
 
 /** Not speaking yet: learn room tone, keep a pre-roll, confirm speech onset. */
 export function handleIdleFrame(s: LoopState, d: Float32Array, rms: number, gate: number): void {
@@ -36,7 +40,9 @@ export function handleIdleFrame(s: LoopState, d: Float32Array, rms: number, gate
   }
   if (confirmsSpeechWindow(s.onsetLevels, s.onsetSpeechLike, gate, ONSET_ACTIVE_FRAMES)) {
     s.speaking = true;
-    s.voiced = s.onsetLevels.filter((level) => level > gate).length;
+    // Too quiet to be them counts for nothing, here as in what follows.
+    const least = Math.max(gate, s.userLevel * USER_LEVEL_RATIO);
+    s.voiced = s.onsetLevels.filter((level) => level > least).length;
     s.silence = 0;
     s.buf = s.preRoll;
     s.preRoll = [];
@@ -65,6 +71,8 @@ export function handleCaptureFrame(
   d: Float32Array,
   rms: number,
   sustain: number,
+  rate = 0,
+  said: (frames: Float32Array[]) => Said = () => 'unknown',
 ): Float32Array[] | null {
   s.buf.push(new Float32Array(d));
   if (rms > sustain) {
@@ -124,7 +132,10 @@ export function handleCaptureFrame(
     s.noiseFloor = adaptNoiseFloor(s.noiseFloor, rms, true);
     s.silence += 1;
   }
-  if (!shouldEndUtterance(s.silence, s.buf.length, s.voiced)) return null;
+  const frameMs = rate > 0 ? (1000 * d.length) / rate : FRAME_MS;
+  const quietMs = s.silence * frameMs;
+  const over = quietMs >= SHORTEST_PAUSE_MS && turnIsOver(said(s.buf), quietMs, s.voiced * frameMs);
+  if (!over && s.buf.length < MAX_UTTERANCE_FRAMES) return null;
   s.speaking = false;
   s.silence = 0;
   const utterance = s.buf;

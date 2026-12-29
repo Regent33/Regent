@@ -4,7 +4,8 @@
 // returns its masked form; env.unset removes it. Writes are optimistic and
 // re-sync from env.list on any error; failures surface verbatim.
 import { useCallback, useEffect, useState } from 'react';
-import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { deaconRead, deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { type KeyHint, toKeyHint } from '@/features/settings/domain/keyHint';
 
 export type KeyGroup =
   | 'llm'
@@ -15,7 +16,8 @@ export type KeyGroup =
   | 'vision'
   | 'image'
   | 'video'
-  | 'integrations';
+  | 'integrations'
+  | 'gatekeeper';
 export type ApiKeySectionGroup = Exclude<KeyGroup, 'messaging'>;
 
 const GROUPS: readonly KeyGroup[] = [
@@ -28,19 +30,23 @@ const GROUPS: readonly KeyGroup[] = [
   'image',
   'video',
   'integrations',
+  'gatekeeper',
 ];
 // `visibleApiKeys` filters to exactly this list, so a group the deacon emits
 // and this array omits is a row that silently disappears from the page — which
 // is how the media rows went missing in the first place.
+// In order of need: what Regent can't answer without, what it uses every day,
+// then extras.
 export const API_KEY_GROUPS: readonly ApiKeySectionGroup[] = [
   'llm',
-  'local',
-  'search',
-  'speech',
   'vision',
+  'speech',
+  'search',
+  'local',
   'image',
   'video',
   'integrations',
+  'gatekeeper',
 ];
 
 export interface EnvKey {
@@ -51,21 +57,34 @@ export interface EnvKey {
   // Which collapsible section the row belongs to. Missing/unknown (an older
   // deacon that predates grouping) falls back to 'llm' — one flat list.
   readonly group: KeyGroup;
+  /** What the key looks like and where to get it (model provider keys). */
+  readonly hint?: KeyHint;
 }
 
 export function visibleApiKeys(keys: readonly EnvKey[]): readonly EnvKey[] {
   return keys.filter((key) => API_KEY_GROUPS.includes(key.group as ApiKeySectionGroup));
 }
 
+/** Keys you have come before ones you don't. Applied when the list loads, so
+ * a row never jumps away while you save it. */
+export function savedFirst(keys: readonly EnvKey[]): readonly EnvKey[] {
+  return [...keys].sort((a, b) => Number(b.set) - Number(a.set));
+}
+
 export interface ApiKeysState {
   readonly keys: readonly EnvKey[];
   readonly loading: boolean;
+  /** The list itself could not be read. */
   readonly error?: string;
+  /** Saving or removing one key failed. The list is still there. */
+  readonly failed?: string;
   readonly savingName?: string;
   readonly save: (name: string, value: string) => void;
   readonly remove: (name: string) => void;
   /** Swap numbered slot N into the base var — "which key is active". */
   readonly activate: (name: string, slot: number) => void;
+  /** Re-read env.list (after a key moved between vars). */
+  readonly refresh: () => void;
 }
 
 export function toKey(value: unknown): EnvKey | undefined {
@@ -80,6 +99,7 @@ export function toKey(value: unknown): EnvKey | undefined {
     set: v.set === true,
     masked: typeof v.masked === 'string' ? v.masked : undefined,
     group,
+    hint: toKeyHint(v.hint),
   };
 }
 
@@ -87,6 +107,7 @@ export function useApiKeys(): ApiKeysState {
   const [keys, setKeys] = useState<readonly EnvKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [failed, setFailed] = useState<string>();
   const [savingName, setSavingName] = useState<string>();
   const [reload, setReload] = useState(0);
 
@@ -95,10 +116,7 @@ export function useApiKeys(): ApiKeysState {
       setLoading(false);
       return;
     }
-    let alive = true;
-    setLoading(true);
-    void deaconRequest('env.list', {}).then((result) => {
-      if (!alive) return;
+    return deaconRead('env.list', {}, (result) => {
       if (!result.ok) {
         setError(result.error.message);
         setLoading(false);
@@ -106,13 +124,10 @@ export function useApiKeys(): ApiKeysState {
       }
       const v = (result.value ?? {}) as Record<string, unknown>;
       const list = Array.isArray(v.keys) ? v.keys : [];
-      setKeys(list.map(toKey).filter((k): k is EnvKey => k !== undefined));
+      setKeys(savedFirst(list.map(toKey).filter((k): k is EnvKey => k !== undefined)));
       setError(undefined);
       setLoading(false);
     });
-    return () => {
-      alive = false;
-    };
   }, [reload]);
 
   const refetch = useCallback(() => setReload((n) => n + 1), []);
@@ -120,11 +135,11 @@ export function useApiKeys(): ApiKeysState {
   const save = useCallback(
     (name: string, value: string) => {
       setSavingName(name);
-      setError(undefined);
+      setFailed(undefined);
       void deaconRequest('env.set', { name, value }).then((result) => {
         setSavingName(undefined);
         if (!result.ok) {
-          setError(result.error.message);
+          setFailed(result.error.message);
           refetch();
           return;
         }
@@ -147,7 +162,7 @@ export function useApiKeys(): ApiKeysState {
   const remove = useCallback(
     (name: string) => {
       setSavingName(name);
-      setError(undefined);
+      setFailed(undefined);
       // Optimistic — numbered slots vanish from the list entirely (env.list
       // only shows set slots); base rows flip to unset. Refetch rolls back.
       setKeys((prev) =>
@@ -158,7 +173,7 @@ export function useApiKeys(): ApiKeysState {
       void deaconRequest('env.unset', { name }).then((result) => {
         setSavingName(undefined);
         if (!result.ok) {
-          setError(result.error.message);
+          setFailed(result.error.message);
           refetch();
         }
       });
@@ -169,15 +184,15 @@ export function useApiKeys(): ApiKeysState {
   const activate = useCallback(
     (name: string, slot: number) => {
       setSavingName(name);
-      setError(undefined);
+      setFailed(undefined);
       void deaconRequest('env.activate', { name, slot }).then((result) => {
         setSavingName(undefined);
-        if (!result.ok) setError(result.error.message);
+        if (!result.ok) setFailed(result.error.message);
         refetch(); // masks changed on both rows — resync from the deacon
       });
     },
     [refetch],
   );
 
-  return { keys, loading, error, savingName, save, remove, activate };
+  return { keys, loading, error, failed, savingName, save, remove, activate, refresh: refetch };
 }

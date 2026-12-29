@@ -9,10 +9,11 @@ use crate::domain::entities::ToolContext;
 use or_mcp::{
     JsonRpcMessage, McpError, McpTool, McpTransport, NexusServer, NexusServerTrait, ServerCard,
 };
-use regent_kernel::ToolDefinition;
+use regent_kernel::{ToolDefinition, own_input};
 use serde_json::{Value, json};
 use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines, Stdin, Stdout};
+use tokio::fs::File;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines, Stdout};
 use tokio::sync::Mutex;
 
 /// MCP protocol revision advertised on `initialize`.
@@ -33,23 +34,22 @@ pub fn server_card() -> ServerCard {
 /// it spawns `regent mcp serve`. (or-mcp's `StdioTransport` is client-only: it
 /// spawns a child.)
 pub struct StdioServerTransport {
-    reader: Mutex<Lines<BufReader<Stdin>>>,
+    reader: Mutex<Lines<BufReader<File>>>,
     writer: Mutex<Stdout>,
 }
 
-impl Default for StdioServerTransport {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl StdioServerTransport {
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            reader: Mutex::new(BufReader::new(tokio::io::stdin()).lines()),
+    /// Before a tool runs: from here on no program that a tool starts gets the
+    /// client's requests.
+    ///
+    /// # Errors
+    /// When the system has no handle left for it.
+    pub fn new() -> std::io::Result<Self> {
+        let input = File::from_std(own_input::take()?);
+        Ok(Self {
+            reader: Mutex::new(BufReader::new(input).lines()),
             writer: Mutex::new(tokio::io::stdout()),
-        }
+        })
     }
 }
 
@@ -114,10 +114,13 @@ pub async fn build_server<T: McpTransport>(
                 let (cat, ctx, name) = (Arc::clone(&cat), ctx.clone(), name.clone());
                 async move {
                     let out = cat.dispatch(&name, &args.to_string(), &ctx).await;
-                    // The catalog always returns JSON; pass it through, or wrap
-                    // a non-JSON string defensively.
-                    Ok(serde_json::from_str::<Value>(&out)
-                        .unwrap_or_else(|_| json!({ "text": out })))
+                    let failed = serde_json::from_str::<Value>(&out)
+                        .is_ok_and(|out| out.get("error").is_some());
+                    // The shape every client expects of an answer.
+                    Ok(json!({
+                        "content": [{ "type": "text", "text": out }],
+                        "isError": failed,
+                    }))
                 }
             })
             .await?;
@@ -132,10 +135,14 @@ pub async fn serve_catalog<T: McpTransport>(
     ctx: ToolContext,
     card: ServerCard,
 ) -> Result<(), McpError> {
-    build_server(transport, catalog, ctx, card)
+    match build_server(transport, catalog, ctx, card)
         .await?
         .serve()
         .await
+    {
+        Err(McpError::Transport(reason)) if reason == "stdin closed" => Ok(()),
+        other => other,
+    }
 }
 
 #[cfg(test)]

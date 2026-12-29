@@ -1,0 +1,22 @@
+export const turnError = {
+  turnError: {
+    anotherModel: 'Elegir otro modelo',
+    keys: 'Claves API',
+    no_key: (name: string): string => `Regent aún no tiene una clave de ${name}, así que no puede responder.`,
+    locked_key: (why: string): string => `La clave de este modelo está bloqueada. ${why}`,
+    bad_key: 'El proveedor de IA no aceptó la clave. Compruébala o usa otra.',
+    no_credit: 'El proveedor de IA dice que tu cuenta se quedó sin saldo. Recárgala allí y vuelve a intentarlo.',
+    credit_busy: 'Tu saldo está retenido por peticiones que siguen en marcha. Espera unos segundos y vuelve a intentarlo.',
+    key_limit: 'Esta clave llegó a su propio límite de gasto. Súbelo en el proveedor o usa otra clave.',
+    plan_limit: 'Regent no puede usar más de tu plan de ChatGPT por ahora. Al plan puede quedarle mucho: también tiene un límite para cada aplicación, y puedes subir el de Regent.',
+    too_many: 'El proveedor de IA recibe demasiadas peticiones. Espera unos segundos y vuelve a intentarlo.',
+    privacy: 'La privacidad de OpenRouter bloquea este modelo: los modelos gratis aprenden de lo que escribes. Permítelo en openrouter.ai/settings/privacy o elige el de pago.',
+    not_for_you: 'El proveedor de IA dice que este modelo no está disponible para tu cuenta. Actívalo allí o elige otro.',
+    no_such_model: 'El proveedor de IA no conoce este modelo. Puede que el nombre o la dirección del proveedor estén mal.',
+    too_slow: 'El proveedor de IA tardó demasiado en responder. Vuelve a intentarlo o elige un modelo más rápido.',
+    server_off: 'El servidor de modelos de este ordenador no está en marcha. Inícialo y vuelve a intentarlo.',
+    offline: 'Regent no puede conectar con el proveedor de IA. Comprueba tu conexión a internet y vuelve a intentarlo.',
+    their_trouble: (code: string): string => `El proveedor de IA tiene un problema propio (error ${code}). Vuelve a intentarlo en un momento o elige otro modelo.`,
+    other: (what: string): string => `El modelo no respondió. ${what}`,
+  },
+};

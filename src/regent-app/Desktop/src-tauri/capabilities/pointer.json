@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pointer",
+  "description": "Butler Point's overlay window: hears the shell's pointer event and hides itself when done. Nothing else.",
+  "windows": ["pointer"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-hide"]
+}

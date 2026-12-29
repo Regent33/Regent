@@ -58,6 +58,32 @@ fn only_the_first_question_is_spoken() {
     assert_eq!(said.as_deref(), Some("First?"));
 }
 
+/// Four hundred letters of a command are on the card, not in the ear.
+#[test]
+fn a_long_command_is_not_read_out_whole() {
+    let ask = |id: &str, prompt: &str| {
+        spoken_question(&json!({"id": id, "questions": [{"id": "allow", "prompt": prompt}]}))
+    };
+    let long = format!(
+        "Regent wants to use terminal: copy {} && del report.docx. Allow it?",
+        "one file ".repeat(60)
+    );
+    let said = ask("approve-1", &long).unwrap();
+    assert!(
+        said.starts_with("Regent wants to use terminal: copy one file"),
+        "{said}"
+    );
+    assert!(
+        said.ends_with("and more. Read the card before you say yes. Allow it?"),
+        "{said}"
+    );
+    assert!(said.chars().count() < 220, "{said}");
+    let short = "Regent wants to use terminal: dir. Allow it?";
+    assert_eq!(ask("approve-1", short).as_deref(), Some(short));
+    // A question of the model's is not a permission.
+    assert_eq!(ask("q_1", &long).as_deref(), Some(long.as_str()));
+}
+
 /// A malformed payload must produce silence, never JSON read aloud.
 #[test]
 fn malformed_payloads_are_silent_rather_than_spoken() {

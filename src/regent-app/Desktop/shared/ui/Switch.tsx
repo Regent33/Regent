@@ -10,11 +10,14 @@ export function Switch({
   onChange,
   disabled,
   label,
+  describedBy,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   disabled?: boolean;
   label?: string;
+  /** The id of the words that say what it does. */
+  describedBy?: string;
 }) {
   return (
     <label
@@ -24,6 +27,7 @@ export function Switch({
         type="checkbox"
         role="switch"
         aria-label={label}
+        aria-describedby={describedBy}
         className="peer sr-only"
         checked={checked}
         disabled={disabled}
@@ -31,13 +35,13 @@ export function Switch({
       />
       <span
         aria-hidden
-        className={`relative inline-block h-[18px] w-[32px] rounded-full transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-accent ${
-          checked ? 'bg-accent' : 'bg-stroke-secondary'
+        className={`relative inline-block h-[21px] w-9 shrink-0 rounded-full peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent ${
+          checked ? 'foam' : 'bg-text-primary/26 transition-colors'
         }`}
       >
         <span
-          className={`absolute left-0 top-[2px] h-[14px] w-[14px] rounded-full bg-on-accent transition-transform ${
-            checked ? 'translate-x-[16px]' : 'translate-x-[2px]'
+          className={`absolute top-[3px] left-0 size-[15px] rounded-full transition-transform duration-200 ${
+            checked ? 'translate-x-[18px] bg-on-accent' : 'translate-x-[3px] bg-paper'
           }`}
         />
       </span>

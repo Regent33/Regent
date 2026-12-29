@@ -83,3 +83,31 @@ fn renders_twiml_for_greeting_and_reply_with_escaping() {
     assert!(reply.contains("Tom &amp; Jerry &lt;ok&gt;"));
     assert!(reply.contains("<Gather"));
 }
+
+/// "Yes" said twice in a call is two answers; the same answer sent twice is one.
+#[test]
+fn each_question_has_its_own_address_and_an_answer_to_an_old_one_is_late() {
+    let adapter = TwilioVoiceAdapter::new("t", "Hi");
+    let SyncReply::Xml(asks) = adapter.sync_response("Shall I?") else {
+        panic!("expected xml");
+    };
+    let to = asks.split("action=\"").nth(1).unwrap();
+    let to = to.split('"').next().unwrap();
+    let url = format!("https://example.com/webhook/{to}");
+    let body = body_of(&[("CallSid", "CA1"), ("SpeechResult", "yes")]);
+    let request = |url| WebhookRequest {
+        url,
+        body: body.as_bytes(),
+        signature: None,
+        timestamp: None,
+        nonce: None,
+    };
+    let asked = adapter.written_at(&request(&url)).unwrap();
+    assert!(crate::is_since(asked, 60), "{url}");
+    assert_eq!(adapter.marks(&request(&url)), adapter.marks(&request(&url)));
+    let next = format!("{url}1");
+    assert_ne!(
+        adapter.marks(&request(&url)),
+        adapter.marks(&request(&next))
+    );
+}

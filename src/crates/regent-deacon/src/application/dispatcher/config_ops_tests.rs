@@ -1,8 +1,29 @@
 //! Unit tests for `config_ops` (extracted for the file-size rule; same
 //! module tree via #[path] — `use super::*` still sees the parent).
 
-use super::{adopt_custom_models, set_config_path};
+use super::{adopt_custom_models, chosen_model, set_config_path};
+use crate::domain::config::DeaconConfig;
 use serde_json::json;
+
+#[test]
+fn however_the_main_model_is_saved_the_open_chats_take_it() {
+    let yaml = "agents_defaults: {primary: {provider: or, model: b}}";
+    let cfg: DeaconConfig = serde_yaml::from_str(yaml).unwrap();
+    for path in [
+        "agents_defaults",
+        "agents_defaults.primary",
+        "agents_defaults.primary.model",
+    ] {
+        assert_eq!(chosen_model(path, &cfg).as_deref(), Some("or/b"), "{path}");
+    }
+    for path in ["agents_defaults.fallbacks", "tools.practice"] {
+        assert_eq!(
+            chosen_model(path, &cfg),
+            None,
+            "{path} says nothing about it"
+        );
+    }
+}
 
 // The GLM-5.2 bug: a custom model applied as primary lived only in
 // agents_defaults, so no picker (desktop dropdown, `regent model list`)
@@ -53,6 +74,36 @@ fn custom_primary_model_joins_the_provider_catalog_and_curated_does_not() {
     )
     .unwrap();
     let _ = adopt_custom_models(dir.path(), cfg);
+}
+
+/// Critic I1: a primary that is a curated id's shown label (`nemotron-x` for
+/// NVIDIA's own `nvidia/nemotron-x`) is a broken bare id, not a custom one: it
+/// must never join the catalog, where every picker would offer it.
+#[test]
+fn a_bare_label_of_a_curated_id_is_never_adopted() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("config.yaml"),
+        "_config_version: 1\nproviders:\n  nvidia:\n    kind: nvidia\n    api_key_env: K\n",
+    )
+    .unwrap();
+    let nvidia = crate::domain::config::ProviderSpec {
+        kind: crate::domain::config::ProviderKind::Nvidia,
+        ..Default::default()
+    };
+    let curated = nvidia.curated_defaults();
+    let bare = curated
+        .iter()
+        .find_map(|m| m.strip_prefix("nvidia/"))
+        .unwrap();
+    let primary = json!({"provider": "nvidia", "model": bare});
+    let (_, cfg) = set_config_path(dir.path(), "agents_defaults.primary", &primary).unwrap();
+    let cfg = adopt_custom_models(dir.path(), cfg);
+    assert!(
+        cfg.providers["nvidia"].models.is_empty(),
+        "{:?}",
+        cfg.providers["nvidia"].models
+    );
 }
 
 #[test]

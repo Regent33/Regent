@@ -10,6 +10,7 @@ import {
   reduceAsk,
   resolveApproval,
   terminalEvent,
+  yesCovers,
 } from "./askRun.ts";
 
 const feed = (events: Array<[string, Record<string, unknown>]>): AskState =>
@@ -56,6 +57,13 @@ test("approving clears the pending approval without counting a denial", () => {
   const s = resolveApproval(feed([["approval.request", { tool: "t", action: "a" }]]), true);
   expect(s.pendingApproval).toBeNull();
   expect(s.deniedApprovals).toBe(0);
+});
+
+test("--yes covers actions, never spending", () => {
+  const asked = (more: object) =>
+    feed([["approval.request", { tool: "t", action: "a", ...more }]]).pendingApproval;
+  expect(yesCovers(asked({}))).toBe(true);
+  expect(yesCovers(asked({ spends: true }))).toBe(false);
 });
 
 test("exit codes follow the taxonomy", () => {
@@ -139,4 +147,11 @@ test("turn.complete promotes a running turn but never overwrites a real outcome"
       ["turn.complete", {}],
     ]).status,
   ).toBe("interrupted");
+});
+
+test("why it failed is part of the document, only when it did", () => {
+  const failed: AskState = { ...ASK_INITIAL, status: "failed", error: "out of credits" };
+  const ids = { runId: "r", sessionId: "s" };
+  expect(terminalEvent(failed, ids).error).toBe("out of credits");
+  expect(terminalEvent(ASK_INITIAL, ids)).not.toHaveProperty("error");
 });

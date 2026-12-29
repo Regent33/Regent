@@ -41,37 +41,6 @@ fn truthy_parsing() {
 }
 
 #[test]
-fn secret_env_detection() {
-    for key in [
-        "REGENT_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "SLACK_BOT_TOKEN",
-        "TWILIO_AUTH_TOKEN",
-        "DISCORD_PUBLIC_KEY",
-        "DB_PASSWORD",
-        "MY_SECRET",
-        "AWS_SECRET_ACCESS_KEY",
-        "ssh_private_key",
-    ] {
-        assert!(is_secret_env_var(key), "{key} should be treated as secret");
-    }
-    for key in [
-        "PATH",
-        "HOME",
-        "LANG",
-        "TERM",
-        "USER",
-        "CARGO_HOME",
-        "REGENT_HOME",
-    ] {
-        assert!(
-            !is_secret_env_var(key),
-            "{key} should not be treated as secret"
-        );
-    }
-}
-
-#[test]
 fn sandbox_mode_forbids_only_the_local_backend() {
     assert!(enforce("local", true).is_err());
     assert!(enforce("local", false).is_ok());

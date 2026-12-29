@@ -100,6 +100,36 @@ fn the_descriptor_lists_real_keys_with_types_and_defaults() {
 }
 
 #[test]
+fn the_descriptor_lists_the_sections_an_untouched_file_leaves_out() {
+    let value = |yaml: &str, path: &str| {
+        let d = describe_config(home_with(yaml).path());
+        let keys = d["keys"].as_array().unwrap();
+        let key = keys.iter().find(|k| k["path"] == path);
+        key.map(|k| (k["value"].clone(), k["origin"].clone()))
+    };
+    let untouched = "_config_version: 2\n";
+    assert_eq!(
+        value(untouched, "sandbox.enabled"),
+        Some((true.into(), "default".into()))
+    );
+    assert_eq!(
+        value("swarm:\n  agents: 6\n", "swarm.agents"),
+        Some((6.into(), "config.yaml".into()))
+    );
+    for path in ["chat.show_thinking", "swarm.enabled"] {
+        assert!(value(untouched, path).is_some(), "{path}");
+    }
+    // Not a setting: it is always on.
+    let off = "constitution:\n  enabled: false\n";
+    assert_eq!(value(off, "constitution.enabled"), None);
+    assert_eq!(
+        value("sandbox:\n  enabled: false\n", "sandbox.enabled"),
+        Some((false.into(), "config.yaml".into()))
+    );
+    assert!(value(untouched, "gatekeeper.mode").is_some());
+}
+
+#[test]
 fn the_descriptor_answers_even_when_the_file_is_unreadable() {
     // "What can I set?" has to work on a broken install — that is when it is asked.
     let dir = home_with("this: is: not: yaml: [\n");

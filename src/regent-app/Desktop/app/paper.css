@@ -1,0 +1,302 @@
+/* The window: the menu, the Chats panel and the dotted paper. What Tailwind's
+   utilities say badly lives here; the colours are in app/tokens.css. */
+
+/* ---- Values that change as you look. They are not inherited: each change would
+   restyle everything inside, 35,000 elements in a long chat, for the two or
+   three that use it. Those say `inherit` themselves, all the way down. */
+@property --chats-wide { syntax: "*"; inherits: false; }
+@property --chats { syntax: "*"; inherits: false; }
+@property --drawer { syntax: "*"; inherits: false; }
+@property --dock { syntax: "*"; inherits: false; }
+
+/* ---- The frame. The menu slides out under the window's edge, the Chats panel
+   under the menu: its drawer is as wide as its column and cuts off what is
+   already underneath. A change glides only while `data-sliding` is on
+   (features/shell/presentation/Shell), so resizing the window never lags. */
+.win {
+  --rail: 206px;
+  /* As wide as you pulled it (ChatsEdge), as long as the chat keeps its room. */
+  --chats: clamp(200px, var(--chats-wide, 256px), max(200px, min(460px, 100vw - var(--rail) - 590px)));
+  --drawer: calc(var(--chats) + 8px);
+  display: grid;
+  grid-template-columns: var(--rail) var(--drawer) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding-right: 8px;
+}
+.win[data-chats="off"] {
+  --drawer: 0px;
+}
+.win[data-rail="off"] {
+  grid-template-columns: 8px 0 minmax(0, 1fr);
+}
+.rail {
+  width: var(--rail);
+  justify-self: end;
+}
+.drawer,
+.chats {
+  --chats: inherit;
+}
+.drawer {
+  position: relative;
+  min-width: 0;
+  overflow: clip;
+  display: grid;
+  justify-content: end;
+  grid-template-rows: minmax(0, 1fr);
+}
+.drawer::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 14px;
+  z-index: 1;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.2), transparent);
+  opacity: 0;
+  transition: opacity 0.16s;
+  pointer-events: none;
+}
+.chats {
+  width: var(--chats);
+  background: var(--pane);
+  box-shadow: inset 0 0 0 1px var(--stroke-tertiary), inset 0 1px 0 var(--edge);
+}
+.win[data-rail="off"] :is(.rail, .chats, .chats-edge),
+.win[data-chats="off"] :is(.chats, .chats-edge) {
+  visibility: hidden;
+}
+.win[data-rail="off"] .rail {
+  opacity: 0;
+}
+/* Regent's name must not pass through the button that stays. */
+.rail-top {
+  transition: opacity 0.2s 0.12s;
+}
+.win[data-rail="off"] .rail-top {
+  opacity: 0;
+  transition: opacity 0.05s;
+}
+.win[data-rail="off"] .strip {
+  padding-left: 42px;
+}
+.win[data-sliding] {
+  transition: grid-template-columns 0.32s var(--ease-pop);
+}
+.win[data-sliding] .strip {
+  transition: padding 0.32s var(--ease-pop);
+}
+.win[data-sliding] .drawer::before {
+  opacity: 1;
+}
+.win[data-sliding] .rail {
+  transition: opacity 0.2s, visibility 0s;
+}
+.win[data-sliding][data-rail="off"] .rail {
+  transition: opacity 0.2s, visibility 0s 0.32s;
+}
+.win[data-sliding]:is([data-rail="off"], [data-chats="off"]) .chats {
+  transition: visibility 0s 0.32s;
+}
+/* The edge of a panel, to pull: a fine line, wider to the pointer than to the eye. */
+.pull-edge {
+  position: absolute;
+  inset-block: 24px;
+  z-index: 10;
+  width: 9px;
+  cursor: col-resize;
+  outline: none;
+}
+.pull-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0 3.5px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.pull-edge:is(:hover, :active, :focus-visible)::after {
+  opacity: 0.8;
+}
+/* A small window: the menu keeps its signs and drops its words. */
+@media (max-width: 1180px) {
+  .win {
+    --rail: 56px;
+  }
+  .win[data-rail="off"] .strip {
+    padding-left: 47px;
+  }
+}
+
+/* The tab you are on is one piece with the paper: its feet curve into it. */
+.tab-on::before,
+.tab-on::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+}
+.tab-on::before {
+  left: -9px;
+  background: radial-gradient(circle 9px at 0 0, transparent 8.6px, var(--paper) 9px);
+}
+.tab-on::after {
+  right: -9px;
+  background: radial-gradient(circle 9px at 100% 0, transparent 8.6px, var(--paper) 9px);
+}
+/* Over the paper, or the paper's shadow falls on the tab. */
+.strip {
+  position: relative;
+  z-index: 1;
+}
+/* First in the row it stands on the paper's own corner. */
+.paper {
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.1);
+}
+.win:not([data-rail="off"], [data-chats="off"]):has(.tab-on[data-first]) .paper {
+  border-top-left-radius: 0;
+}
+.win:not([data-rail="off"], [data-chats="off"]) .tab-on[data-first]::before {
+  display: none;
+}
+
+.window-close:hover {
+  background: #c0342b;
+  color: #fff;
+}
+
+/* ---- Teal pearl: REGENT's sheen, for what goes or is on. Under the pointer it
+   turns a little, as mother-of-pearl does in the light. `sea` is safe behind
+   words; `foam` shines more, for a lone sign. */
+.sea,
+.foam {
+  background-color: var(--accent-fill);
+  background-image: var(--sea);
+  background-size: 150% 150%;
+  color: var(--on-accent);
+  transition: background-position 0.55s var(--ease-pop), scale 0.16s var(--ease-pop),
+    translate 0.16s var(--ease-pop);
+}
+.foam {
+  background-color: #0f9791;
+  background-image: var(--sea-foam);
+}
+:is(.sea, .foam):hover {
+  background-position: 100% 100%;
+}
+
+/* ---- REGENT on the new chat page: black print, or pearl on dark, and the
+   glare that crosses it every few seconds. Under the pointer the letters open
+   into dots (shared/ui/dots/letters). */
+.wordmark {
+  position: relative;
+  font-family: var(--font-display);
+  font-size: clamp(96px, 12vw, 176px);
+  font-weight: 900;
+  line-height: 0.8;
+  letter-spacing: 0.01em;
+  /* Glyphs poke out of a box this tight, and what the background misses is invisible. */
+  padding: 0.1em 0.06em;
+  margin-top: -0.1em;
+  background: var(--mark);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  overflow: clip;
+}
+/* The glare is the word once more, in light, seen through a slanted slit three
+   words wide. The slit crosses it and the word inside moves back as far, so the
+   graphics card does it alone: as a moving background it repainted the word for
+   every frame, and kept the processor busy on an idle page. `shade` is the dark
+   rim of the light, on dark paper only. */
+.wordmark-light {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 300%;
+  padding: inherit;
+  overflow: hidden;
+  color: var(--light);
+  mask: linear-gradient(110deg, var(--slit));
+  translate: -100%;
+  animation: wordmark-slit 6s 0.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+.wordmark-light::before {
+  content: attr(data-word);
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% / 3);
+  padding: inherit;
+  white-space: nowrap;
+  translate: 300%;
+  animation: wordmark-back 6s 0.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.wordmark-light[data-shade] {
+  color: rgb(18 18 17);
+  mask: linear-gradient(110deg, var(--slit-shade));
+}
+.wordmark canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+@keyframes wordmark-slit {
+  0% { translate: -100%; }
+  35%,
+  100% { translate: calc(100% / 3); }
+}
+@keyframes wordmark-back {
+  0% { translate: 300%; }
+  35%,
+  100% { translate: -100%; }
+}
+
+/* ---- A pop-up: a solid sheet. Glass let the chat shine through its words
+   whenever something behind it moved, and cost a blur on every frame. */
+.pop-sheet {
+  background: var(--sheet);
+  box-shadow: inset 0 0 0 1px var(--stroke-tertiary), inset 0 1px 0 var(--edge), var(--shadow-elev);
+}
+/* A bar that floats over the paper: the message box, the bar of a call. */
+.glass-bar {
+  position: relative;
+  isolation: isolate;
+  box-shadow: var(--shadow-prompt);
+  transition: box-shadow 0.16s;
+}
+/* The glass is a layer of its own: a pop-up inside a blurred box could not
+   blur what lies behind the box. */
+.glass-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--float);
+  box-shadow: inset 0 0 0 1px var(--stroke-secondary), inset 0 1px 0 var(--edge);
+  transition: box-shadow 0.16s;
+}
+.glass-bar:has(textarea:focus, input:focus)::before {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 78%, transparent);
+}
+:root[data-glass="on"] .glass-bar::before {
+  backdrop-filter: blur(14px) saturate(1.3);
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:root .glass-bar::before {
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .win[data-sliding],
+  .win[data-sliding] :is(.strip, .rail, .chats) {
+    transition: none;
+  }
+  .wordmark-light {
+    display: none;
+  }
+}

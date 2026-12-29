@@ -6,21 +6,39 @@ use super::*;
 /// Seven days for an external write proposal to be approved before it expires.
 const PENDING_WRITE_TTL_SECS: f64 = 7.0 * 86_400.0;
 
-pub(super) fn run_memory_action(graph: &GraphMemory, args: &Value, external: bool) -> String {
-    let action = args
-        .get("action")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let target = match MemoryTarget::parse(
-        args.get("target")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-    ) {
-        Ok(target) => target,
-        Err(error) => return tool_error_json(error.to_string()),
+const ADD_NEEDS_CONTENT: &str =
+    "this add call had no `content`: put the entry text in `content` and call again";
+
+pub(crate) fn run_memory_action(graph: &GraphMemory, args: &Value, external: bool) -> String {
+    let fields = ["action", "target", "content", "old_text"].map(|key| text_arg(args, key));
+    if let Some(error) = fields.iter().find_map(|field| field.as_ref().err()) {
+        return tool_error_json(error);
+    }
+    let [action, target, content, old_text] = fields.map(|field| field.ok().flatten());
+    // Checked before the target: an invented action ("view", "get") would
+    // otherwise get a target error, and the retry would only invent again.
+    let action = action.unwrap_or_default();
+    if !matches!(action, "add" | "replace" | "remove") {
+        return tool_error_json(format!(
+            "unknown action '{action}': use add, replace or remove (to read memory, call \
+             memory_search)"
+        ));
+    }
+    // A missing target and a missing payload are named together, so one
+    // retry fixes both (`{"action":"add"}` used to name only the target).
+    let payload = missing_payload(action, content, old_text);
+    let target = match (target.map(MemoryTarget::parse), payload) {
+        (Some(Ok(target)), None) => target,
+        (Some(Ok(_)), Some(payload)) => return tool_error_json(payload),
+        (Some(Err(error)), _) => return tool_error_json(error.to_string()),
+        (None, payload) => {
+            let no_target = format!("this {action} call had no `target`: use 'memory' or 'user'");
+            return tool_error_json(match payload {
+                Some(payload) => format!("{no_target}; and {payload}"),
+                None => format!("{no_target} and call again"),
+            });
+        }
     };
-    let content = args.get("content").and_then(Value::as_str);
-    let old_text = args.get("old_text").and_then(Value::as_str);
 
     if external {
         // External sessions may only PROPOSE additions (staged for the owner
@@ -50,6 +68,17 @@ pub(super) fn run_memory_action(graph: &GraphMemory, args: &Value, external: boo
         };
     }
 
+    perform(graph, target, action, content, old_text)
+}
+
+/// The write a complete local call asks for, as the tool's reply.
+fn perform(
+    graph: &GraphMemory,
+    target: MemoryTarget,
+    action: &str,
+    content: Option<&str>,
+    old_text: Option<&str>,
+) -> String {
     let outcome = match (action, content, old_text) {
         ("add", Some(content), _) => graph.add_entry(target, content).map(|added| match added {
             AddOutcome::Added => "saved".to_owned(),
@@ -58,14 +87,14 @@ pub(super) fn run_memory_action(graph: &GraphMemory, args: &Value, external: boo
         ("replace", Some(content), Some(old_text)) => graph
             .replace_entry(target, old_text, content)
             .map(|()| "replaced".to_owned()),
-        ("remove", _, Some(old_text)) => graph
-            .remove_entry(target, old_text)
-            .map(|()| "removed".to_owned()),
+        ("remove", content, old_text) => remove(graph, target, content, old_text),
+        // `missing_payload` refuses every incomplete call first; should that
+        // ever change, the caller still gets an error to act on, not a panic.
         _ => {
-            return tool_error_json(
-                "invalid arguments: add needs content; replace needs old_text + content; \
-             remove needs old_text",
-            );
+            return tool_error_json(format!(
+                "this {action} call is incomplete: give `content` (and `old_text` for replace), \
+                 then call again"
+            ));
         }
     };
 
@@ -95,3 +124,55 @@ pub(super) fn run_memory_action(graph: &GraphMemory, args: &Value, external: boo
         Err(error) => tool_error_json(error.to_string()),
     }
 }
+
+/// What this call lacks for its action, as the error to return. Blank text
+/// counts as missing and never reaches the graph: an empty needle is a
+/// substring of every entry, so a blank `remove` deleted whichever entry was
+/// stored alone.
+fn missing_payload(action: &str, content: Option<&str>, old_text: Option<&str>) -> Option<String> {
+    match (action, content, old_text) {
+        ("add", None, _) => Some(ADD_NEEDS_CONTENT.to_owned()),
+        ("replace", content, old_text) if content.is_none() || old_text.is_none() => {
+            let missing: Vec<&str> = [("`old_text`", old_text), ("`content`", content)]
+                .into_iter()
+                .filter_map(|(field, value)| value.is_none().then_some(field))
+                .collect();
+            Some(format!(
+                "this replace call had no {}: put a unique part of the entry to change in \
+                 `old_text` and its new text in `content`, then call again",
+                missing.join(" or ")
+            ))
+        }
+        ("remove", None, None) => {
+            Some("remove needs `content` (the unique text of the entry to drop)".to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// `content` names the entry; `old_text` is the shape remove used to take, so
+/// a call carrying both tries `old_text` when `content` matches nothing.
+fn remove(
+    graph: &GraphMemory,
+    target: MemoryTarget,
+    content: Option<&str>,
+    old_text: Option<&str>,
+) -> Result<String, GraphError> {
+    let Some(needle) = content.or(old_text) else {
+        return Err(GraphError::NoMatch(String::new()));
+    };
+    match (graph.remove_entry(target, needle), content.and(old_text)) {
+        (Err(GraphError::NoMatch(missed)), Some(old_text)) => {
+            match graph.remove_entry(target, old_text) {
+                Err(GraphError::NoMatch(_)) => Err(GraphError::NoMatch(missed)),
+                other => other,
+            }
+        }
+        (first, _) => first,
+    }
+    .map(|()| "removed".to_owned())
+}
+
+#[cfg(test)]
+#[path = "../tests/memory_perform.rs"]
+mod tests;

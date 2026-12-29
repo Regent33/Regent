@@ -1,7 +1,7 @@
 //! The in-process `regent` admin tool's dispatch path: `install_admin` wires the
 //! self-handle + deps, and `run_admin_command` runs one deacon RPC through a
 //! throwaway dispatcher over a local channel — no second deacon, no store
-//! deadlock. Turn/session-driving methods are refused.
+//! deadlock. What the agent may run there is `domain::admin_policy`'s call.
 
 use super::SessionManager;
 use crate::application::dispatcher::Dispatcher;
@@ -20,6 +20,8 @@ pub struct AdminDeps {
     pub cron: Option<Arc<dyn JobRepository>>,
     pub config: Option<crate::domain::config::DeaconConfig>,
     pub speech: Option<Arc<dyn HttpExecutor>>,
+    /// For the agent's read-only `gatekeeper.status`.
+    pub gatekeeper: Option<Arc<crate::application::gatekeeper_runtime::GatekeeperRuntime>>,
 }
 
 impl SessionManager {
@@ -33,32 +35,23 @@ impl SessionManager {
 
     /// Runs one admin command (a deacon RPC `method` + `params`) in-process by
     /// dispatching it through a throwaway [`Dispatcher`] over a local channel —
-    /// no second deacon, no store deadlock. Turn/session-lifecycle methods are
-    /// refused (the agent must not drive its own live turn). Returns the RPC
-    /// `result` value, or the dispatcher's error message.
-    pub async fn run_admin_command(&self, method: &str, params: Value) -> Result<Value, String> {
-        // These drive the live turn/session loop — self-running them recurses or
-        // corrupts the in-flight session, so they're off-limits to the agent.
-        const DENY: &[&str] = &[
-            "session.create",
-            "session.resume",
-            "prompt.submit",
-            "code.plan",
-            "code.start",
-            "turn.interrupt",
-            "approval.respond",
-        ];
-        if DENY.contains(&method) {
-            return Err(format!(
-                "'{method}' drives the live turn/session and can't be run from here"
-            ));
-        }
+    /// no second deacon, no store deadlock. The dispatcher is built as the
+    /// agent's, so `admin_policy` refuses what the agent may not run: the live
+    /// turn, the approval channel, owner-only config, and — when `untrusted`
+    /// (the session's messages come from outside users) — anything but reads.
+    /// Returns the RPC `result` value, or the dispatcher's error message.
+    pub async fn run_admin_command(
+        &self,
+        method: &str,
+        params: Value,
+        untrusted: bool,
+    ) -> Result<Value, String> {
         let Some(this) = self.self_ref.get().and_then(Weak::upgrade) else {
             return Err("admin dispatcher is not installed".to_owned());
         };
         let deps = self.admin.get();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-        let mut dispatcher = Dispatcher::new(this, tx);
+        let mut dispatcher = Dispatcher::new(this, tx).as_agent(untrusted);
         if let Some(cron) = deps.and_then(|d| d.cron.clone()) {
             dispatcher = dispatcher.with_cron(cron);
         }
@@ -67,6 +60,9 @@ impl SessionManager {
         }
         if let Some(speech) = deps.and_then(|d| d.speech.clone()) {
             dispatcher = dispatcher.with_speech_executor(speech);
+        }
+        if let Some(gatekeeper) = deps.and_then(|d| d.gatekeeper.clone()) {
+            dispatcher = dispatcher.with_gatekeeper(gatekeeper);
         }
         let request = RpcRequest {
             jsonrpc: "2.0".to_owned(),

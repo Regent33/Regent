@@ -50,6 +50,10 @@ pub struct ChatMessage {
     /// as instructions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<String>,
+    /// Assistant-only: how long the model thought, in milliseconds. Known when
+    /// someone was listening to it think.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_ms: Option<u32>,
     /// Assistant-only: opaque signature for an extended-thinking block. Paired
     /// with `reasoning` (the thinking text), it lets the thinking block be
     /// replayed verbatim on the next request — required for multi-turn tool use
@@ -69,6 +73,7 @@ impl ChatMessage {
             tool_call_id: None,
             tool_name: None,
             reasoning: None,
+            reasoning_ms: None,
             thinking_signature: None,
         }
     }
@@ -82,6 +87,7 @@ impl ChatMessage {
             tool_call_id: None,
             tool_name: None,
             reasoning: None,
+            reasoning_ms: None,
             thinking_signature: None,
         }
     }
@@ -99,6 +105,7 @@ impl ChatMessage {
             tool_call_id: Some(call_id.into()),
             tool_name: Some(tool_name.into()),
             reasoning: None,
+            reasoning_ms: None,
             thinking_signature: None,
         }
     }

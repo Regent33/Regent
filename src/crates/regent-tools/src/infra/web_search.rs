@@ -12,9 +12,7 @@ use crate::infra::search_providers::{
 };
 use async_trait::async_trait;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
-use regex::Regex;
 use serde_json::{Value, json};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 // At least 12 sources per search (policy: breadth + verifiability); the count is
@@ -82,9 +80,9 @@ impl ToolExecutor for WebSearchTool {
         let key = resolve_key(provider.as_ref());
         if provider.key_env().is_some() && key.is_none() {
             return Ok(tool_error_json(format!(
-                "web_search: provider '{}' needs an API key — set {} (or REGENT_SEARCH_API_KEY)",
+                "web_search: provider '{}' needs an API key — set {}",
                 provider.name(),
-                provider.key_env().unwrap_or("REGENT_SEARCH_API_KEY"),
+                provider.key_env().unwrap_or_default(),
             )));
         }
         Ok(run_search(provider.as_ref(), query, key.as_deref(), count).await)
@@ -171,8 +169,8 @@ fn results_json(provider: &str, query: &str, results: &[SearchResult]) -> String
 #[path = "tests/web_search.rs"]
 mod tests;
 
-#[cfg(test)]
-use web_fetch::html_to_text;
+pub(super) use page_text::html_to_text;
 pub use web_fetch::{WebFetchTool, fetch_definition};
 
+mod page_text;
 mod web_fetch;

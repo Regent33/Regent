@@ -9,6 +9,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use regent_kernel::helper::{find, helper};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -38,9 +39,8 @@ impl RendererCmd {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(&self.program);
+        let mut command = Command::from(helper(&self.program));
         command.args(&self.prefix).arg("__render");
-        crate::infra::no_window::hide_tokio(&mut command);
         command
     }
 }
@@ -53,90 +53,65 @@ const CLI_BIN: &str = if cfg!(windows) {
 };
 
 /// Locate the renderer, or `None` (caller falls back to native writers):
-/// `REGENT_CLI_PATH` → dev source (`bun run src/regent-cli/src/main.tsx`) →
-/// compiled `regent-cli` next to a checkout → **beside this executable** →
-/// `regent-cli`/`regent` on PATH.
+/// `REGENT_CLI_PATH` → in a debug build this checkout's own source or build →
+/// **beside this executable** → `regent-cli`/`regent` on PATH.
 ///
-/// Dev source is preferred over the compiled binary so a checkout always renders
-/// with the current renderer code, not a stale `dist/` build. In a deployed
-/// layout there is no checkout and (usually) no bun, so it lands on the binary.
+/// Never by looking around the current folder: in the App that is the agent's
+/// own work folder. A program it had written there ran with the owner's full
+/// rights, out of the sandbox and with no question (blind review, 2026-12-27).
+/// A project somebody downloads could bring one along as well.
 ///
-/// The sibling probe is what makes an INSTALLED Regent render at all. The
-/// installer puts `regent-cli.exe` and `regent-deacon.exe` together in `bin/`,
-/// but every earlier probe assumed a checkout layout (`src/regent-cli/dist/`)
-/// and the PATH probe looked for `regent.exe`, which the installer never writes
-/// (it ships `regent.cmd`). So this returned `None` on every installed machine
-/// and each PDF/PPTX quietly took the native fallback — the writers that carry
-/// one fixed visual system and ignore the theme. The renderer was sitting in
-/// the same folder the whole time.
+/// The sibling probe is what makes an INSTALLED Regent render at all: the
+/// installer puts `regent-cli.exe` and `regent-deacon.exe` together in `bin/`.
 #[must_use]
 pub fn find_renderer() -> Option<RendererCmd> {
+    let just = |program: PathBuf| RendererCmd {
+        program,
+        prefix: Vec::new(),
+    };
     if let Ok(path) = std::env::var("REGENT_CLI_PATH") {
         let path = PathBuf::from(path);
         if path.exists() {
-            return Some(RendererCmd {
-                program: path,
-                prefix: Vec::new(),
-            });
+            return Some(just(path));
         }
     }
-
-    if let Some(bun) = on_path(if cfg!(windows) { "bun.exe" } else { "bun" }) {
-        for base in search_bases() {
-            let main = base
-                .join("src")
-                .join("regent-cli")
-                .join("src")
-                .join("main.tsx");
-            if main.exists() {
-                return Some(RendererCmd {
-                    program: bun,
-                    prefix: vec!["run".to_owned(), main.to_string_lossy().into_owned()],
-                });
-            }
-        }
-    }
-
-    for base in search_bases() {
-        let candidate = base
-            .join("src")
-            .join("regent-cli")
-            .join("dist")
-            .join(CLI_BIN);
-        if candidate.exists() {
-            return Some(RendererCmd {
-                program: candidate,
-                prefix: Vec::new(),
-            });
-        }
-    }
-
-    // Beside this executable — the installed layout.
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-        && let Some(found) = renderer_in(dir)
+    let exe = std::env::current_exe().ok();
+    let own = exe.as_deref().and_then(Path::parent);
+    if cfg!(debug_assertions)
+        && let Some(found) = own.and_then(in_checkout)
     {
         return Some(found);
     }
-
-    // `regent-cli` before `regent`: the CLI is the sidecar, and on Windows the
-    // launcher is `regent.cmd`, which `on_path`'s `.exe` probe cannot see.
-    for name in [
-        CLI_BIN,
-        if cfg!(windows) {
-            "regent.exe"
-        } else {
-            "regent"
-        },
-    ] {
-        if let Some(found) = on_path(name) {
-            return Some(RendererCmd {
-                program: found,
-                prefix: Vec::new(),
-            });
-        }
+    if let Some(found) = own.and_then(renderer_in) {
+        return Some(found);
     }
-    None
+    // `regent-cli` before `regent`: the CLI is the sidecar, and on Windows the
+    // launcher `regent.cmd` is not it.
+    let launcher = if cfg!(windows) {
+        "regent.exe"
+    } else {
+        "regent"
+    };
+    [CLI_BIN, launcher].into_iter().find_map(find).map(just)
+}
+
+/// The CLI of the checkout this engine was built in: its source when there is
+/// a `bun` to run it, so that it is never older than the engine, else its
+/// build.
+fn in_checkout(own: &Path) -> Option<RendererCmd> {
+    let cli = own
+        .ancestors()
+        .map(|dir| dir.join("src").join("regent-cli"))
+        .find(|cli| cli.join("package.json").exists())?;
+    let main = cli.join("src").join("main.tsx");
+    let bun = find(if cfg!(windows) { "bun.exe" } else { "bun" });
+    match bun.filter(|_| main.exists()) {
+        Some(program) => Some(RendererCmd {
+            program,
+            prefix: vec!["run".to_owned(), main.to_string_lossy().into_owned()],
+        }),
+        None => renderer_in(&cli.join("dist")),
+    }
 }
 
 /// The renderer sitting directly in `dir`, if it is there. Split out so the
@@ -147,28 +122,6 @@ fn renderer_in(dir: &Path) -> Option<RendererCmd> {
         program: candidate,
         prefix: Vec::new(),
     })
-}
-
-/// Ancestors of both the cwd and the current exe — where a checkout or an
-/// installed layout might sit (mirrors `find_deacon`).
-fn search_bases() -> Vec<PathBuf> {
-    let mut bases: Vec<PathBuf> = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        bases.extend(cwd.ancestors().map(PathBuf::from));
-    }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        bases.extend(dir.ancestors().map(PathBuf::from));
-    }
-    bases
-}
-
-fn on_path(name: &str) -> Option<PathBuf> {
-    let paths = std::env::var_os("PATH")?;
-    std::env::split_paths(&paths)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.exists())
 }
 
 /// Send `job` to the renderer and return the decoded output bytes. Errors from a
@@ -307,5 +260,26 @@ mod tests {
                 "__render".to_owned(),
             ]
         );
+    }
+
+    /// The agent's work folder is the current one in the App. Whatever it
+    /// writes there is never what draws a document.
+    #[test]
+    fn a_program_in_the_current_folder_is_never_the_renderer() {
+        let here = std::env::current_dir().unwrap();
+        let found = find_renderer();
+        let own = std::env::current_exe().unwrap();
+        let from = found.map(|f| f.argv().join(" ")).unwrap_or_default();
+        // This test's own checkout may hold one; nothing else around `here`.
+        let checkout = own
+            .ancestors()
+            .any(|dir| from.contains(&*dir.to_string_lossy()));
+        assert!(from.is_empty() || checkout || !from.contains(&*here.to_string_lossy()));
+        let work = tempfile::tempdir().unwrap();
+        let planted = work.path().join("src/regent-cli/dist");
+        std::fs::create_dir_all(&planted).unwrap();
+        std::fs::write(planted.join(CLI_BIN), b"").unwrap();
+        // Without a package of ours beside it, it is nobody's checkout.
+        assert!(in_checkout(&work.path().join("artifacts")).is_none());
     }
 }

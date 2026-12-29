@@ -207,6 +207,9 @@ fn cap(text: &str, limit: usize) -> String {
     format!("{kept}…")
 }
 
+/// How a summary starts, so a reader can tell it from what the user typed.
+pub const SUMMARY_NOTE: &str = "[CONTEXT SUMMARY";
+
 /// Builds the compressed transcript: summary as the opening user message,
 /// an assistant bridge when the tail would otherwise break alternation,
 /// then the verbatim tail — all re-validated by `Transcript`.
@@ -216,7 +219,7 @@ pub fn rebuild_transcript(
 ) -> Result<Transcript, RegentError> {
     let mut transcript = Transcript::new();
     transcript.push(ChatMessage::user(format!(
-        "[CONTEXT SUMMARY — earlier conversation was compressed]\n{summary}"
+        "{SUMMARY_NOTE} — earlier conversation was compressed]\n{summary}"
     )))?;
     if tail.first().map(|m| m.role) == Some(Role::User) {
         transcript.push(ChatMessage::assistant(
