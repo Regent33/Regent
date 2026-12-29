@@ -10,7 +10,7 @@ use rusqlite::{OptionalExtension, params};
 
 pub(crate) const COLUMNS: &str = "t.id, t.board, t.title, t.description, t.status, t.assignee, \
     t.created_at, t.updated_at, t.by_owner, t.wanted, t.feedback, t.job_id, \
-    COALESCE(j.state = 'running', 0), j.last_activity, j.result, \
+    COALESCE(j.state = 'running', 0), j.last_activity, COALESCE(j.result, t.outcome), \
     CASE t.status WHEN 'blocked' THEN COALESCE(t.why, j.error) ELSE j.error END, t.outside";
 /// A card with its latest run.
 pub(crate) const FROM: &str = "FROM kanban_tasks t LEFT JOIN jobs j ON j.id = t.job_id";

@@ -2,6 +2,7 @@
 import { t } from '@/shared/i18n/t';
 import { openExternal } from '@/shared/infrastructure/opener';
 import { USAGE } from '@/shared/kernel/plan';
+import { noModelYet } from '@/shared/state/mainModel';
 import { open as openOverlay } from '@/shared/state/overlays';
 
 interface Failed {
@@ -12,6 +13,8 @@ interface Failed {
 }
 
 export function errorWords({ message, why, about }: Failed): string {
+  // "No key for Anthropic", to somebody who never chose Anthropic.
+  if (why === 'no_key' && noModelYet()) return t().needsModel.text;
   const words = why === undefined ? undefined : (t().turnError as Record<string, string | ((about: string) => string)>)[why];
   return typeof words === 'function' ? words(about ?? '') : (words ?? message);
 }

@@ -17,8 +17,8 @@
 //!   folder (`file`) or through a command (`ext`);
 //! - the repo's own config (local and worktree scope, includes followed) is
 //!   read first, where the call will run, and a key that makes git start a
-//!   program ([`keys`]), or a remote that is a folder or `ext::`, refuses the
-//!   call with a plain reason. The owner can still run git themselves.
+//!   program ([`keys`]), or an `ext::` remote, refuses the call with a plain
+//!   reason. The owner can still run git themselves.
 //!
 //! The callers add the rest: `status` and `diff` ignore submodules and skip
 //! external diff and textconv programs, `commit` leaves submodules out of

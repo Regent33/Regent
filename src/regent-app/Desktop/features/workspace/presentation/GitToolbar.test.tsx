@@ -32,3 +32,11 @@ test('the file list says what git says', () => {
   );
   expect(page.match(/role="img" aria-label="[^"]+"/g)).toEqual(['role="img" aria-label="Changed"', 'role="img" aria-label="New"']);
 });
+
+test('a commit says which open file it will not have', () => {
+  const page = renderToStaticMarkup(
+    <GitToolbar status={STATUS} busy={false} working={false} unsaved="a.ts" onClearError={() => {}} onCommit={async () => true} onPush={async () => true} onShowChanges={() => {}} />,
+  );
+  expect(page).toContain('a.ts has changes you haven’t saved');
+  expect(bar(false)).not.toContain('saved');
+});

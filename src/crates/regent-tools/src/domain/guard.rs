@@ -15,6 +15,12 @@ const PATTERNS: &[(&str, &str)] = &[
         r"(?i)\b(remove-item|del|erase|rd|rmdir|ri|rm)\b[^\n]*(\s-r(e(c(u(r(se?)?)?)?)?)?\b|/s\b)|\s-r(ecurse)?\b[^\n]*\|\s*(remove-item|del|erase|rd|ri|rm)\b|\bfind\b[^\n|;]*\s-delete\b|\bxargs\b[^\n]*\brm\b",
         "recursive deletion",
     ),
+    // `del /q src\*.ts` took every source file, and nobody was asked (blind
+    // test, 2026-12-30). One named file goes unasked: a copy of it is kept.
+    (
+        r"(?im)(^|[;&|({\n]|\bcmd(\.exe)?\s+/[ck]\s)\s*(del|erase|rm|unlink|remove-item|ri)\s[^\n;&|]*[*?]",
+        "deletes every file that fits a pattern",
+    ),
     (r"(?i)\bmkfs(\.|\s)", "filesystem format"),
     (r"(?i)\bformat\s+[a-z]:", "drive format (Windows)"),
     (r"(?i)\bdd\s+.*\bof=/dev/", "raw device overwrite"),
@@ -75,6 +81,11 @@ const PATTERNS: &[(&str, &str)] = &[
     (
         r"(?i)\bgit\s+stash\s+(drop|clear)\b",
         "throws away stashed work",
+    ),
+    // Out for everyone under a version number, and nobody can take that back.
+    (
+        r"(?i)\b(npm|pnpm|yarn(\s+npm)?|bun|cargo|uv|poetry|flit|hatch|vsce|ovsx|lerna)(\s+[-+]\S+(\s+[^-\s]\S*)?)*\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b|\bnuget\s+push\b|\bgh\s+release\s+create\b",
+        "publishes it for everyone",
     ),
     // Raising privilege, as the command word (`echo use sudo` is not one).
     (

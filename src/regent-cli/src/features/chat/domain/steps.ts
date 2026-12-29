@@ -11,6 +11,8 @@ export interface Step {
   readonly on?: string;
   readonly adds?: number;
   readonly dels?: number;
+  /** All of the file is written: what stood there before is gone. */
+  readonly whole?: true;
   /** The first lines it writes, and how many more there are. */
   readonly lines?: readonly StepLine[];
   readonly more?: number;
@@ -91,6 +93,7 @@ export function stepOf(params: Fields): Step {
       : {
           adds: count("+"),
           dels: count("-"),
+          ...(detail.kind === "write" ? { whole: true as const } : {}),
           lines: lines.slice(0, SHOWN),
           more: Math.max(0, lines.length - SHOWN),
         }),

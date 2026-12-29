@@ -80,6 +80,7 @@ export const workspace = {
     noChanges: 'Wala pang nagbago.',
     openInEditor: 'Buksan sa editor',
     commitWorking: 'Nagtatrabaho pa si Regent. Isasama ng commit kung ano ang naroon ngayon.',
+    commitUnsaved: (name: string): string => `May mga pagbabago sa ${name} na hindi pa nase-save. Hindi sila kasama sa commit na ito.`,
     openAll: 'Buksan lahat',
     foldAll: 'Itiklop lahat',
     marks: { new: 'Bago', changed: 'Binago', deleted: 'Binura', renamed: 'Pinalitan ng pangalan', conflict: 'May salungatan' },

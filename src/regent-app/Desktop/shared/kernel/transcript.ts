@@ -33,7 +33,7 @@ const turnStart = (items: readonly TranscriptItem[]): number => {
 };
 
 /** How many lines a patch adds or takes away; the engine doesn't count them. */
-const lines = (code: ToolCodeDetail | undefined, sign: string): number | undefined =>
+export const lines = (code: ToolCodeDetail | undefined, sign: string): number | undefined =>
   code?.patch?.split("\n").filter((line) => line.startsWith(sign)).length;
 
 /** The step went on without an answer (the engine waits two minutes), so what
@@ -145,6 +145,7 @@ export function reduceTranscript(state: TranscriptState, event: ChatEvent): Tran
             ...it,
             done: true,
             isError: event.isError,
+            exit: event.exit,
             detail: event.detail ?? it.detail,
             adds: event.adds ?? (event.isError ? undefined : lines(it.code, "+")),
             dels: event.dels ?? (event.isError ? undefined : lines(it.code, "-")),

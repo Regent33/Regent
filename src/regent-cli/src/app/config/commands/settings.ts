@@ -6,7 +6,7 @@ export const SETTINGS_COMMANDS: readonly CommandSpec[] = [
   {
     name: "config",
     group: "config",
-    summary: "every setting: show, set, unset, check",
+    summary: "every setting: list, set, unset, validate",
     subcommands: [
       ["list", "keys you have changed (--all for every key, --json for scripts)"],
       ["set <key> <value>", "change one, validated against the real schema first"],

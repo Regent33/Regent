@@ -165,6 +165,7 @@ impl ToolExecutor for BackgroundTaskTool {
         let origin = JobOrigin {
             parent_session: self.parent.get().cloned(),
             workspace: workspace.as_ref().map(|w| w.display().to_string()),
+            ..JobOrigin::default()
         };
         let claimed = self
             .ledger

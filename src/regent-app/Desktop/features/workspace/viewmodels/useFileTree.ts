@@ -12,6 +12,9 @@ import {
 /** Small answers that come again and again: is this one new at all? */
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** Gives the chat's session, and begins it where there is none yet. */
+export type Begin = () => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
+
 /** Per-directory tree cache. Levels are fetched on first expand and kept, so
  * collapsing and re-expanding doesn't refetch.
  *
@@ -20,7 +23,7 @@ export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === J
  * filtered, since once you're inside a folder it's all yours. It is a new set
  * with every word Regent writes, so it only chooses what shows: when it chose
  * what to load, the tree emptied and closed itself all through an answer. */
-export function useFileTree(sessionId: string | undefined, only?: ReadonlySet<string>) {
+export function useFileTree(sessionId: string | undefined, only?: ReadonlySet<string>, begin?: Begin) {
   const [listed, setListed] = useState<Record<string, readonly TreeEntry[]>>({});
   const chosen = useRef(only);
   chosen.current = only;
@@ -35,9 +38,9 @@ export function useFileTree(sessionId: string | undefined, only?: ReadonlySet<st
   /** Lists one level into the cache and hands it back (scoped like the tree
    * shows it), so a chat Ctrl+click can walk the same levels it renders. */
   const load = useCallback(
-    async (path: string): Promise<readonly TreeEntry[] | undefined> => {
-      if (sessionId === undefined) return undefined;
-      const result = await deaconRequest('workspace.tree', { session_id: sessionId, path });
+    async (path: string, chat = sessionId): Promise<readonly TreeEntry[] | undefined> => {
+      if (chat === undefined) return undefined;
+      const result = await deaconRequest('workspace.tree', { session_id: chat, path });
       if (!result.ok) {
         setError(result.error.message);
         return undefined;
@@ -86,22 +89,24 @@ export function useFileTree(sessionId: string | undefined, only?: ReadonlySet<st
    * without a manual refresh. `path` is workspace-relative. */
   const create = useCallback(
     async (path: string, kind: 'file' | 'dir'): Promise<boolean> => {
-      if (sessionId === undefined) return false;
-      const result = await deaconRequest('workspace.create', {
-        session_id: sessionId,
-        path,
-        kind,
-      });
+      // In a chat nobody wrote in yet the file was gone without a word.
+      const chat = sessionId === undefined ? await begin?.() : { ok: true as const, id: sessionId };
+      if (chat === undefined) return false;
+      if (!chat.ok) {
+        setError(chat.error);
+        return false;
+      }
+      const result = await deaconRequest('workspace.create', { session_id: chat.id, path, kind });
       if (!result.ok) {
         setError(result.error.message);
         return false;
       }
       setError(undefined);
       const slash = path.lastIndexOf('/');
-      await load(slash === -1 ? '' : path.slice(0, slash));
+      await load(slash === -1 ? '' : path.slice(0, slash), chat.id);
       return true;
     },
-    [sessionId, load],
+    [sessionId, load, begin],
   );
 
   /** Re-fetch every level currently on screen — the explorer's Refresh. */

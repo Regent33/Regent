@@ -47,6 +47,7 @@ function Said({ item }: { item: Step }) {
       )}
       {item.adds !== undefined && item.adds > 0 && <span className="shrink-0 font-mono text-xs text-accent-hover">+{item.adds}</span>}
       {item.dels !== undefined && item.dels > 0 && <span className="shrink-0 font-mono text-xs text-danger">−{item.dels}</span>}
+      {item.exit !== undefined && <span className="shrink-0 font-mono text-xs text-danger">exit {item.exit}</span>}
       {!item.done && <Loader />}
       {item.done && item.isError === true && <ErrorIcon className="size-3.5 shrink-0 text-danger" />}
     </>

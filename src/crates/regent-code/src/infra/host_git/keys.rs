@@ -68,7 +68,9 @@ const LFS: &[&str] = &[
     "gitprotocol",
     "concurrenttransfers",
 ];
-/// Flagged when git would reach the remote as a folder or through `ext::`.
+/// Flagged when git would reach the remote through `ext::`, which is a command.
+/// A folder starts nothing here: only a push would run its hooks, and
+/// [`pushable`] refuses that.
 const URLS: &[(&str, &str)] = &[("remote", "url"), ("remote", "pushurl")];
 
 /// Whether lowercase `key` is `section.leaf` or `section.<name>.leaf`.
@@ -137,7 +139,7 @@ pub(crate) fn planted(listing: &str) -> Vec<String> {
     while let (Some(scope), Some(entry)) = (parts.next(), parts.next()) {
         let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
         let url = URLS.iter().any(|&u| is(&key.to_ascii_lowercase(), u));
-        let hostile = local(value) || value.to_ascii_lowercase().starts_with("ext::");
+        let hostile = value.to_ascii_lowercase().starts_with("ext::");
         if matches!(scope, "local" | "worktree")
             && (runs_a_program(key) || (url && hostile))
             && !found.contains(&key.to_string())

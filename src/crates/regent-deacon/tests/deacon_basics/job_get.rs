@@ -33,6 +33,7 @@ async fn job_get_resolves_a_unique_prefix_and_refuses_an_ambiguous_one() {
     let origin = JobOrigin {
         parent_session: Some("sess-chat".into()),
         workspace: Some("D:/quiz".into()),
+        ..Default::default()
     };
     // Same label twice shares the label hash, so that hash alone is ambiguous.
     let (first, _) = jobs

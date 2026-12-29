@@ -28,10 +28,12 @@ pub enum CodeRun<'a> {
     /// With the plan the user said yes to.
     Plan(&'a str),
     /// A chat handed the task over, and nobody is shown a plan (ADR-057).
-    Task,
-    /// The same, in the session that did the chat's last one: it knows the
-    /// project. A new one read all of it again (benchmark, 2026-12-29).
-    After(SessionId),
+    Task {
+        chat: Option<&'a str>,
+        /// The session that did the chat's last one: it knows the project. A
+        /// new one read all of it again (benchmark, 2026-12-29).
+        after: Option<SessionId>,
+    },
 }
 
 /// Gap H4: bounded fix turns after a red verify before the revert backstop.
@@ -91,7 +93,9 @@ impl SessionManager {
         let cwd = workspace.clone().unwrap_or_else(|| self.cwd.clone());
         // One that was closed meanwhile is begun anew.
         let before = match &run {
-            CodeRun::After(last) if self.agent_of(last).await.is_some() => Some(last.clone()),
+            CodeRun::Task {
+                after: Some(last), ..
+            } if self.agent_of(last).await.is_some() => Some(last.clone()),
             _ => None,
         };
         let (kind, asked) = match (&run, &before) {
@@ -105,10 +109,25 @@ impl SessionManager {
         let session_id = match before {
             Some(last) => last,
             None => {
-                self.create_session_keyed(None, kind, skill, workspace.clone())
-                    .await?
+                let new = self.create_session_keyed(None, kind, skill, workspace.clone());
+                let new = new.await?;
+                // By this the chat finds its steps again when it is opened.
+                if let CodeRun::Task {
+                    chat: Some(chat), ..
+                } = run
+                    && let Err(error) = self.store.work_is_for(&new, chat)
+                {
+                    tracing::warn!(%error, chat, "a chat doesn't know its coding session");
+                }
+                new
             }
         };
+        if let CodeRun::Task {
+            chat: Some(chat), ..
+        } = run
+        {
+            self.live_turns.files.work_is_for(&session_id, chat);
+        }
         // Its git runs in the run's own sandbox (sandbox critic r2 CR3).
         let sandbox = self.session_sandbox(&session_id).await;
         let mut checkpoint = regent_code::GitCheckpoint::new(cwd.clone());

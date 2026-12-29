@@ -48,6 +48,8 @@ export type TranscriptItem =
       /** Line-diff stats when the tool reported them (file_edit/write_file). */
       readonly adds?: number;
       readonly dels?: number;
+      /** The number a command failed with. */
+      readonly exit?: number;
       /** Bounded source/patch supplied to an edit tool; collapsed in the UI. */
       readonly code?: ToolCodeDetail;
     }
@@ -120,6 +122,7 @@ export type ChatEvent =
       readonly type: "tool-end";
       readonly name: string;
       readonly isError?: boolean;
+      readonly exit?: number;
       readonly detail?: string;
       readonly adds?: number;
       readonly dels?: number;

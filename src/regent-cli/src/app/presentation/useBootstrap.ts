@@ -47,6 +47,8 @@ const INITIAL: BootstrapState = {
 /** The chat to open: one from before, or an empty one. */
 export interface Opened {
   readonly id: string | undefined;
+  /** For its message box, from the chat before it. */
+  readonly begun?: string;
 }
 
 export function useBootstrap(client: IRpcClient, opened: Opened): BootstrapState {

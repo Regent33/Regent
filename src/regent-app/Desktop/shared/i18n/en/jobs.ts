@@ -45,6 +45,7 @@ export const jobs = {
       `${n === 1 ? '1 job is' : `${n} jobs are`} running. Closing Regent stops ${n === 1 ? 'it' : 'them'} (${n === 1 ? 'it' : 'they'}'ll show as interrupted).`,
     keepOpen: 'Cancel',
     closeAnyway: 'Close',
+    closeUnsaved: (files: string): string => `Not saved yet, and gone when you close: ${files}.`,
     /** A job waits for a yes or an answer. */
     needsYou: 'Needs your answer',
     notifyTitle: (state: string): string =>

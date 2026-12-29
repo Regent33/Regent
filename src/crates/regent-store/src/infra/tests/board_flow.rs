@@ -160,14 +160,18 @@ fn a_chats_own_card_ends_with_its_turn() {
     for id in ["done", "gone", "older"] {
         card(id);
     }
-    assert!(store.settle_own_card("done", true, true).unwrap());
-    assert!(store.settle_own_card("gone", false, true).unwrap());
-    assert!(store.settle_own_card("older", false, false).unwrap());
+    assert!(
+        store
+            .settle_own_card("done", Some("Folded."), true)
+            .unwrap()
+    );
+    assert!(store.settle_own_card("gone", None, true).unwrap());
+    assert!(store.settle_own_card("older", None, false).unwrap());
     assert_eq!(status("done").as_deref(), Some("done"));
     assert_eq!(status("gone"), None);
     assert_eq!(status("older").as_deref(), Some("todo"));
     // One that somebody moved meanwhile stays where they put it.
-    assert!(!store.settle_own_card("older", true, false).unwrap());
+    assert!(!store.settle_own_card("older", Some("x"), false).unwrap());
     // Left behind by a Regent that was closed.
     card("left");
     assert_eq!(

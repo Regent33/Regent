@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { out, printError, withClient } from "@app/cli/runtime.ts";
+import { readProviderInfo } from "@features/doctor/diagnostics.ts";
 import { explainConfigFailure } from "@features/inspect/cli/deaconConfig.ts";
 import { planCommand } from "@features/providers/cli/chatgptCommand.ts";
 import { fetchCatalog, localModels, PLAN, serverAddress } from "@features/setup/domain/catalog.ts";
@@ -30,11 +31,14 @@ export async function runSetupWizard(profile: string): Promise<number> {
     }
     ran = true;
 
+    const { kind, endpoint, isLocal } = readProviderInfo(regentHome(profile));
+    const usual = !isLocal || endpoint === serverAddress(kind, "");
     let result: WizardResult | null = null;
     const app = render(
       <SetupWizard
         catalog={[...catalog.value, PLAN]}
         defaultHome={regentHome(profile)}
+        now={usual ? undefined : { kind, address: endpoint }}
         onDone={(r) => {
           result = r;
         }}

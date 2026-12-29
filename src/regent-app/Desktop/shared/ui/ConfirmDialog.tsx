@@ -17,6 +17,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   phrase,
+  safe = false,
   onConfirm,
   onCancel,
 }: {
@@ -25,6 +26,8 @@ export function ConfirmDialog({
   confirmLabel: string;
   cancelLabel: string;
   phrase?: { label: string; words: string };
+  /** Nothing is lost by a yes: "Connect" was as red as "Remove". */
+  safe?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -83,7 +86,7 @@ export function ConfirmDialog({
           <Button data-autofocus={phrase === undefined || undefined} variant="secondary" size="sm" onClick={onCancel}>
             {cancelLabel}
           </Button>
-          <Button variant="danger" size="sm" disabled={!meant} onClick={onConfirm}>
+          <Button variant={safe ? undefined : 'danger'} size="sm" disabled={!meant} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </div>

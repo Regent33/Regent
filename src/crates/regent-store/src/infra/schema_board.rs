@@ -35,6 +35,8 @@ pub const BOARD_RECONCILE_COLUMNS: &[(&str, &str, &str)] = &[
     ("kanban_tasks", "outside", "TEXT"),
     // What stops a blocked card, in the words of whoever blocked it.
     ("kanban_tasks", "why", "TEXT"),
+    // What the chat said when its own work on the card was done.
+    ("kanban_tasks", "outcome", "TEXT"),
     ("agents", "learns", "INTEGER NOT NULL DEFAULT 1"),
     ("agents", "reads_owner", "INTEGER NOT NULL DEFAULT 0"),
 ];

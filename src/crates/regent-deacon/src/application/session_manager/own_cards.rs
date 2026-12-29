@@ -150,8 +150,14 @@ impl SessionManager {
         }
     }
 
-    /// The turn is over: done with an answer, else not done after all.
-    pub(super) fn settle_own_cards(&self, sid: &regent_kernel::SessionId, done: bool) {
+    /// The turn is over: done with an answer, else not done after all. `from`:
+    /// what the chat had read from outside, which its answer may repeat.
+    pub(super) fn settle_own_cards(
+        &self,
+        sid: &regent_kernel::SessionId,
+        answer: Option<&str>,
+        from: Option<&str>,
+    ) {
         let begun = {
             let mut own = self.own_cards.lock().unwrap_or_else(|e| e.into_inner());
             own.remove(&sid.to_string()).unwrap_or_default()
@@ -160,7 +166,10 @@ impl SessionManager {
             self.show_job(&job);
         }
         for (id, made) in begun.cards {
-            match self.store.settle_own_card(&id, done, made) {
+            if let Some(from) = from {
+                self.card_heard(&id, from);
+            }
+            match self.store.settle_own_card(&id, answer, made) {
                 Ok(true) => self.board_changed(&id),
                 Ok(false) => {}
                 Err(error) => tracing::warn!(%error, id, "a card could not be closed"),

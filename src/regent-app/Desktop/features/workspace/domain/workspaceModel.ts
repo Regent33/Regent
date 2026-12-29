@@ -2,6 +2,7 @@
 // RPC client so they're testable directly — this repo's hook tests only ever
 // exercise pure exports (no DOM/jsdom is installed).
 import { t } from '@/shared/i18n/t';
+import { type OpenFile, opened } from '@/features/workspace/domain/unsavedEdits';
 
 /** Structural, not the DOM type — same approach as devtoolsGuard's KeyChord. */
 export interface SaveChord {
@@ -120,11 +121,11 @@ export function toTreeEntries(payload: unknown): TreeEntry[] {
 export function readOutcome(
   path: string,
   payload: unknown,
-): { file: { path: string; text: string; rev: string } } | { unshowable: string } {
+): { file: OpenFile } | { unshowable: string } {
   const row = asRecord(payload);
   const text = str(row?.text);
   if (row?.binary === true || text === undefined) return { unshowable: path };
-  return { file: { path, text, rev: str(row?.rev) ?? '' } };
+  return { file: opened(path, text, str(row?.rev) ?? '') };
 }
 
 /** Map `git.status`. Anything unparseable degrades to "not a repo" so the

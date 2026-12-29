@@ -8,6 +8,7 @@ interface Prompt {
   readonly title: string;
   readonly description: string;
   readonly confirmLabel: string;
+  readonly safe: boolean;
 }
 
 export function mcpPrompt(change: McpChange, catalog: McpCatalog): Prompt | undefined {
@@ -16,6 +17,7 @@ export function mcpPrompt(change: McpChange, catalog: McpCatalog): Prompt | unde
   const name = change.params.name;
   const prompt = (label: string, title: string, ...lines: string[]): Prompt => ({
     title: title.replace('{name}', name), confirmLabel: label, description: lines.filter(Boolean).join('\n\n'),
+    safe: !['remove', 'disconnect', 'set'].includes(change.method),
   });
   const access = (tools: readonly string[]) => tools.length ? c.only.replace('{tools}', tools.join(', ')) : c.all;
 

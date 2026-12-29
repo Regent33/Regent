@@ -43,7 +43,7 @@ const CODE_DETAIL_MAX_CHARS: usize = 20_000;
 /// Truncate on a char boundary, appending an ellipsis when clipped.
 /// The start of it, for the App and the terminal. A file's own text is in here
 /// as it is, so whatever a terminal would obey is taken out.
-fn summarize(text: &str) -> String {
+pub(crate) fn summarize(text: &str) -> String {
     let mut chars = text
         .chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'));
@@ -89,6 +89,10 @@ pub(crate) fn code_detail(tool: &str, args: &serde_json::Value) -> Option<serde_
     }
 }
 
+pub(crate) fn is_error(result: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(result).is_ok_and(|v| v.get("error").is_some())
+}
+
 /// How many agents this call starts, for the row that shows it.
 fn agents_started(tool: &str, args: &serde_json::Value) -> Option<usize> {
     let tasks = args.get("tasks").and_then(serde_json::Value::as_array);
@@ -120,8 +124,7 @@ impl DispatchHook for RpcToolHook {
 
     fn after_dispatch(&self, tool: &str, result: &str) {
         let sid = self.session_id.get().cloned().unwrap_or_default();
-        let is_error = serde_json::from_str::<serde_json::Value>(result)
-            .is_ok_and(|v| v.get("error").is_some());
+        let is_error = is_error(result);
         // `result_summary` + `ok` (additive): a truncated result preview and a
         // plain success flag alongside the existing `is_error`.
         self.emit(

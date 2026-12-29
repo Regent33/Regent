@@ -128,7 +128,8 @@ impl SessionManager {
         super::prefetch::look_at_the_project(&mut agent, conversation_key.as_deref()).await;
         self.listen_as_chat(session_id, &mut agent);
         let result = agent.run_turn(text).await;
-        self.settle_own_cards(session_id, result.is_ok());
+        let answer = result.as_deref().ok();
+        self.settle_own_cards(session_id, answer, agent.has_read().1);
         if result.is_err() {
             self.forget_steering(session_id);
         }

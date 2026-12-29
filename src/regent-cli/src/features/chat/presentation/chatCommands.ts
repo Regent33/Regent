@@ -22,7 +22,6 @@ import {
   usage,
   worktree,
 } from "@features/chat/presentation/workCommands.ts";
-import { providerKeyDiagnostics } from "@features/doctor/diagnostics.ts";
 
 export interface ChatCommandContext {
   readonly state: ChatState;
@@ -97,7 +96,8 @@ function undo(c: ChatCommandContext, arg: string) {
   if (busy(c)) return;
   const turns = turnCount(arg);
   void c.rewind(turns).then((r) => {
-    if (r.kind === "none") return c.note("nothing to undo");
+    if (r.kind === "none")
+      return c.note(turns === 1 ? "nothing to undo" : `this chat doesn't have ${turns} turns yet`);
     if (r.kind === "failed") return c.note(`/undo: ${r.why}`);
     const what = turns === 1 ? "the last turn" : `the last ${turns} turns`;
     c.note(`↶ undid ${what}, from "${preview(r.typed)}"; Regent no longer sees it`);
@@ -144,8 +144,6 @@ export function runCommand(line: string, c: ChatCommandContext) {
       return c.exit();
     case "help":
       return c.note(helpText());
-    case "doctor":
-      return c.note(providerKeyDiagnostics(c.home));
     case "new":
     case "clear":
       return c.startNew();

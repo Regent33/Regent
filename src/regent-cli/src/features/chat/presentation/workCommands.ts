@@ -60,7 +60,7 @@ export async function rollback(c: ChatCommandContext, arg: string): Promise<void
   c.note(
     `Regent last changed these files:\n${list(changes)}\n` +
       "/rollback yes puts them back and deletes the created ones, along with any edits you made " +
-      "to them since. What its terminal commands changed isn't covered.",
+      "to them since. What its terminal commands changed isn't covered, only files they deleted by name.",
   );
 }
 

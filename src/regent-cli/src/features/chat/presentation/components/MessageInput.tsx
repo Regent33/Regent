@@ -34,6 +34,8 @@ interface MessageInputProps {
   readonly isActive: boolean;
   /** Words that come back into the box, before what stands there. */
   readonly putBack?: { readonly text: string } | undefined;
+  /** The newest message that still waits to be sent, taken out of the queue. */
+  readonly takeBack?: () => string | undefined;
   /** Enter always submits; the orchestrator routes by phase (send / queue while
    *  busy / answer an approval). */
   readonly onSubmit: (text: string) => void;
@@ -46,7 +48,7 @@ interface MessageInputProps {
 }
 
 export function MessageInput(props: MessageInputProps) {
-  const { placeholder, isActive, putBack, onSubmit, onStop, onLeave, refs } = props;
+  const { placeholder, isActive, putBack, takeBack, onSubmit, onStop, onLeave, refs } = props;
   const [state, setState] = useState<Composer>(EMPTY);
   const { value, pos } = state;
   useEffect(() => {
@@ -90,6 +92,13 @@ export function MessageInput(props: MessageInputProps) {
 
   const recall = (delta: number) => {
     const h = history.current;
+    // Its copy came up here, and the message itself went out as well.
+    const back = delta === 1 && value === "" ? takeBack?.() : undefined;
+    if (back !== undefined) {
+      draft.current = "";
+      setHistCursor(0);
+      return setState(at(back, back.length));
+    }
     if (h.length === 0) return;
     const next = histCursor + delta;
     if (next < -1 || next >= h.length) return;

@@ -28,8 +28,11 @@ export const COPY = {
   inputPlaceholder: "Type a message…",
   queuePlaceholder: "type a follow-up; it goes out when this answer is done…",
   interruptPlaceholder: "type something new; it stops this answer (/queue on to wait)…",
-  waits: (place: number) =>
-    `⏳ waits (${place}): it goes out when this answer is done. /queue off to interrupt instead`,
+  waits: (place: number, text: string) =>
+    `⏳ waits (${place}): "${text}". It goes out when this answer is done; ↑ takes it back, /queue shows all`,
+  queueCleared: (count: number) =>
+    count === 0 ? "nothing was waiting" : `✕ ${count} waiting, taken out and not sent`,
+  notSent: (text: string) => `↩ never sent, as you left before the answer was done:\n${text}`,
   waitingBack: "↩ not sent, as the answer didn't finish: what waited is back in the box",
   queueSet: (on: boolean) =>
     on

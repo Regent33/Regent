@@ -80,6 +80,7 @@ export const workspace = {
     noChanges: 'Aún no cambió nada.',
     openInEditor: 'Abrir en el editor',
     commitWorking: 'Regent sigue trabajando. El commit incluye lo que hay ahora.',
+    commitUnsaved: (name: string): string => `${name} tiene cambios sin guardar. No entrarán en este commit.`,
     openAll: 'Abrir todo',
     foldAll: 'Plegar todo',
     marks: { new: 'Nuevo', changed: 'Cambiado', deleted: 'Eliminado', renamed: 'Renombrado', conflict: 'En conflicto' },

@@ -30,12 +30,14 @@ interface SetupWizardProps {
   readonly catalog: readonly ProviderInfo[];
   /** The home the CLI resolved (default target + shown as the placeholder). */
   readonly defaultHome: string;
+  /** The server that is set up now: its address stands there to be kept. */
+  readonly now?: { readonly kind: string; readonly address: string } | undefined;
   readonly onDone: (result: WizardResult | null) => void;
 }
 
 type Stage = "provider" | "address" | "model" | "key" | "home" | "about" | "confirm";
 
-export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) {
+export function SetupWizard({ catalog, defaultHome, now, onDone }: SetupWizardProps) {
   const { exit } = useApp();
   const [stage, setStage] = useState<Stage>("provider");
   const [idx, setIdx] = useState(0);
@@ -84,7 +86,7 @@ export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) 
         const row = providerRows[idx];
         if (!row) return;
         setProvider(row.provider);
-        setAddress("");
+        setAddress(row.label === now?.kind ? now.address : "");
         setFilter("");
         setIdx(0);
         // The plan's sign-in belongs to the usual folder, so that isn't asked.

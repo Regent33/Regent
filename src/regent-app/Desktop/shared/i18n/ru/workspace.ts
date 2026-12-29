@@ -82,6 +82,7 @@ export const workspace = {
     noChanges: 'Пока ничего не изменилось.',
     openInEditor: 'Открыть в редакторе',
     commitWorking: 'Regent ещё работает. В коммит попадёт то, что есть сейчас.',
+    commitUnsaved: (name: string): string => `В ${name} есть несохранённые изменения. Они не войдут в этот коммит.`,
     openAll: 'Открыть все',
     foldAll: 'Свернуть все',
     marks: { new: 'Новый', changed: 'Изменён', deleted: 'Удалён', renamed: 'Переименован', conflict: 'Конфликт' },

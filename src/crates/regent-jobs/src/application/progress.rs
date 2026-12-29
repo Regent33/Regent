@@ -16,6 +16,8 @@ use regent_store::domain::job_entities::JobRow;
 pub struct JobOrigin {
     pub parent_session: Option<String>,
     pub workspace: Option<String>,
+    /// Tells this work from other work of the same name; else the name does.
+    pub key: Option<String>,
 }
 
 impl JobLedger {
@@ -37,7 +39,7 @@ impl JobLedger {
         // index), so the next legitimate run of the same work needs a fresh
         // row — a key-derived id collided on the primary key instead, which
         // wedged a cron schedule permanently after its first failure.
-        let key = format!("{kind}:{label}");
+        let key = format!("{kind}:{}", origin.key.as_deref().unwrap_or(label));
         let id = format!("job-{}", next_job_id(&key));
         let deadline = limits
             .timeout_secs

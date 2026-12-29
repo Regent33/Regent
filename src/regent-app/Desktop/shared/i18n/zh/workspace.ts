@@ -78,6 +78,7 @@ export const workspace = {
     noChanges: '还没有任何更改。',
     openInEditor: '在编辑器中打开',
     commitWorking: 'Regent 仍在工作。提交会包含现在的内容。',
+    commitUnsaved: (name: string): string => `${name} 有未保存的更改，不会包含在这次提交中。`,
     openAll: '全部展开',
     foldAll: '全部折叠',
     marks: { new: '新文件', changed: '已更改', deleted: '已删除', renamed: '已重命名', conflict: '有冲突' },

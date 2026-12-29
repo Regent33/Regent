@@ -2,11 +2,11 @@
 //! is copied before the turn's first write to it, the way a background job's
 //! are (`JobFiles`), under `$REGENT_HOME/jobs/chat/<session>/<turn>/`.
 //!
-//! Known ceiling, as for jobs: only the file tools' writes are kept, not what
-//! a terminal command changed.
+//! Known ceiling, as for jobs: the file tools' writes are kept, and files a
+//! terminal command deletes by name, not what else it changed.
 
 use super::SessionManager;
-use super::job_hook::{WRITE_TOOLS, inside, touched_paths};
+use super::job_hook::{inside, touched_paths};
 use crate::application::job_files::{FileChange, JobFiles};
 use crate::domain::errors::DeaconError;
 use regent_kernel::SessionId;
@@ -21,7 +21,11 @@ use std::time::Duration;
 const KEEP_FOR: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
 #[derive(Default)]
-pub(super) struct TurnFiles(Mutex<HashMap<String, Turn>>);
+pub(super) struct TurnFiles {
+    turns: Mutex<HashMap<String, Turn>>,
+    /// A coding session, and the chat whose turn its writes belong to.
+    works_for: Mutex<HashMap<String, String>>,
+}
 
 struct Turn {
     /// Where the session works; files outside it are never copied.
@@ -36,7 +40,7 @@ impl TurnFiles {
     fn begin(&self, session: &SessionId, root: PathBuf, chats: PathBuf) {
         let id = format!("{session}/{:013}", now_millis());
         let copied = HashSet::new();
-        if let Ok(mut turns) = self.0.lock() {
+        if let Ok(mut turns) = self.turns.lock() {
             turns.insert(
                 session.to_string(),
                 Turn {
@@ -49,16 +53,29 @@ impl TurnFiles {
         }
     }
 
+    /// What `work` writes from here on, `chat` can put back: it said "nothing
+    /// to put back" right after a coding task (blind test, 2026-12-30).
+    pub(super) fn work_is_for(&self, work: &SessionId, chat: &str) {
+        if let Ok(mut works_for) = self.works_for.lock() {
+            works_for.insert(work.to_string(), chat.to_owned());
+        }
+    }
+
     fn before_write(&self, session: &str, tool: &str, args: &Value) {
-        let Ok(mut turns) = self.0.lock() else { return };
-        let Some(turn) = turns.get_mut(session) else {
+        let chat = self.works_for.lock().ok();
+        let chat = chat.and_then(|works_for| works_for.get(session).cloned());
+        let Ok(mut turns) = self.turns.lock() else {
             return;
         };
-        if turn.copied.is_empty() {
+        let Some(turn) = turns.get_mut(chat.as_deref().unwrap_or(session)) else {
+            return;
+        };
+        let paths = touched_paths(tool, args, &turn.root);
+        if turn.copied.is_empty() && !paths.is_empty() {
             forget_old(&turn.chats);
         }
         let files = JobFiles::new(&turn.chats, &turn.id);
-        for path in touched_paths(tool, args, &turn.root) {
+        for path in paths {
             if inside(&turn.root, &path)
                 && turn.copied.insert(path.clone())
                 && let Err(error) = files.capture(&path)
@@ -95,9 +112,7 @@ pub(super) struct TurnFilesHook {
 
 impl DispatchHook for TurnFilesHook {
     fn before_dispatch(&self, tool: &str, args: &Value) {
-        if WRITE_TOOLS.contains(&tool)
-            && let Some(session) = self.session.get()
-        {
+        if let Some(session) = self.session.get() {
             self.files.before_write(session, tool, args);
         }
     }

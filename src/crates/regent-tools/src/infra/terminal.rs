@@ -14,7 +14,9 @@ mod hints;
 mod own_cli;
 mod script;
 use asked::wanted_by_a_page;
-pub use asked::{jobs_run_programs, let_jobs_run_programs, may_start, program_waits};
+pub use asked::{
+    files_deleted, jobs_run_programs, let_jobs_run_programs, may_start, program_waits,
+};
 use own_cli::{invokes_regent_cli, is_deacon_free_regent_command, unlocks_the_keys};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 60;

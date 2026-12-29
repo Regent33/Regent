@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { deaconRequest } from '@/shared/infrastructure/rpc/client';
 import { setOpenFile } from '@/shared/state/openFile';
 import { type GitStatus, readOutcome, toGitStatus } from '@/features/workspace/domain/workspaceModel';
-import { type Buffer, deskOf, leave, type OpenFile, UnsavedEdits } from '@/features/workspace/domain/unsavedEdits';
+import { type Buffer, deskOf, leave, type OpenFile, opened, UnsavedEdits, written } from '@/features/workspace/domain/unsavedEdits';
 import { holdIndicator, same } from '@/features/workspace/viewmodels/useFileTree';
 
 export { useFileTree } from '@/features/workspace/viewmodels/useFileTree';
@@ -119,6 +119,7 @@ export function useOpenFile(sessionId: string | undefined, root?: string) {
     if (sessionId === undefined || root === undefined) return;
     const desk = deskOf(sessionId, root);
     unsaved.current = desk.edits;
+    desk.shown = () => shown.current;
     if (desk.open !== undefined && !asked.current) void latest.current(desk.open);
     return () => leave(desk, shown.current);
   }, [sessionId, root]);
@@ -129,7 +130,7 @@ export function useOpenFile(sessionId: string | undefined, root?: string) {
     const result = await deaconRequest('workspace.write', {
       session_id: sessionId,
       path: file.path,
-      content: draft,
+      content: written(file, draft),
       rev: file.rev,
     });
     setSaving(false);
@@ -141,7 +142,7 @@ export function useOpenFile(sessionId: string | undefined, root?: string) {
       return false;
     }
     const value = result.value as { rev?: string };
-    setFile({ path: file.path, text: draft, rev: value?.rev ?? '' });
+    setFile({ ...file, text: draft, rev: value?.rev ?? '' });
     setError(undefined);
     return true;
   }, [sessionId, file, draft]);
@@ -160,8 +161,9 @@ export function useOpenFile(sessionId: string | undefined, root?: string) {
     if (!result.ok) return;
     const value = result.value as { text?: string; rev?: string };
     if (typeof value?.text !== 'string' || value.rev === file.rev) return;
-    setFile({ path: file.path, text: value.text, rev: value.rev ?? '' });
-    setDraft(value.text);
+    const now = opened(file.path, value.text, value.rev ?? '');
+    setFile(now);
+    setDraft(now.text);
   }, [sessionId, file, dirty]);
 
   return {

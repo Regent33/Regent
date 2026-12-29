@@ -200,6 +200,41 @@ fn staying_on_the_computer_asks() {
     }
 }
 
+/// `npm publish` ran without a question (blind test, 2026-12-30): what is out
+/// under a version number stays out.
+#[test]
+fn publishing_and_deleting_by_pattern_ask_and_the_words_alone_do_not() {
+    for cmd in [
+        "npm publish",
+        "pnpm -r publish",
+        "pnpm --filter shop publish",
+        "yarn npm publish",
+        "cargo publish -p shop",
+        "cargo +stable publish",
+        "twine upload dist/*",
+        "dotnet nuget push shop.nupkg",
+        "gh release create v1.0",
+        r"del /q src\*.ts",
+        "cd src && rm *.ts",
+        "cmd /c del *.*",
+        "Remove-Item src/*.ts",
+    ] {
+        assert!(detect_dangerous_command(cmd).is_some(), "not gated: {cmd}");
+    }
+    for cmd in [
+        "npm install publish",
+        "cargo test publish",
+        "cargo build --release",
+        "git commit -m 'publish the notes'",
+        "gh release list",
+        "del notes.txt",
+        "echo rm *.ts",
+        "rm notes.md && ls *.md",
+    ] {
+        assert!(detect_dangerous_command(cmd).is_none(), "gated: {cmd}");
+    }
+}
+
 #[test]
 fn allows_ordinary_commands() {
     assert!(detect_dangerous_command("echo hello").is_none());

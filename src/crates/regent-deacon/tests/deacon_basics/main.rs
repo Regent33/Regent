@@ -68,6 +68,7 @@ mod sandbox_terminal;
 mod session_rpc;
 mod sessions;
 mod settings_follow;
+mod steps_of_an_old_chat;
 mod superpowers_rig;
 mod thinking;
 mod tiering;

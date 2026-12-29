@@ -8,6 +8,7 @@ import { createInterface } from "node:readline/promises";
 // `regent code settings` routes to the code-settings surface (auto mode).
 import { out, printError, withClient } from "@app/cli/runtime.ts";
 import { codeSettingsCommand } from "@features/code/cli/codeSettingsCommand.ts";
+import { followSteps } from "@features/code/cli/followSteps.ts";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 import { style } from "@shared/ui/style.ts";
 
@@ -72,6 +73,7 @@ export async function codeCommand(profile: string, args: readonly string[]): Pro
     // and auto-answer the deacon's approval requests for our own sessions (an
     // ask_user can fire mid-plan, before code.plan returns the session id).
     const unsubscribe = autoApprove ? autoApproveOwnSessions(client) : undefined;
+    const steps = followSteps(client);
     try {
       // Phase 1 — plan (read-only).
       out(style.grey("Planning (read-only)…"));
@@ -115,12 +117,15 @@ export async function codeCommand(profile: string, args: readonly string[]): Pro
       }
       if (r.reverted) {
         out(style.warn("↩ reverted to the last green checkpoint"));
+      } else if (steps.changed.size > 0) {
+        out(style.grey(`\nChanged: ${[...steps.changed].join(", ")}. See it all: git diff`));
       }
       // Non-zero only when a failure was left in place (verify failed and the
       // tree could not be reverted); a reverted failure leaves a clean tree.
       return r.verify && !r.verify.passed && !r.reverted ? 1 : 0;
     } finally {
       unsubscribe?.();
+      steps.stop();
     }
   });
 }

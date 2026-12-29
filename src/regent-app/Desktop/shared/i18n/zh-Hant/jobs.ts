@@ -43,6 +43,7 @@ export const jobs = {
     closeWarning: (n: number): string => `有 ${n} 個工作正在執行。關閉 Regent 會停止它們（會顯示為已中斷）。`,
     keepOpen: '取消',
     closeAnyway: '關閉',
+    closeUnsaved: (files: string): string => `尚未儲存，關閉後會遺失：${files}。`,
     /** A job waits for a yes or an answer. */
     needsYou: '需要你的回答',
     notifyTitle: (state: string): string => `背景工作${ended(state)}`,

@@ -60,3 +60,36 @@ test('a stored thought keeps how long it took, as the live one shows it', () => 
   });
   expect(rowToItems({ role: 'assistant', text: 'Hello', reasoning: 'Old.' })[0]).toEqual({ kind: 'thinking', text: 'Old.' });
 });
+
+// Back from another page, a coding task was the bare words "Code task" and a
+// command only "Terminal" (blind test, 2026-12-30).
+test('a chat opened again shows what each step did, and those of a coding task', () => {
+  const items = rowToItems({
+    role: 'assistant',
+    tool_call_details: [
+      { name: 'terminal', args_summary: '{"command":"npm test"}', result_summary: '{"exit_code":1,"backend":"local"}\n2 failed' },
+      {
+        name: 'code_task',
+        args_summary: '{}',
+        result_summary: '{"success":true}',
+        steps: [
+          { name: 'read_file', args_summary: '{"path":"gone.md"}', is_error: true, result_summary: '{"error":"no such file"}' },
+          { name: 'load_tools', args_summary: '{}' },
+          { name: 'file_edit', args_detail: { kind: 'replace', path: 'a.ts', before: 'a', after: 'b' }, result_summary: '{"path":"a.ts","lines_added":2,"lines_removed":1}' },
+        ],
+      },
+    ],
+  });
+  expect(items).toMatchObject([
+    { kind: 'tool', name: 'terminal', done: true, detail: '$ npm test', exit: 1 },
+    { kind: 'tool', name: 'code_task', done: true },
+    { kind: 'tool', name: 'read_file', isError: true, detail: 'no such file' },
+    { kind: 'tool', name: 'file_edit', detail: 'a.ts', adds: 2, dels: 1, code: { after: 'b' } },
+  ]);
+  expect(items).toHaveLength(4);
+});
+
+test('a command that failed says with which number, one that worked says nothing', () => {
+  expect(detailFromResult('{"exit_code":1}\nnpm: not found').exit).toBe(1);
+  expect(detailFromResult('{"exit_code":0}\nok').exit).toBeUndefined();
+});

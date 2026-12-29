@@ -21,7 +21,7 @@ fn at(store: &Store, id: &str) -> (String, Option<String>) {
 #[test]
 fn the_end_of_the_job_moves_its_card_and_nothing_else_does() {
     let store = store("c", Some("j"));
-    assert!(!store.settle_own_card("c", true, true).unwrap());
+    assert!(!store.settle_own_card("c", Some("x"), true).unwrap());
     assert_eq!(at(&store, "c").0, "in_progress", "the chat has only spoken");
     let now = store.settle_job_card("j", false).unwrap();
     assert_eq!(now, Some(("c".to_owned(), "in_review".to_owned())));

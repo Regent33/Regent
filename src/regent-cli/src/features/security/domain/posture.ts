@@ -138,8 +138,8 @@ export function posture(cfg: ConfigValues, env: Env): Control[] {
             ? "tools ask only before what can't be undone (ask_user still reaches you)"
             : "asks only before spending money, and before the riskiest steps once it has read something from outside"
           : careful
-            ? "sensitive actions ask first; on the screen, only what can't be undone"
-            : "sensitive actions ask first",
+            ? "risky steps such as deleting folders or publishing ask first; on the screen, only what can't be undone"
+            : "risky steps such as deleting folders, publishing or spending money ask first",
     },
     envControl(
       env,
@@ -161,7 +161,7 @@ export function posture(cfg: ConfigValues, env: Env): Control[] {
       // 2026-07-31; see docs/audits/approval-sandbox-boundary-2026-07-31.md §4).
       note: envFlag(env.REGENT_SANDBOX)
         ? "host `local` backend refused: sessions, cron, board workers and `regent mcp serve`"
-        : "without a sandbox he may still run a command, after asking you",
+        : "without a sandbox he still runs commands, and asks only before the risky ones",
     },
     {
       control: "command sandbox",

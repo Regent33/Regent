@@ -155,11 +155,14 @@ impl JobRunner for LedgerCronRunner {
             max_attempts: 1,
             timeout_secs: Some(self.budget_secs),
         };
-        // Keyed on the cron job's own id, so overlapping ticks collapse onto
-        // one execution rather than racing.
+        // By its id, so overlapping ticks are one run. People are told its name.
+        let origin = super::JobOrigin {
+            key: Some(job.id.clone()),
+            ..Default::default()
+        };
         let claimed = self
             .ledger
-            .claim("cron", &job.id, &job.prompt, limits)
+            .claim_from("cron", &job.name, &job.prompt, limits, &origin)
             .map_err(|e| CronError::Storage(e.to_string()))?;
         let (id, created) = claimed;
         if !created {
@@ -169,12 +172,9 @@ impl JobRunner for LedgerCronRunner {
             ));
         }
         let Some(attempt) = self.ledger.start(&id, None) else {
-            // The row was just created and is `queued`, which the partial
-            // idempotency index counts as live — so it holds the key and every
-            // later tick is refused as "still running" until boot recovery
-            // reclaims it. Nothing here can close it: `finish_job` only matches
-            // a row that reached `running`. Named loudly with the id so the
-            // wedge is diagnosable rather than mysterious.
+            // The new row is `queued`, which counts as live: it holds the key,
+            // and every later tick is refused until boot recovery reclaims it
+            // (`finish_job` only matches a row that reached `running`).
             tracing::error!(
                 job = %id,
                 cron = %job.id,

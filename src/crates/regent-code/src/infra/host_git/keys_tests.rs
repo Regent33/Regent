@@ -64,10 +64,9 @@ fn the_owners_settings_are_kept_and_the_repos_are_not() {
 }
 
 /// Sandbox critic r2 CR3: the other keys `git help config` (2.53) says start
-/// a program, and a remote reached as a folder (whose own hooks then run on
-/// push, probe E) or through `ext::`, which runs a command.
+/// a program, and a remote reached through `ext::`, which runs a command.
 #[test]
-fn the_other_program_keys_and_a_local_remote_are_flagged() {
+fn the_other_program_keys_and_an_ext_remote_are_flagged() {
     for key in [
         "gc.recentObjectsHook",
         "interactive.diffFilter",
@@ -84,19 +83,18 @@ fn the_other_program_keys_and_a_local_remote_are_flagged() {
         assert!(runs_a_program(key), "{key}");
     }
     let flagged = |key: &str, url: &str| !planted(&format!("local\0{key}\n{url}\0")).is_empty();
-    for url in [
-        "../evil.git",
-        "evil.git",
-        "C:/w/evil.git",
-        r"C:\w\evil.git",
-        "/c/w/evil.git",
-        "file:///c/w/evil.git",
-        "ext::sh -c x",
-    ] {
-        assert!(flagged("remote.origin.url", url), "{url}");
-        assert!(flagged("remote.up.pushurl", url), "{url}");
+    for key in ["remote.origin.url", "remote.up.pushurl"] {
+        assert!(flagged(key, "ext::sh -c x"), "{key}");
+        assert!(flagged(key, "EXT::sh -c x"), "{key}");
     }
+    // A folder starts nothing until it is pushed to, and `pushable` refuses
+    // that: a repo on a shared drive showed no changes and took no commit
+    // (blind test, 2026-12-30).
     for url in [
+        "../shop.git",
+        "C:/w/shop.git",
+        r"\\nas\shop.git",
+        "file:///c/w/shop.git",
         "https://github.com/a/b.git",
         "http://h/r",
         "git://h/r",

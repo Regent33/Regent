@@ -47,6 +47,7 @@ export const jobs = {
       `В работе ${many(n, 'задача', 'задачи', 'задач')}. Если закрыть Regent, ${n === 1 ? 'она остановится' : 'они остановятся'} (с пометкой «${n === 1 ? 'прервана' : 'прерваны'}»).`,
     keepOpen: 'Отмена',
     closeAnyway: 'Закрыть',
+    closeUnsaved: (files: string): string => `Ещё не сохранено и пропадёт при закрытии: ${files}.`,
     /** A job waits for a yes or an answer. */
     needsYou: 'Ждёт вашего ответа',
     notifyTitle: (state: string): string => `Фоновая задача ${ended(state)}`,

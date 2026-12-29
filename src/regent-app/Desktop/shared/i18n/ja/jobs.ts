@@ -43,6 +43,7 @@ export const jobs = {
     closeWarning: (n: number): string => `${n} 件のジョブを実行中です。Regent を閉じると止まり、「中断」と表示されます。`,
     keepOpen: 'キャンセル',
     closeAnyway: '閉じる',
+    closeUnsaved: (files: string): string => `まだ保存されておらず、閉じると失われます: ${files}。`,
     /** A job waits for a yes or an answer. */
     needsYou: '回答が必要です',
     notifyTitle: (state: string): string => `バックグラウンドのジョブ：${ended(state)}`,

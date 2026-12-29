@@ -112,7 +112,7 @@ test('custom registration offers either URL or executable and JSON arguments, wi
 });
 
 test('the pending confirmation offers a safe way out and disables other controls', () => {
-  const page = html({ pending: { title: 'Remove docs?', description: 'Remove server settings.', confirmLabel: 'Remove' } });
+  const page = html({ pending: { title: 'Remove docs?', description: 'Remove server settings.', confirmLabel: 'Remove', safe: false } });
   expect(page).toContain('role="alertdialog"');
   expect(page).toContain('Remove docs?');
   expect(page).toContain('Cancel');

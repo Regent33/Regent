@@ -34,6 +34,8 @@ import {
   sessionFolders,
 } from '@/features/workspace/domain/workspaceModel';
 import { FileTree } from '@/features/workspace/presentation/FileTree';
+import { NewEntry } from '@/features/workspace/presentation/NewEntry';
+import type { Begin } from '@/features/workspace/viewmodels/useFileTree';
 import { ChangesView } from '@/features/workspace/presentation/ChangesView';
 import { treeMarks } from '@/features/workspace/domain/gitMarks';
 import { GitToolbar } from '@/features/workspace/presentation/GitToolbar';
@@ -63,6 +65,8 @@ interface WorkspacePanelProps {
    * Resolves to a message when it failed, `undefined` when it worked — a
    * discarded failure is what made picking a folder look like a no-op. */
   readonly onOpenFolder: (path: string) => Promise<string | undefined>;
+  /** Begins the chat, for the first file made in a new one. */
+  readonly onBegin: Begin;
   /** Owned by ChatView: maximizing HIDES the chat column, which only the
    * parent can do, so the flag and its toggle live up there. */
   readonly maximized: boolean;
@@ -75,6 +79,7 @@ export function WorkspacePanel({
   busy,
   touchedPaths,
   onOpenFolder,
+  onBegin,
   maximized,
   onToggleMaximize,
   onClose,
@@ -95,11 +100,11 @@ export function WorkspacePanel({
     () => (isDefault && root !== undefined ? sessionFolders(touchedPaths, root) : undefined),
     [isDefault, root, touchedPaths],
   );
-  const tree = useFileTree(sessionId, only);
+  const tree = useFileTree(sessionId, only, onBegin);
   const file = useOpenFile(sessionId, root);
   const git = useGit(sessionId);
   const marks = useMemo(() => treeMarks(git.status?.entries ?? [], git.status?.prefix ?? ''), [git.status]);
-  const [creating, setCreating] = useState<{ kind: 'file' | 'dir'; name: string }>();
+  const [creating, setCreating] = useState<'file' | 'dir'>();
   // Markdown opens in the editor; this flips it to a rendered preview.
   const [preview, setPreview] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
@@ -223,7 +228,7 @@ export function WorkspacePanel({
       ref={asideRef}
       // A solid pane, so the paper's dots don't run behind the file names. What
       // you read stands on paper of its own, as in Settings.
-      className={`pop-panel relative my-2 mr-2 flex flex-col rounded-2xl bg-(--solid-pane) shadow-[inset_0_0_0_1px_var(--stroke-tertiary),inset_0_1px_0_var(--edge),4px_0_0_4px_var(--paper),0_0_8px_8px_var(--paper)] ${
+      className={`@container pop-panel relative my-2 mr-2 flex flex-col rounded-2xl bg-(--solid-pane) shadow-[inset_0_0_0_1px_var(--stroke-tertiary),inset_0_1px_0_var(--edge),4px_0_0_4px_var(--paper),0_0_8px_8px_var(--paper)] ${
         maximized ? 'ml-2 min-w-0 flex-1' : 'shrink-0'
       }`}
       style={maximized ? undefined : { width: `${panel.size}px`, maxWidth: PANEL_MAX }}
@@ -253,7 +258,8 @@ export function WorkspacePanel({
 
       <div className="flex min-h-0 flex-1">
         <div
-          className="min-w-0 shrink-0 overflow-y-auto pb-1 pl-2"
+          // Too narrow for both, the changes have the room to themselves.
+          className={`min-w-0 shrink-0 overflow-y-auto pb-1 pl-2 ${showChanges ? '@max-[26rem]:hidden' : ''}`}
           style={{ width: `${split.size}px` }}
         >
           {/* Explorer toolbar, VSCode's three: new file, new folder, refresh.
@@ -264,11 +270,11 @@ export function WorkspacePanel({
               {s.explorer}
             </span>
             <Button size="iconSm" variant="ghost" aria-label={s.newFile} title={s.newFile}
-              onClick={() => setCreating({ kind: 'file', name: '' })}>
+              onClick={() => setCreating('file')}>
               <NewFileIcon className="size-3.5" />
             </Button>
             <Button size="iconSm" variant="ghost" aria-label={s.newFolder} title={s.newFolder}
-              onClick={() => setCreating({ kind: 'dir', name: '' })}>
+              onClick={() => setCreating('dir')}>
               <NewFolderIcon className="size-3.5" />
             </Button>
             <Button size="iconSm" variant="ghost" aria-label={s.refresh} title={s.refresh}
@@ -276,36 +282,8 @@ export function WorkspacePanel({
               <RefreshIcon className="size-3.5" />
             </Button>
           </div>
-          {/* The row sits under the toolbar rather than inside the tree, so on
-              its own it looks like it creates at the ROOT however deep the
-              selected folder is. Naming the target is what makes it honest —
-              the path is a live echo of createParent(). */}
           {creating !== undefined && (
-            <div className="mb-1 flex items-center gap-1 rounded-md bg-well px-2 py-1 focus-within:shadow-[inset_0_0_0_1px_var(--accent)]">
-              <span
-                title={createParent() === '' ? '/' : `${createParent()}/`}
-                className="max-w-[45%] shrink-0 truncate text-[11px] text-text-tertiary"
-              >
-                {createParent() === '' ? '/' : `${createParent().split('/').at(-1)}/`}
-              </span>
-              <input
-                autoFocus
-                value={creating.name}
-                placeholder={creating.kind === 'dir' ? s.newFolderPlaceholder : s.newFilePlaceholder}
-                className="min-w-0 flex-1 bg-transparent text-[12px] text-text-primary outline-none placeholder:text-text-tertiary"
-                onChange={(e) => setCreating({ ...creating, name: e.target.value })}
-                onBlur={() => setCreating(undefined)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') setCreating(undefined);
-                  if (e.key !== 'Enter') return;
-                  const name = creating.name.trim();
-                  if (name === '') return setCreating(undefined);
-                  const parent = createParent();
-                  void tree.create(parent === '' ? name : `${parent}/${name}`, creating.kind);
-                  setCreating(undefined);
-                }}
-              />
-            </div>
+            <NewEntry kind={creating} parent={createParent()} onCreate={(path) => void tree.create(path, creating)} onClose={() => setCreating(undefined)} />
           )}
           {openError !== undefined && <ErrorState compact description={openError} />}
           {tree.error !== undefined && <ErrorState compact description={tree.error} />}
@@ -446,17 +424,18 @@ export function WorkspacePanel({
         </BottomPanel>
       )}
 
-      <GitToolbar
+      {sessionId !== undefined && <GitToolbar
         status={git.status}
         busy={git.busy}
         working={busy}
+        unsaved={file.dirty ? file.file?.path : undefined}
         error={git.error}
         unread={git.unread}
         onClearError={git.clearError}
         onCommit={git.commit}
         onPush={git.push}
         onShowChanges={() => setShowChanges(true)}
-      />
+      />}
     </aside>
   );
 }

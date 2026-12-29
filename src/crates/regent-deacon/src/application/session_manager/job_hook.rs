@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 const WRITE_EVERY: Duration = Duration::from_secs(2);
 
 /// The tools whose successful call is a file the job produced.
-pub(super) const WRITE_TOOLS: &[&str] = &["write_file", "file_edit", "apply_patch"];
+const WRITE_TOOLS: &[&str] = &["write_file", "file_edit", "apply_patch"];
 
 pub(super) struct JobHook(Arc<Inner>);
 
@@ -150,9 +150,12 @@ pub(super) fn written_paths(
     raw.into_iter().map(|path| root.join(path)).collect()
 }
 
-/// Every file a write call is about to change or delete.
+/// Every file a call is about to change or delete.
 pub(super) fn touched_paths(tool: &str, args: &Value, root: &Path) -> Vec<PathBuf> {
-    written_paths(tool, args, root, TOUCHES)
+    match tool {
+        "terminal" => regent_tools::files_deleted(args, root),
+        _ => written_paths(tool, args, root, TOUCHES),
+    }
 }
 
 impl Inner {
@@ -181,8 +184,8 @@ impl DispatchHook for JobHook {
         };
         state.step += 1;
         state.activity = describe(tool, args);
+        inner.capture(&mut state, &job, tool, args);
         if WRITE_TOOLS.contains(&tool) {
-            inner.capture(&mut state, &job, tool, args);
             let paths = written_paths(tool, args, &inner.root, PRODUCES);
             state.pending.push_back((tool.to_owned(), paths));
         }

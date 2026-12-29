@@ -61,7 +61,8 @@ export function App({
         key={state.sessionId}
         again={opened === first ? "" : opened.id ? COPY.welcomeAgain : COPY.newChat}
         onResume={(id) => open({ id })}
-        onNew={() => open({ id: undefined })}
+        onNew={(begun) => open({ id: undefined, begun })}
+        begun={opened.begun}
         client={client}
         port={port}
         sessionId={state.sessionId}

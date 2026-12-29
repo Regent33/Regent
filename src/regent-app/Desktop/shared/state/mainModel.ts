@@ -48,6 +48,8 @@ export function useMainModel(): MainModel {
 /** No model yet: what stands there is the built-in name, which nobody chose. */
 export const unchosen = (main: MainModel): boolean => main.ready === false && main.chosen === false;
 
+export const noModelYet = (): boolean => unchosen(store.getState());
+
 /** Whoever adds their first provider gets its first model, for there is none
  * that can answer. A model they chose themselves stays. */
 export async function startWith(provider: string): Promise<void> {

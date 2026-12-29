@@ -43,7 +43,7 @@ const PATTERNS: &[(&str, &str)] = &[
         "sends something out",
     ),
     (
-        r"(?i)\bgh\s+(gist|release|secret|issue|pr)\s+(create|upload|set|comment|edit)\b|\bgh\s+api\b[^\n]*\s(-f|--field|--raw-field|--input|-X)\b|\bgit\s+(push|remote\s+(add|set-url))\b|\b(npm|cargo)\s+publish\b",
+        r"(?i)\bgh\s+(gist|release|secret|issue|pr)\s+(create|upload|set|comment|edit)\b|\bgh\s+api\b[^\n]*\s(-f|--field|--raw-field|--input|-X)\b|\bgit\s+(push|remote\s+(add|set-url))\b",
         "sends something out",
     ),
     // An address filled in from a file, a variable or another command.
@@ -65,6 +65,44 @@ pub fn deletes_or_sends(command: &str) -> Option<&'static str> {
     found(command)
         .or_else(|| found(&super::guard::as_the_shell_reads_it(command)))
         .map(|index| PATTERNS[index].1)
+}
+
+/// The files a command deletes by name; `guard` asks about patterns and folders.
+pub fn deleted(command: &str) -> impl Iterator<Item = &str> {
+    fn names(part: &str) -> Option<&str> {
+        let (word, names) = part.trim_start().split_once(char::is_whitespace)?;
+        let deletes = ["del", "erase", "rm", "unlink", "remove-item", "ri"];
+        (deletes.iter().any(|w| word.eq_ignore_ascii_case(w))).then_some(names)
+    }
+    let parts = command.split(['\n', ';', '|', '&']);
+    // `/q` is a switch, `/home/me/a.txt` is not.
+    let switch = |w: &&str| w.starts_with('-') || w.starts_with('/') && w.len() < 4;
+    let named = parts.filter_map(names).flat_map(words);
+    named.filter(move |word| !switch(word))
+}
+
+/// Words as a shell takes them: one in quotes keeps its spaces.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        rest = rest.trim_start();
+        let first = rest.chars().next()?;
+        let quoted = matches!(first, '"' | '\'');
+        let from = &rest[usize::from(quoted)..];
+        let end = from.find(|c: char| {
+            if quoted {
+                c == first
+            } else {
+                c.is_whitespace()
+            }
+        });
+        let end = end.unwrap_or(from.len());
+        rest = from[end..]
+            .strip_prefix(first)
+            .filter(|_| quoted)
+            .unwrap_or(&from[end..]);
+        Some(&from[..end])
+    })
 }
 
 /// The files a command writes over with `>`: not `>>`, not `2>&1`, not nothing.

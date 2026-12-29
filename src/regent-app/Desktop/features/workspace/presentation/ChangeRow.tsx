@@ -28,7 +28,7 @@ export function ChangeRow({ change, open, onToggle, onOpenFile }: {
         <button type="button" aria-expanded={open} title={path} onClick={onToggle} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pl-2 text-left">
           <ChevronRightIcon className={`size-3.5 shrink-0 text-text-tertiary transition-transform ${open ? 'rotate-90' : ''}`} />
           <GitMark mark={mark} />
-          <span className="shrink-0 text-xs text-text-primary">{name}</span>
+          <span className="min-w-0 truncate text-xs text-text-primary">{name}</span>
           {/* From its end: what is nearest to the file says the most. */}
           <span dir="rtl" className="min-w-0 flex-1 truncate text-left text-[11px] text-text-tertiary"><bdi>{folder}</bdi></span>
           {diff !== undefined && diff.adds > 0 && <span className="shrink-0 font-mono text-[11px] text-accent-hover">+{diff.adds}</span>}

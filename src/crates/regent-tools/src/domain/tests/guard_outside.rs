@@ -40,6 +40,25 @@ fn what_a_page_got_done_without_a_question_is_asked_about() {
 }
 
 #[test]
+fn the_files_a_command_deletes_are_named() {
+    for (command, files) in [
+        ("del README.md", vec!["README.md"]),
+        (
+            r#"del /q "my notes.txt" b.txt"#,
+            vec!["my notes.txt", "b.txt"],
+        ),
+        ("cd src && rm -f a.ts; ls b.ts", vec!["a.ts"]),
+        ("Remove-Item -Force 'a b.md'", vec!["a b.md"]),
+        ("rm /home/me/a.txt", vec!["/home/me/a.txt"]),
+        ("echo del a.txt", vec![]),
+        ("rm", vec![]),
+        ("rm \"", vec![""]),
+    ] {
+        assert_eq!(deleted(command).collect::<Vec<_>>(), files, "{command}");
+    }
+}
+
+#[test]
 fn ordinary_work_after_reading_a_page_goes_on() {
     for command in [
         "cargo test --workspace",

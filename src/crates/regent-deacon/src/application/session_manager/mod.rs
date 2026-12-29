@@ -54,7 +54,7 @@ pub use backfill::BackfillReport;
 pub use branch::Branch;
 pub use code::{CodeRun, CodeStartResult};
 pub use goal::GOAL_TURNS;
-pub(crate) use hooks::code_detail;
+pub(crate) use hooks::{code_detail, is_error, summarize};
 pub(crate) use job_hook::describe;
 pub use limits::agent_template_from;
 pub use rewind::Rewind;

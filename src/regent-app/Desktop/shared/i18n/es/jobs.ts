@@ -47,6 +47,7 @@ export const jobs = {
         : `Hay ${n} tareas en curso. Al cerrar Regent se detienen (aparecerán como interrumpidas).`,
     keepOpen: 'Cancelar',
     closeAnyway: 'Cerrar',
+    closeUnsaved: (files: string): string => `Sin guardar, y se pierde al cerrar: ${files}.`,
     /** A job waits for a yes or an answer. */
     needsYou: 'Necesita tu respuesta',
     notifyTitle: (state: string): string => `Tarea en segundo plano: ${ended(state)}`,

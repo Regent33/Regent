@@ -50,12 +50,27 @@ async fn the_first_write_keeps_a_pre_image_inside_the_folder_only() {
     );
     hook.after_dispatch("write_file", r#"{"error":"outside"}"#);
 
+    // One a command deletes by its name comes back too (blind test, 2026-12-30).
+    let notes = root
+        .path()
+        .join("project")
+        .join("docs")
+        .join("my notes.txt");
+    std::fs::create_dir_all(notes.parent().unwrap()).unwrap();
+    std::fs::write(&notes, "a year of them").unwrap();
+    let del = r#"cd docs && del /q "my notes.txt" nothing.txt"#;
+    hook.before_dispatch("terminal", &json!({ "command": del }));
+    std::fs::remove_file(&notes).unwrap();
+
     let files = crate::application::job_files::JobFiles::new(&root.path().join("jobs"), &id);
-    let changes = files.diff();
-    assert_eq!(changes.len(), 1, "{changes:?}");
+    let mut changes = files.diff();
+    changes.sort_by_key(|c| c.change);
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert_eq!(changes.remove(0).change, "deleted");
     assert_eq!(changes[0].change, "modified");
     files.undo().unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "before");
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "a year of them");
 }
 
 #[tokio::test]

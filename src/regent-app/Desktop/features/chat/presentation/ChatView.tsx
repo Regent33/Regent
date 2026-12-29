@@ -214,6 +214,7 @@ export function ChatView({ sessionId, draft }: { sessionId?: string; draft?: str
           busy={busy}
           touchedPaths={touchedPaths}
           onOpenFolder={openWorkspace}
+          onBegin={ensureSession}
           maximized={panelMaximized}
           onToggleMaximize={() => setPanelMaximized((m) => !m)}
           onClose={() => {

@@ -125,9 +125,9 @@ impl ToolExecutor for CodeTaskTool {
         }
         let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner()).take();
         let same = |l: &mut Last| l.folder == ctx.cwd && l.skill.as_deref() == skill;
-        let begin = match last.take_if(same) {
-            Some(last) => CodeRun::After(last.session),
-            None => CodeRun::Task,
+        let begin = CodeRun::Task {
+            chat: self.chat.get().map(String::as_str),
+            after: last.take_if(same).map(|last| last.session),
         };
         let done = sessions
             .code_start(task, begin, skill, &[], Some(ctx.cwd.clone()), from)

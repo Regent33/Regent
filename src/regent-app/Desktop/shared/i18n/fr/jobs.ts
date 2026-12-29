@@ -47,6 +47,7 @@ export const jobs = {
         : `${n} tâches sont en cours. Fermer Regent les arrête (elles seront marquées interrompues).`,
     keepOpen: 'Annuler',
     closeAnyway: 'Fermer',
+    closeUnsaved: (files: string): string => `Pas encore enregistré, et perdu si vous fermez : ${files}.`,
     /** A job waits for a yes or an answer. */
     needsYou: 'Attend votre réponse',
     notifyTitle: (state: string): string => `Tâche de fond ${ended(state)}`,

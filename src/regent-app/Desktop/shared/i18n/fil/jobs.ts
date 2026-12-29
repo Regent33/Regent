@@ -44,6 +44,7 @@ export const jobs = {
       `${n} job ang tumatakbo. Titigil ${n === 1 ? 'ito' : 'ang mga ito'} kapag isinara ang Regent (lalabas na naputol).`,
     keepOpen: 'Cancel',
     closeAnyway: 'Isara',
+    closeUnsaved: (files: string): string => `Hindi pa nase-save, at mawawala kapag isinara: ${files}.`,
     /** A job waits for a yes or an answer. */
     needsYou: 'Kailangan ang sagot mo',
     notifyTitle: (state: string): string => `Background job: ${ended(state)}`,

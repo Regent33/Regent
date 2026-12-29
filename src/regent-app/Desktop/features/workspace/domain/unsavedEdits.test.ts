@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { deskOf, leave, type OpenFile, UnsavedEdits } from './unsavedEdits';
+import { deskOf, leave, type OpenFile, opened, UnsavedEdits, unsavedFiles, written } from './unsavedEdits';
 
 const file = (path: string): OpenFile => ({ path, text: 'as read', rev: 'r1' });
 
@@ -28,4 +28,28 @@ test('a file without edits, or none at all, is read again', () => {
   unsaved.keep(undefined);
   unsaved.keep({ file: file('a.ts'), draft: 'as read' });
   expect(unsaved.take('a.ts')).toBeUndefined();
+});
+
+// Every file with Windows line ends opened as "Not saved", and Save then
+// changed each of its lines (blind test, 2026-12-30).
+test('a file keeps the line ends it has', () => {
+  const windows = opened('a.md', 'one\r\ntwo\r\n', 'r1');
+  expect(windows.text).toBe('one\ntwo\n');
+  expect(written(windows, 'one\ntwo\nthree\n')).toBe('one\r\ntwo\r\nthree\r\n');
+  const unix = opened('b.md', 'one\ntwo\n', 'r1');
+  expect(unix).toEqual({ path: 'b.md', text: 'one\ntwo\n', rev: 'r1' });
+  expect(written(unix, 'one\n')).toBe('one\n');
+});
+
+test('what would be gone when Regent closes is known, also while it is on the screen', () => {
+  const desk = deskOf('closing', 'D:/one');
+  let draft = 'as read';
+  desk.shown = () => ({ file: file('open.ts'), draft });
+  const here = () => unsavedFiles().filter((path) => /open|other/.test(path));
+  expect(here()).toEqual([]);
+  draft = 'changed';
+  desk.edits.keep({ file: file('other.ts'), draft: 'changed' });
+  expect(here()).toEqual(['other.ts', 'open.ts']);
+  leave(desk, desk.shown());
+  expect(here()).toEqual(['other.ts', 'open.ts']);
 });

@@ -193,6 +193,7 @@ export const BINDINGS: ReadonlyArray<readonly [string, string]> = [
   ["enter", "send"],
   ["alt/shift+enter", "new line"],
   ["↑ ↓", "move a line · recall history when single-line"],
+  ["↑ (empty box)", "take back the message that waits to be sent"],
   ["← →", "move by character"],
   ["ctrl+← →", "move by word"],
   ["home / ctrl+a", "start of line"],

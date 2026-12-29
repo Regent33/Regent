@@ -88,7 +88,9 @@ async fn a_task_stands_on_the_board_while_it_is_worked_on() {
     assert_eq!(cards[0].title, "Fold the list");
     assert_eq!(cards[0].status, "in_progress");
     sm.run_turn(&chat, "go on").await.unwrap();
-    assert_eq!(sm.kanban_list(None).unwrap()[0].status, "done");
+    let card = &sm.kanban_list(None).unwrap()[0];
+    assert_eq!(card.status, "done");
+    assert_eq!(card.result.as_deref(), Some("done"), "what the chat said");
 }
 
 async fn hand_over(dir: &TempDir, model: &Arc<Agreeable>) -> Value {

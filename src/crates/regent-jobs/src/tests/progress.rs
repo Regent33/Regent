@@ -15,6 +15,7 @@ fn a_claim_records_where_the_job_came_from() {
     let origin = JobOrigin {
         parent_session: Some("sess-chat".into()),
         workspace: Some("D:/quiz".into()),
+        ..Default::default()
     };
     let (id, created) = led
         .claim_from(

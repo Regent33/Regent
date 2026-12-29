@@ -78,6 +78,7 @@ export const workspace = {
     noChanges: 'まだ変更はありません。',
     openInEditor: 'エディターで開く',
     commitWorking: 'Regent はまだ作業中です。コミットには今ある内容が入ります。',
+    commitUnsaved: (name: string): string => `${name} に保存していない変更があります。このコミットには入りません。`,
     openAll: 'すべて開く',
     foldAll: 'すべて閉じる',
     marks: { new: '新規', changed: '変更', deleted: '削除', renamed: '名前変更', conflict: '競合' },

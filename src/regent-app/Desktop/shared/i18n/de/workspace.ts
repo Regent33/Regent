@@ -80,6 +80,7 @@ export const workspace = {
     noChanges: 'Noch nichts geändert.',
     openInEditor: 'Im Editor öffnen',
     commitWorking: 'Regent arbeitet noch. Ein Commit nimmt auf, was jetzt da ist.',
+    commitUnsaved: (name: string): string => `${name} hat Änderungen, die noch nicht gespeichert sind. Sie kommen nicht in diesen Commit.`,
     openAll: 'Alle öffnen',
     foldAll: 'Alle zuklappen',
     marks: { new: 'Neu', changed: 'Geändert', deleted: 'Gelöscht', renamed: 'Umbenannt', conflict: 'Im Konflikt' },

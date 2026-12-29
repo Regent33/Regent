@@ -2,17 +2,21 @@
 // stop it, as chosen with /queue on|off (`chat.while_busy`; the App has the same
 // setting). Until somebody chooses, they wait here.
 import { COPY } from "@app/config/brand.ts";
+import { preview } from "@features/chat/domain/history.ts";
 import type { ChatViewModel } from "@features/chat/presentation/useChat.ts";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 import { useEffect, useRef, useState } from "react";
 
-export function useWaiting(client: IRpcClient, chat: ChatViewModel) {
+/** `begun`: what waited in the chat before this one, for the box. */
+export function useWaiting(client: IRpcClient, chat: ChatViewModel, begun = "") {
   const { state } = chat;
   const items = useRef<string[]>([]);
   // The first of them stopped the answer to go out now.
   const takesOver = useRef(false);
   const [interrupts, setInterrupts] = useState(false);
-  const [putBack, setPutBack] = useState<{ readonly text: string }>();
+  const [putBack, setPutBack] = useState<{ readonly text: string } | undefined>(
+    begun === "" ? undefined : { text: begun },
+  );
   useEffect(() => {
     void client.call<{ chat?: { while_busy?: string } }>("config.get", {}, 10_000).then((read) => {
       if (read.ok) setInterrupts(read.value?.chat?.while_busy === "interrupt");
@@ -38,8 +42,13 @@ export function useWaiting(client: IRpcClient, chat: ChatViewModel) {
   const wait = (text: string) => {
     if (state.phase !== "busy") return chat.sendPrompt(text);
     items.current.push(text);
-    chat.note(COPY.waits(items.current.length));
+    chat.note(COPY.waits(items.current.length, preview(text)));
   };
+
+  /** The newest of them, for the box again. */
+  const takeBack = () => items.current.pop();
+  /** All of them, when the chat is left. */
+  const takeAll = () => items.current.splice(0).join("\n\n");
 
   /** Sent now, or while an answer runs as chosen. */
   const deliver = (text: string) => {
@@ -49,8 +58,9 @@ export function useWaiting(client: IRpcClient, chat: ChatViewModel) {
     chat.interrupt();
   };
 
-  /** `/queue`, `/queue on|off`, `/queue <message>`. */
+  /** `/queue`, `/queue on|off|clear`, `/queue <message>`. */
   const queue = (rest: string) => {
+    if (/^clear$/i.test(rest)) return chat.note(COPY.queueCleared(items.current.splice(0).length));
     const chosen = /^(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
     if (chosen === undefined) {
       return rest ? wait(rest) : chat.note(COPY.queueNow(!interrupts, items.current));
@@ -63,5 +73,5 @@ export function useWaiting(client: IRpcClient, chat: ChatViewModel) {
     });
   };
 
-  return { deliver, queue, putBack, interrupts };
+  return { deliver, queue, putBack, interrupts, takeBack, takeAll };
 }

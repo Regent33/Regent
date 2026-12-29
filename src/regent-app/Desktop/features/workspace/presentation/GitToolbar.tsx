@@ -16,6 +16,8 @@ interface GitToolbarProps {
   readonly busy: boolean;
   /** Regent is at work in this folder. */
   readonly working: boolean;
+  /** The open file, while it has edits that aren't saved. */
+  readonly unsaved?: string;
   readonly error?: string;
   /** Why git can't be read right now. Nothing to dismiss: it goes when git answers. */
   readonly unread?: string;
@@ -30,6 +32,7 @@ export function GitToolbar({
   status,
   busy,
   working,
+  unsaved,
   error,
   unread,
   onClearError,
@@ -112,6 +115,7 @@ export function GitToolbar({
       </div>
 
       {working && status.dirty && <p role="status" className="mt-2 text-xs text-pretty text-text-tertiary">{s.commitWorking}</p>}
+      {unsaved !== undefined && <p role="status" className="mt-2 text-xs text-pretty text-text-tertiary">{s.commitUnsaved(unsaved)}</p>}
       {unread !== undefined && <ErrorState compact description={unread} />}
       {error !== undefined && (
         <div className="mt-1.5">

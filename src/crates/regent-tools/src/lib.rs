@@ -57,4 +57,5 @@ pub use infra::sandboxed::{SandboxHost, SandboxedBackend};
 pub use infra::schedule_task::register_schedule_tool;
 pub use infra::shell_hook::ShellHook;
 pub use infra::skill_tools::{register_review_skill_tools, register_skill_tools};
+pub use infra::terminal::files_deleted;
 pub use infra::todo::register_todo_tool;

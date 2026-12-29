@@ -47,6 +47,7 @@ export const jobs = {
         : `${n} Jobs laufen. Schließt du Regent, stoppen sie (und gelten als unterbrochen).`,
     keepOpen: 'Abbrechen',
     closeAnyway: 'Schließen',
+    closeUnsaved: (files: string): string => `Noch nicht gespeichert und beim Schließen weg: ${files}.`,
     /** A job waits for a yes or an answer. */
     needsYou: 'Braucht deine Antwort',
     notifyTitle: (state: string): string => `Hintergrundjob ${ended(state)}`,

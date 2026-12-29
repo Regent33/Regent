@@ -45,7 +45,10 @@ interface ChatViewProps {
   /** What to say on top when another chat in this window said welcome already. */
   readonly again?: string;
   readonly onResume: (sessionId: string) => void;
-  readonly onNew: () => void;
+  /** With what still waited to be sent here. */
+  readonly onNew: (waiting: string) => void;
+  /** What waited in the chat before this one. */
+  readonly begun?: string | undefined;
 }
 
 export function ChatView({
@@ -63,15 +66,23 @@ export function ChatView({
   again = "",
   onResume,
   onNew,
+  begun,
 }: ChatViewProps) {
   // `/worktree` moves the chat, so `@file:` and `/diff` follow it there.
   const [cwd, moveTo] = useState(startedIn);
   const [look, setLook] = useState<Look>({ focus: false, times: false });
-  const { exit } = useApp();
+  const { exit: leave } = useApp();
   const { isRawModeSupported } = useStdin();
   const chat = useChat(port, sessionId, (text) => expandRefs(text, cwd, home), before);
   const { state, interrupt, respond, pendingQuestion, answerQuestion, cancelQuestion, note } = chat;
-  const { deliver, queue, putBack, interrupts } = useWaiting(client, chat);
+  const waiting = useWaiting(client, chat, begun);
+  const { deliver, queue, putBack, interrupts } = waiting;
+  const exit = () => {
+    const unsent = waiting.takeAll();
+    if (unsent === "") return leave();
+    note(COPY.notSent(unsent));
+    setTimeout(leave, 50); // once it is drawn
+  };
   const mcp = useMcpCommands(client, note);
   const resume = useResume(client, sessionId, note, onResume);
   const liveJobs = useLiveJobCount(port);
@@ -116,7 +127,7 @@ export function ChatView({
           resume: resume.run,
           startNew: () => {
             if (state.phase !== "idle") stop();
-            onNew();
+            onNew(waiting.takeAll());
           },
         });
 
@@ -218,6 +229,7 @@ export function ChatView({
             !(cardHasKeyboard || mcp.active || resume.active || keep.active)
           }
           putBack={putBack}
+          takeBack={waiting.takeBack}
           onSubmit={handleSubmit}
           refs={refs}
           onStop={state.phase === "idle" || stopping ? undefined : stop}

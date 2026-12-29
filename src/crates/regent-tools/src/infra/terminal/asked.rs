@@ -3,7 +3,9 @@
 
 use crate::domain::contracts::TerminalBackend;
 use crate::domain::entities::ToolContext;
-use crate::domain::guard_outside::{addresses, deletes_or_sends, only_looks, written_over};
+use crate::domain::guard_outside::{
+    addresses, deleted, deletes_or_sends, only_looks, written_over,
+};
 use crate::domain::paths::{folders_named, network_refusal};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,6 +96,27 @@ pub(super) fn wanted_by_a_page(
                 .any(carries)
                 .then_some("an address in it carries words that neither you nor what was read gave")
         })
+}
+
+/// Bigger ones are gone when they are deleted.
+const COPIED: u64 = 50 * 1024 * 1024;
+
+/// The files a terminal call deletes by their names: a copy of each is kept
+/// first, so that they can be put back.
+#[must_use]
+pub fn files_deleted(args: &serde_json::Value, root: &Path) -> Vec<PathBuf> {
+    let word = |key| args.get(key).and_then(serde_json::Value::as_str);
+    let command = word("command").unwrap_or_default();
+    let here = root.join(word("cwd").unwrap_or_default());
+    let folders = folders_named(command, &here);
+    let small = |path: &PathBuf| {
+        std::fs::metadata(path).is_ok_and(|file| file.is_file() && file.len() <= COPIED)
+    };
+    deleted(command)
+        .filter(|name| network_refusal(name).is_none())
+        .flat_map(|name| folders.iter().map(move |folder| folder.join(name)))
+        .filter(small)
+        .collect()
 }
 
 /// Whether what a file holds goes: `type nul > thesis.txt` was as good as

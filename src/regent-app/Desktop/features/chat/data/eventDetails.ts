@@ -9,6 +9,7 @@ import type { DeaconEvent } from '@/shared/state/deaconBus';
 import { splitPromptDecorations } from '@/shared/kernel/promptDecorations';
 import {
   type ChatEvent,
+  lines,
   type MadeFile,
   type ToolCodeDetail,
   type TranscriptItem,
@@ -82,10 +83,12 @@ export function codeFromArgs(value: unknown): ToolCodeDetail | undefined {
  * user nothing about WHAT failed. */
 export function detailFromResult(
   resultSummary: unknown,
-): { detail?: string; adds?: number; dels?: number } {
+): { detail?: string; adds?: number; dels?: number; exit?: number } {
   if (typeof resultSummary !== 'string') return {};
   try {
-    const r = JSON.parse(resultSummary) as Record<string, unknown>;
+    // What a command or a file said stands under one line about it.
+    const about = resultSummary.startsWith('{') ? resultSummary.split('\n', 1)[0] : resultSummary;
+    const r = JSON.parse(about) as Record<string, unknown>;
     if (typeof r.error === 'string' && r.error !== '') {
       return { detail: clip(r.error, 160) };
     }
@@ -97,7 +100,8 @@ export function detailFromResult(
       single ?? list?.filter((p): p is string => typeof p === 'string').join(' · ');
     const adds = typeof r.lines_added === 'number' ? r.lines_added : undefined;
     const dels = typeof r.lines_removed === 'number' ? r.lines_removed : undefined;
-    return { detail, adds, dels };
+    const exit = typeof r.exit_code === 'number' && r.exit_code !== 0 ? { exit: r.exit_code } : {};
+    return { detail, ...(adds === undefined ? {} : { adds }), ...(dels === undefined ? {} : { dels }), ...exit };
   } catch {
     return {};
   }
@@ -142,16 +146,35 @@ export async function stageAttachments(
   return { paths: [...paths, ...onDisk] };
 }
 
+/** A stored call, told as its live events were. An older engine sends less. */
+interface StoredCall {
+  readonly name?: string;
+  readonly args_detail?: unknown;
+  readonly args_summary?: string;
+  readonly is_error?: boolean;
+  readonly result_summary?: string | null;
+  /** What a coding task did. */
+  readonly steps?: readonly StoredCall[];
+}
+
+function stepsOf(call: StoredCall): TranscriptItem[] {
+  if (typeof call.name !== 'string' || isInner(call.name)) return [];
+  const [start, code] = [detailFromStart({ ...call, tool: call.name }), codeFromArgs(call.args_detail)];
+  const came = detailFromResult(call.result_summary);
+  const step: TranscriptItem = {
+    kind: 'tool', name: call.name, done: true, isError: call.is_error, code, adds: lines(code, '+'), dels: lines(code, '-'), ...came,
+    detail: came.detail ?? start ?? code?.path,
+  };
+  return [step, ...(call.steps ?? []).flatMap(stepsOf)];
+}
+
 export interface HistoryRow {
   readonly role?: string;
   readonly text?: string;
   readonly reasoning?: string | null;
   readonly reasoning_ms?: number | null;
   readonly tool_calls?: readonly string[];
-  readonly tool_call_details?: readonly {
-    readonly name?: string;
-    readonly args_detail?: unknown;
-  }[];
+  readonly tool_call_details?: readonly StoredCall[];
   readonly made?: unknown;
   /** Set when `text` is only the start of the answer: who stopped it. */
   readonly stopped?: 'user' | 'broke' | null;
@@ -184,12 +207,7 @@ export function rowToItems(m: HistoryRow): TranscriptItem[] {
   // chronological order when re-rendering.
   const detailed = m.tool_call_details ?? [];
   if (detailed.length > 0) {
-    for (const call of detailed) {
-      if (typeof call.name === 'string' && !isInner(call.name)) {
-        const code = codeFromArgs(call.args_detail);
-        items.push({ kind: 'tool', name: call.name, done: true, code, detail: code?.path ?? patched(code?.patch) });
-      }
-    }
+    items.push(...detailed.flatMap(stepsOf));
   } else {
     for (const name of m.tool_calls ?? []) {
       if (typeof name === 'string' && !isInner(name)) items.push({ kind: 'tool', name, done: true });

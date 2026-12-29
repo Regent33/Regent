@@ -86,3 +86,47 @@ test("/queue off is the setting both apps share", async () => {
     rig.end();
   }
 });
+
+// It said "waits (1)" and not which one, ↑ brought up a copy while it went out
+// all the same, and /quit threw it away without a word (blind test, 2026-12-30).
+test("it says which one waits, and ↑ takes that one back", async () => {
+  const { rig, done } = await working();
+  try {
+    await rig.press("then the menu", KEY.enter);
+    expect(rig.look()).toContain('waits (1): "then the menu"');
+    await rig.press(KEY.up);
+    expect(rig.look()).toContain("❯ then the menu");
+    await done();
+    expect(sent(rig)).toEqual(["build it"]);
+    await rig.press(KEY.enter);
+    expect(sent(rig)).toEqual(["build it", "then the menu"]);
+  } finally {
+    rig.end();
+  }
+});
+
+test("whoever leaves is told what was never sent", async () => {
+  const { rig } = await working();
+  try {
+    await rig.press("then the menu", KEY.enter);
+    rig.look();
+    await rig.press("/quit", KEY.enter);
+    await Bun.sleep(150);
+    expect(rig.look()).toContain("never sent");
+    expect(rig.left()).toBe(true);
+  } finally {
+    rig.end();
+  }
+});
+
+test("/queue clear empties it", async () => {
+  const { rig, done } = await working();
+  try {
+    await rig.press("then the menu", KEY.enter, "/queue clear", KEY.enter);
+    expect(rig.look()).toContain("1 waiting, taken out");
+    await done();
+    expect(sent(rig)).toEqual(["build it"]);
+  } finally {
+    rig.end();
+  }
+});

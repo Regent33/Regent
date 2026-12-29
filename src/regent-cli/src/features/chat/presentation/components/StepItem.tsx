@@ -11,6 +11,7 @@ export function StepItem({
   on,
   adds = 0,
   dels = 0,
+  whole,
   lines = [],
   more = 0,
 }: Step & { tool: string }) {
@@ -21,6 +22,7 @@ export function StepItem({
         {on ? <Text color={palette.grey}> {short(on, process.cwd())}</Text> : null}
         {adds > 0 ? <Text color={palette.added}> +{adds}</Text> : null}
         {dels > 0 ? <Text color={palette.removed}> −{dels}</Text> : null}
+        {whole ? <Text color={palette.grey}> the whole file</Text> : null}
       </Text>
       {lines.map((line, i) => (
         <Text key={i} color={INK[line.sign]} wrap="truncate-end">

@@ -158,19 +158,23 @@ impl Store {
     /// A card the chat worked on itself, when its turn is over: done, or not
     /// done after all. One made just for that turn goes; another waits again.
     /// Nothing happens to a card that meanwhile went elsewhere.
-    pub fn settle_own_card(&self, id: &str, done: bool, made: bool) -> Result<bool, StoreError> {
+    pub fn settle_own_card(
+        &self,
+        id: &str,
+        answer: Option<&str>,
+        made: bool,
+    ) -> Result<bool, StoreError> {
         const OWN: &str = "id = ?1 AND job_id IS NULL AND status IN ('in_progress', 'in_review')";
         self.with_write(|tx| {
-            let sql = match (done, made) {
-                (true, _) => {
-                    format!("UPDATE kanban_tasks SET status = 'done', updated_at = ?2 WHERE {OWN}")
+            let set = "UPDATE kanban_tasks SET outcome = ?3, updated_at = ?2, status =";
+            let sql = match (answer, made) {
+                (Some(_), _) => format!("{set} 'done' WHERE {OWN}"),
+                (None, true) => {
+                    format!("DELETE FROM kanban_tasks WHERE {OWN} AND ?2 > 0 AND ?3 IS NULL")
                 }
-                (false, true) => format!("DELETE FROM kanban_tasks WHERE {OWN} AND ?2 > 0"),
-                (false, false) => {
-                    format!("UPDATE kanban_tasks SET status = 'todo', updated_at = ?2 WHERE {OWN}")
-                }
+                (None, false) => format!("{set} 'todo' WHERE {OWN}"),
             };
-            Ok(tx.execute(&sql, params![id, now_epoch()])? > 0)
+            Ok(tx.execute(&sql, params![id, now_epoch(), answer])? > 0)
         })
     }
 

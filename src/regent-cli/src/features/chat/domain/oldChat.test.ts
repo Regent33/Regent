@@ -11,7 +11,7 @@ test("an old chat opens with what was said in it", () => {
   expect(before).toEqual([
     { id: 0, kind: "user", text: "Plan a trip" },
     { id: 1, kind: "assistant", text: "Let me look.", final: false },
-    { id: 2, kind: "tool", tool: "web_search" },
+    { id: 2, kind: "tool", tool: "Web search" },
     { id: 3, kind: "assistant", text: "Three days, then.", final: true },
   ]);
   // The next message goes under them, with a number of its own.
@@ -46,4 +46,23 @@ test("a stopped answer keeps its words, and says that it was stopped", () => {
     "the answer broke off here",
     "interrupted",
   ]);
+});
+
+test("a coding task opens again with its steps", () => {
+  const edit = { kind: "replace", path: "a.ts", before: "one\n", after: "two\n" };
+  const steps = [
+    { name: "read_file", args_summary: '{"path":"gone.md"}', is_error: true },
+    { name: "file_edit", args_detail: edit },
+  ];
+  const shown = fromHistory([
+    {
+      role: "assistant",
+      text: "",
+      tool_calls: ["code_task"],
+      tool_call_details: [{ name: "code_task", steps }],
+    },
+  ]);
+  expect(shown.map((entry) => entry.kind)).toEqual(["tool", "tool", "toolError", "tool"]);
+  expect(shown[1]).toMatchObject({ on: "gone.md" });
+  expect(shown[3]).toMatchObject({ on: "a.ts", adds: 1, dels: 1 });
 });

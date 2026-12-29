@@ -1,9 +1,46 @@
 //! Stored transcript and export queries; session lifecycle lives in session_ops.
 use super::super::artifacts_ops::artifacts_root;
 use super::Dispatcher;
+use crate::application::session_manager::{code_detail, is_error, summarize};
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
-use regent_kernel::{SessionId, split_cut_off};
-use serde_json::json;
+use regent_kernel::{Role, SessionId, split_cut_off};
+use regent_store::StoredMessage;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+/// The calls of `rows` as their live events told them: what for, and how it
+/// went. `within`: the steps of a coding task between two rows.
+fn steps(
+    rows: &[StoredMessage],
+    within: &dyn Fn(i64, i64) -> Vec<Value>,
+) -> HashMap<i64, Vec<Value>> {
+    let of = |(at, m): (usize, &StoredMessage)| {
+        // Its answers stand right behind it; some providers count their calls
+        // from one again with every message.
+        let answers = rows[at + 1..].iter();
+        let answers = answers.take_while(|m| m.message.role == Role::Tool);
+        let calls = m.message.tool_calls.iter().map(|call| {
+            let its = |m: &&StoredMessage| m.message.tool_call_id.as_ref() == Some(&call.id);
+            let answer = answers.clone().find(its);
+            let said = answer.and_then(|m| m.message.content.as_deref());
+            let args = serde_json::from_str(&call.arguments).unwrap_or_default();
+            let mut step = json!({
+                "id": call.id,
+                "name": call.name,
+                "args_detail": code_detail(&call.name, &args),
+                "args_summary": summarize(&call.arguments),
+                "is_error": said.is_some_and(is_error),
+                "result_summary": said.map(summarize),
+            });
+            if call.name == "code_task" {
+                step["steps"] = within(m.id, answer.map_or(i64::MAX, |m| m.id)).into();
+            }
+            step
+        });
+        (m.id, calls.collect())
+    };
+    rows.iter().enumerate().map(of).collect()
+}
 
 impl Dispatcher {
     /// Stored transcript for one session (user/assistant text rows only —
@@ -17,12 +54,23 @@ impl Dispatcher {
             Ok(messages) => {
                 let shown = self.sessions.shows_thinking();
                 let made = super::super::made::by_message(&artifacts_root(), &messages);
+                let store = self.sessions.store_handle();
+                let coded = |after, before| {
+                    let rows = store.work_between(&SessionId::from_string(s), after, before);
+                    let rows = rows.unwrap_or_default();
+                    let mut its = steps(&rows, &|_, _| Vec::new());
+                    let its = rows.iter().filter_map(|m| its.remove(&m.id)).flatten();
+                    // A session that got too long goes on with copies of its last rows.
+                    let mut seen = HashSet::new();
+                    its.filter(|step| seen.insert(step.to_string())).collect()
+                };
+                let steps = steps(&messages, &coded);
                 let items: Vec<_> = messages
                     .iter()
                     .filter(|m| {
                         matches!(
                             m.message.role,
-                            regent_kernel::Role::User | regent_kernel::Role::Assistant
+                            Role::User | Role::Assistant
                         ) && (m.message.content.as_deref().is_some_and(|c| !c.is_empty())
                             || !m.message.tool_calls.is_empty())
                             // Regent's own word to himself, not the user's.
@@ -35,23 +83,8 @@ impl Dispatcher {
                             .iter()
                             .map(|c| c.name.as_str())
                             .collect();
-                        let tool_call_details: Vec<_> = m
-                            .message
-                            .tool_calls
-                            .iter()
-                            .map(|call| {
-                                let detail =
-                                    serde_json::from_str(&call.arguments).ok().and_then(|args| {
-                                        crate::application::session_manager::code_detail(
-                                            &call.name, &args,
-                                        )
-                                    });
-                                json!({"name": call.name, "args_detail": detail})
-                            })
-                            .collect();
                         let text = m.message.content.as_deref().unwrap_or_default();
-                        let cut = split_cut_off(text)
-                            .filter(|_| m.message.role == regent_kernel::Role::Assistant);
+                        let cut = split_cut_off(text).filter(|_| m.message.role == Role::Assistant);
                         let stopped =
                             cut.map(|(_, by_user)| if by_user { "user" } else { "broke" });
                         json!({
@@ -62,7 +95,7 @@ impl Dispatcher {
                             "reasoning": m.message.reasoning.as_ref().filter(|_| shown),
                             "reasoning_ms": m.message.reasoning_ms.filter(|_| shown),
                             "tool_calls": tools,
-                            "tool_call_details": tool_call_details,
+                            "tool_call_details": steps.get(&m.id),
                             "made": made.get(&m.id),
                             "timestamp": m.timestamp,
                         })

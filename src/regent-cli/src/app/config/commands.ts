@@ -68,7 +68,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: "retry", description: "Ask the last message again" },
   { name: "btw", description: "Ask a side question while Regent works" },
   { name: "steer", description: "Tell Regent something while it works" },
-  { name: "queue", description: "Messages wait or interrupt (/queue on|off)" },
+  { name: "queue", description: "What waits to be sent (/queue on|off|clear)" },
   { name: "goal", description: "Keep working until a goal is met" },
   { name: "subgoal", description: "Add something to the running goal" },
   { name: "plan", description: "Read first and propose a plan" },
