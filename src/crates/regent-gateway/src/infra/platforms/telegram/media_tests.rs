@@ -44,20 +44,3 @@ fn documents_and_video_are_attachments_too_and_text_is_not() {
     })));
     assert!(text.is_empty());
 }
-
-#[test]
-fn saved_names_are_unique_and_cannot_escape_the_inbox() {
-    // Same name from two messages must not overwrite each other.
-    let a = unique_name(Some("photo.jpg"), "AgACAgQAAx0");
-    let b = unique_name(Some("photo.jpg"), "BbBBBgQAAx1");
-    assert_ne!(a, b);
-    assert!(a.ends_with(".jpg"), "extension preserved: {a}");
-
-    // A hostile sender-supplied name stays a single file name.
-    let evil = unique_name(Some("../../.ssh/authorized_keys"), "id123456");
-    assert!(!evil.contains('/') && !evil.contains('\\'), "got {evil}");
-    assert!(!evil.starts_with('.'), "got {evil}");
-
-    // Photos have no name at all.
-    assert!(unique_name(None, "id123456").starts_with("photo-"));
-}

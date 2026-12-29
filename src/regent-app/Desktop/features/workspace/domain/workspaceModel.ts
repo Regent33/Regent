@@ -1,6 +1,7 @@
 // Pure shapes + mappers for the coding panel. Kept free of React and of the
 // RPC client so they're testable directly — this repo's hook tests only ever
 // exercise pure exports (no DOM/jsdom is installed).
+import { t } from '@/shared/i18n/t';
 
 /** Structural, not the DOM type — same approach as devtoolsGuard's KeyChord. */
 export interface SaveChord {
@@ -27,7 +28,7 @@ export function openFolderMessage(ok: boolean, message?: string): string | undef
   if (ok) return undefined;
   return message !== undefined && message.trim() !== ''
     ? message
-    : 'Opening that folder failed.';
+    : t().workspace.openFolderFailed;
 }
 
 /** Which folder-picker affordance the panel header shows.
@@ -43,17 +44,12 @@ export function folderButtonMode(isDefault: boolean): 'open' | 'change' {
   return isDefault ? 'open' : 'change';
 }
 
-/** How long a loading indicator stays on screen at minimum, in ms.
- *
- * A local file read finishes in single-digit milliseconds, so the indicator was
- * technically correct and practically invisible — reported 2026-07-30 as "I don't
- * see the loading animation". Feedback nobody can perceive is not feedback.
- *
- * 450ms is above the ~400ms where a flash stops registering as a flash, and well
- * under the ~1s where a wait starts feeling like a stall. The cost is honest: a
- * fast open is held back by up to 450ms. That is a deliberate trade for knowing
- * the app heard the click, not an oversight.
- */
+/** Work done this fast needs no loading indicator, in ms: the thing itself is
+ * the answer to the click. The skeletons fade in only after it (`wait-in`,
+ * app/globals.css), so a quick open never flashes one. Holding every open for
+ * 450 ms, as this once did, made each file and folder feel slow (2026-12-24). */
+export const QUICK_MS = 150;
+/** An indicator that did show stays at least until here, or it only flashes. */
 export const MIN_LOADING_MS = 450;
 
 /** How much longer to keep an indicator up, given how long the work took.
@@ -63,6 +59,7 @@ export const MIN_LOADING_MS = 450;
  */
 export function remainingHold(elapsedMs: number, minMs: number = MIN_LOADING_MS): number {
   if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return minMs;
+  if (elapsedMs < QUICK_MS) return 0;
   return Math.max(0, minMs - elapsedMs);
 }
 
@@ -86,6 +83,9 @@ export interface GitStatus {
   readonly ahead: number;
   readonly behind: number;
   readonly dirty: boolean;
+  /** Where the open folder lies in its repo (`src/app/`): the entries' paths
+   * start at the repo. */
+  readonly prefix: string;
   readonly entries: readonly GitEntry[];
 }
 
@@ -113,6 +113,20 @@ export function toTreeEntries(payload: unknown): TreeEntry[] {
   return out;
 }
 
+/** What one `workspace.read` answer means. A file the editor can't show (a
+ * PDF, a picture) is still the one the person tapped, so it still becomes the
+ * chat's context: the agent reads it with its own tools. It used to be an
+ * error that dropped the tap entirely (reported 2026-12-16). */
+export function readOutcome(
+  path: string,
+  payload: unknown,
+): { file: { path: string; text: string; rev: string } } | { unshowable: string } {
+  const row = asRecord(payload);
+  const text = str(row?.text);
+  if (row?.binary === true || text === undefined) return { unshowable: path };
+  return { file: { path, text, rev: str(row?.rev) ?? '' } };
+}
+
 /** Map `git.status`. Anything unparseable degrades to "not a repo" so the
  * toolbar disables itself rather than throwing inside a render. */
 export function toGitStatus(payload: unknown): GitStatus {
@@ -132,6 +146,7 @@ export function toGitStatus(payload: unknown): GitStatus {
     ahead: num(row?.ahead) ?? 0,
     behind: num(row?.behind) ?? 0,
     dirty: row?.dirty === true,
+    prefix: str(row?.prefix) ?? '',
     entries,
   };
 }

@@ -12,7 +12,7 @@ mod spawn;
 mod tests;
 
 pub use rpc::DeaconRpc;
-pub(crate) use env::{merged_env, regent_home};
+pub(crate) use env::{merged_env, regent_home, wall_clock_now};
 pub(crate) use locate::newest_in_target;
 
 use serde_json::Value;

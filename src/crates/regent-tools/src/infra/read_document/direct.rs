@@ -3,10 +3,11 @@
 //! it read pictures, layout, and links no local extractor sees. Any failure
 //! degrades to local extraction with the named reason riding in the result.
 //! Uses the same env resolution as `vision_analyze`: `REGENT_VISION_BASE_URL`
-//! · `REGENT_VISION_MODEL` · `REGENT_VISION_API_KEY` (→ `REGENT_API_KEY`).
+//! · `REGENT_VISION_MODEL` · `REGENT_VISION_API_KEY` (else the key for that host).
 // ponytail: PDFs only — no provider takes docx/pptx/xlsx natively; those go
 // straight to local extraction + vision on the embedded images.
 
+use crate::infra::vision_route::vision_endpoint;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
@@ -15,8 +16,6 @@ use std::time::Duration;
 
 const MAX_DOC_BYTES: usize = 20 * 1024 * 1024;
 const TIMEOUT_SECS: u64 = 180;
-const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
-const DEFAULT_MODEL: &str = "google/gemini-2.5-flash";
 
 const READ_PROMPT: &str = "Read this document completely. Return: (1) the full text content \
      (headings + body, tables as rows); (2) a one-line description of every figure/image/chart; \
@@ -27,14 +26,7 @@ const READ_PROMPT: &str = "Read this document completely. Return: (1) the full t
 /// back to local extraction and surface that reason in the result, so a
 /// provider that can't take file inputs is never a silent mystery.
 pub(super) async fn model_reads_pdf(path: &Path) -> Result<String, String> {
-    let Some(key) =
-        nonempty_env("REGENT_VISION_API_KEY").or_else(|| nonempty_env("REGENT_API_KEY"))
-    else {
-        return Err(
-            "no API key for a direct model read (set REGENT_VISION_API_KEY or REGENT_API_KEY)"
-                .into(),
-        );
-    };
+    let (base, key) = vision_endpoint("a direct model read", nonempty_env)?;
     let bytes = match tokio::fs::read(path).await {
         Ok(b) if b.len() <= MAX_DOC_BYTES => b,
         Ok(b) => {
@@ -45,8 +37,8 @@ pub(super) async fn model_reads_pdf(path: &Path) -> Result<String, String> {
         }
         Err(error) => return Err(format!("cannot read the file: {error}")),
     };
-    let base = nonempty_env("REGENT_VISION_BASE_URL").unwrap_or_else(|| DEFAULT_BASE_URL.into());
-    let model = nonempty_env("REGENT_VISION_MODEL").unwrap_or_else(|| DEFAULT_MODEL.into());
+    let model = nonempty_env("REGENT_VISION_MODEL")
+        .unwrap_or_else(|| crate::infra::vision_route::DEFAULT_MODEL.into());
     let filename = path
         .file_name()
         .and_then(|n| n.to_str())

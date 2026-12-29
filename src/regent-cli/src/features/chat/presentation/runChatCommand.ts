@@ -5,9 +5,12 @@
 import { spawn } from "node:child_process";
 
 // Interactive / terminal-owning commands can't run as a captured subprocess from
-// inside the chat TUI: `call` opens a live voice call (LiveKit UI, needs a real
-// TTY + browser), `setup` is a wizard, `mcp` serves on stdio, `chat` would nest.
-const TERMINAL_ONLY = new Set(["chat", "setup", "mcp", "call"]);
+// inside the chat TUI: `setup` is a wizard, `mcp` is routed directly in ChatView and must never be replayed, `chat` would nest.
+const TERMINAL_ONLY = new Set(["chat", "setup"]);
+
+// Long enough for a command that asks a model (`/mom run`, `/ask`, `/code`):
+// at 30 seconds those were cut off and shown as "(no output)".
+const LIMIT_MS = 10 * 60_000;
 
 /** Shell-style tokenizer: whitespace splits, `"…"`/`'…'` group (quotes
  *  stripped). Without this, `/agents create x --prompt "senior reviewer"`
@@ -41,18 +44,19 @@ export function runChatCommand(home: string, raw: string, onDone: (text: string)
   const line = raw.trim().replace(/^regent\s+/i, "");
   const parts = tokenize(line);
   const cmd = (parts[0] ?? "").toLowerCase();
-  if (!cmd) {
-    onDone("type a command — e.g. /status, /kanban list, /insights");
+  if (cmd === "mcp") {
+    onDone("Use /mcp in chat, or run regent mcp serve in a terminal.");
     return;
   }
-  if (
-    TERMINAL_ONLY.has(cmd) ||
-    parts.includes("edit") ||
-    parts.includes("-f") ||
-    parts.includes("--follow")
-  ) {
+  if (!cmd) {
+    onDone("type a command, such as /status, /kanban list, /insights");
+    return;
+  }
+  // `edit` is not here: `/cron edit <id> --name x` needs no terminal, and the
+  // ones that open an editor say so themselves.
+  if (TERMINAL_ONLY.has(cmd) || parts.includes("-f") || parts.includes("--follow")) {
     onDone(
-      `\`${line}\` is interactive or long-running — run it in a terminal. Read-only commands work here (e.g. /status, /kanban list, /insights, /tools).`,
+      `\`${line}\` is interactive or long-running. Run it in a terminal. Read-only commands work here (e.g. /status, /kanban list, /insights, /tools).`,
     );
     return;
   }
@@ -64,6 +68,9 @@ export function runChatCommand(home: string, raw: string, onDone: (text: string)
   let buf = "";
   try {
     const child = spawn(process.execPath, argv, {
+      // Nobody can type into it from here. Left open, `/ask` and `/keys set`
+      // waited for input that never came.
+      stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, REGENT_HOME: home, NO_COLOR: "1" },
     });
     const cap = (d: Buffer) => {
@@ -71,7 +78,10 @@ export function runChatCommand(home: string, raw: string, onDone: (text: string)
     };
     child.stdout?.on("data", cap);
     child.stderr?.on("data", cap);
-    const timer = setTimeout(() => child.kill(), 30_000);
+    const timer = setTimeout(() => {
+      buf += "\n(stopped after 10 minutes; run it in a terminal instead)";
+      child.kill();
+    }, LIMIT_MS);
     child.on("close", () => {
       clearTimeout(timer);
       onDone(buf.trim() || "(no output)");

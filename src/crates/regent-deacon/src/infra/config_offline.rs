@@ -50,6 +50,7 @@ where
     use std::io::Write;
     let lock_path = file.with_extension("yaml.lock");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut refused = 0;
     let lock = loop {
         match std::fs::OpenOptions::new()
             .write(true)
@@ -57,6 +58,16 @@ where
             .open(&lock_path)
         {
             Ok(f) => break f,
+            // Windows' answer while the lock before is being removed: no more
+            // than a moment.
+            Err(e)
+                if cfg!(windows)
+                    && e.kind() == std::io::ErrorKind::PermissionDenied
+                    && refused < 20 =>
+            {
+                refused += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
             // Only "already exists" is contention; a permission or path error is
             // a real failure and must not be retried for five seconds.
             Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
@@ -226,7 +237,19 @@ fn is_present(v: &Value) -> bool {
 /// which is why `DESCRIPTOR_VERSION` does not move.
 #[must_use]
 pub fn describe_config(home: &Path) -> Value {
-    let defaults = serde_json::to_value(DeaconConfig::default()).unwrap_or_else(|_| json!({}));
+    let base = DeaconConfig::default();
+    let mut defaults = serde_json::to_value(&base).unwrap_or_else(|_| json!({}));
+    // Not written while untouched, so the line above leaves them out.
+    defaults["chat"] = json!(base.chat);
+    defaults["swarm"] = json!(base.swarm);
+    defaults["gateway"] = json!(base.gateway);
+    defaults["gatekeeper"] = json!(base.gatekeeper);
+    defaults["sandbox"] = json!(base.sandbox);
+    defaults["generation"] = json!(base.generation);
+    // Always on, whatever the file says, so it is no setting (ADR-028).
+    if let Some(sections) = defaults.as_object_mut() {
+        sections.remove("constitution");
+    }
     let (file, detail, current) = match std::fs::read_to_string(home.join("config.yaml")) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => ("missing", String::new(), None),
         Err(e) => ("malformed", format!("cannot read config.yaml: {e}"), None),

@@ -1,14 +1,15 @@
 'use client';
 // The coding panel: file tree + editor + git actions, collapsed by default.
-// Save/commit/push are disabled while the session is busy so a manual edit
-// can't race a code task running against the same tree; the write RPC's own
-// revision check is the real backstop (a stale buffer is refused, not merged).
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+// Saving waits while the session works, so a manual edit can't race a code task
+// in the same tree; the write RPC's own revision check is the real backstop (a
+// stale buffer is refused, not merged). A commit only records what is there.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { open as openFolderDialog } from '@tauri-apps/plugin-dialog';
 import { t } from '@/shared/i18n/t';
 import { Button } from '@/shared/ui/Button';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Loader } from '@/shared/ui/Loader';
+import { Pane } from '@/shared/ui/Overlay';
 import { BottomPanel } from '@/features/workspace/presentation/BottomPanel';
 import { TerminalTab } from '@/features/workspace/presentation/TerminalTab';
 import { OutputTab } from '@/features/workspace/presentation/OutputTab';
@@ -24,7 +25,9 @@ import {
   setSelectedFolder,
 } from '@/shared/state/openFile';
 import { useBottomPanel } from '@/features/workspace/viewmodels/useBottomPanel';
-import { useDragSize } from '@/features/workspace/viewmodels/useDragSize';
+import { useDragSize } from '@/shared/ui/useDragSize';
+import { PANEL_MAX, PANEL_MIN, usePanelRoom } from '@/features/workspace/viewmodels/usePanelRoom';
+import { useExplorerReveal, useOpenBeside } from '@/features/workspace/viewmodels/useExplorerReveal';
 import {
   isSaveShortcut,
   languageForPath,
@@ -32,6 +35,7 @@ import {
 } from '@/features/workspace/domain/workspaceModel';
 import { FileTree } from '@/features/workspace/presentation/FileTree';
 import { ChangesView } from '@/features/workspace/presentation/ChangesView';
+import { treeMarks } from '@/features/workspace/domain/gitMarks';
 import { GitToolbar } from '@/features/workspace/presentation/GitToolbar';
 import { WorkspaceHeader } from '@/features/workspace/presentation/WorkspaceHeader';
 import {
@@ -44,9 +48,10 @@ import {
 // Monaco is multiple MB. Loaded only when the panel is open AND a file is
 // picked, mirroring how ButlerView is code-split — it never touches the
 // initial chat bundle.
-const CodeEditor = lazy(() =>
-  import('@/features/workspace/presentation/CodeEditor').then((m) => ({ default: m.CodeEditor })),
-);
+const loadEditor = () => import('@/features/workspace/presentation/CodeEditor');
+const CodeEditor = lazy(() => loadEditor().then((m) => ({ default: m.CodeEditor })));
+/** The panel has sprung in by now: fetching the editor costs its opening nothing. */
+const EDITOR_AFTER_MS = 700;
 
 interface WorkspacePanelProps {
   readonly sessionId: string | undefined;
@@ -75,14 +80,12 @@ export function WorkspacePanel({
   onClose,
 }: WorkspacePanelProps) {
   const s = t().workspace;
-  // Never let the drag squeeze the chat into an unreadable ribbon. 560px is
-  // what the chat column actually needs to stay usable — the composer's own
-  // controls plus readable message width — not just non-zero. Maximize is the
-  // way to give the panel the whole window; dragging keeps chat alive.
-  const CHAT_MIN_WIDTH = 560;
-  const maxPanel =
-    typeof window === 'undefined' ? 900 : Math.max(320, window.innerWidth - CHAT_MIN_WIDTH);
-  const panel = useDragSize(360, 260, maxPanel, -1);
+  const asideRef = useRef<HTMLElement>(null);
+  // Never let the drag squeeze the chat into an unreadable ribbon. Maximize is
+  // the way to give the panel the whole window; dragging keeps the chat alive.
+  const room = usePanelRoom(asideRef);
+  // Wide enough to read a file in, beside the list of files.
+  const panel = useDragSize(520, PANEL_MIN, room, -1);
   // The tree can't eat the editor either.
   const split = useDragSize(180, 120, 520, 1);
   const { root, isDefault } = useWorkspaceRoot(sessionId);
@@ -93,8 +96,9 @@ export function WorkspacePanel({
     [isDefault, root, touchedPaths],
   );
   const tree = useFileTree(sessionId, only);
-  const file = useOpenFile(sessionId);
+  const file = useOpenFile(sessionId, root);
   const git = useGit(sessionId);
+  const marks = useMemo(() => treeMarks(git.status?.entries ?? [], git.status?.prefix ?? ''), [git.status]);
   const [creating, setCreating] = useState<{ kind: 'file' | 'dir'; name: string }>();
   // Markdown opens in the editor; this flips it to a rendered preview.
   const [preview, setPreview] = useState(false);
@@ -102,13 +106,28 @@ export function WorkspacePanel({
   // What the user last clicked in the tree — a folder counts. This is the
   // create target, so "new file" lands where they are pointing.
   const [selected, setSelected] = useState<{ path: string; isDir: boolean }>();
+  // The same two for good, or every row of the tree would be drawn again.
+  const openFile = useRef(file.open);
+  openFile.current = file.open;
+  const openRow = useCallback((path: string) => void openFile.current(path), []);
+  const selectRow = useCallback((path: string, isDir: boolean) => {
+    setSelected({ path, isDir });
+    // Publish the folder so the agent can be told "we're working in here" even
+    // when no file is open.
+    setSelectedFolder(isDir ? path : undefined);
+  }, []);
+  useExplorerReveal(root, tree, setSelected); // a chat Ctrl+click lands here
+  useOpenBeside((path) => {
+    setShowChanges(false);
+    setPreview(true); // asked for from the chat, so to read
+    void file.open(path);
+  });
   // Why a folder pick failed. Cleared on the next attempt, since pickFolder
   // assigns the fresh result unconditionally.
   const [openError, setOpenError] = useState<string>();
   // A folder rebind is in flight (see pickFolder).
   const [opening, setOpening] = useState(false);
   // Bottom panel state (open/height/available space + the Ctrl+` chord).
-  const asideRef = useRef<HTMLElement>(null);
   const bottom = useBottomPanel(asideRef);
   const isMarkdown = file.file !== undefined && languageForPath(file.file.path) === 'markdown';
 
@@ -138,18 +157,25 @@ export function WorkspacePanel({
     const tick = () => {
       // Skip while hidden: a background window doesn't need fresh listings,
       // and this would otherwise poll forever behind another app.
-      if (typeof document !== 'undefined' && document.hidden) return;
+      if (document.hidden) return;
       void tree.refresh();
-      void git.refresh();
       void file.reloadIfClean();
+      git.poll();
     };
     const timer = setInterval(tick, 3000);
     return () => clearInterval(timer);
-  }, [tree.refresh, git.refresh, file.reloadIfClean]);
+  }, [tree.refresh, git.poll, file.reloadIfClean]);
+
+  // The first file then opens without waiting for the editor.
+  useEffect(() => {
+    const id = window.setTimeout(() => void loadEditor(), EDITOR_AFTER_MS);
+    return () => window.clearTimeout(id);
+  }, []);
 
   // Publish what the user is looking at, so the next chat turn can tell the
   // agent. Cleared when the panel closes — a file nobody can see isn't context.
-  const openPath = file.file?.path;
+  // A file the editor can't show (a PDF) still counts: it is what they tapped.
+  const openPath = file.file?.path ?? file.unshowable;
   useEffect(() => {
     setOpenFile(openPath);
     return () => setOpenFile(undefined);
@@ -195,10 +221,12 @@ export function WorkspacePanel({
   return (
     <aside
       ref={asideRef}
-      className={`relative flex h-full flex-col border-l border-stroke-tertiary ${
-        maximized ? 'min-w-0 flex-1' : 'shrink-0'
+      // A solid pane, so the paper's dots don't run behind the file names. What
+      // you read stands on paper of its own, as in Settings.
+      className={`pop-panel relative my-2 mr-2 flex flex-col rounded-2xl bg-(--solid-pane) shadow-[inset_0_0_0_1px_var(--stroke-tertiary),inset_0_1px_0_var(--edge),4px_0_0_4px_var(--paper),0_0_8px_8px_var(--paper)] ${
+        maximized ? 'ml-2 min-w-0 flex-1' : 'shrink-0'
       }`}
-      style={maximized ? undefined : { width: `${panel.size}px` }}
+      style={maximized ? undefined : { width: `${panel.size}px`, maxWidth: PANEL_MAX }}
     >
       {/* Left-edge drag handle. 4px wide but sits in its own column so it
           never overlaps the tree's scrollbar. */}
@@ -206,7 +234,7 @@ export function WorkspacePanel({
         <div
           role="separator"
           aria-orientation="vertical"
-          className="absolute inset-y-0 -left-0.5 z-10 w-1 cursor-col-resize hover:bg-accent/40"
+          className="pull-edge -left-1"
           {...panel.handleProps}
         />
       )}
@@ -225,14 +253,14 @@ export function WorkspacePanel({
 
       <div className="flex min-h-0 flex-1">
         <div
-          className="min-w-0 shrink-0 overflow-y-auto py-1"
+          className="min-w-0 shrink-0 overflow-y-auto pb-1 pl-2"
           style={{ width: `${split.size}px` }}
         >
           {/* Explorer toolbar, VSCode's three: new file, new folder, refresh.
               Creating targets the open folder when there is one, so a file
               lands where the user is looking rather than at the root. */}
-          <div className="mb-1 flex items-center gap-0.5 px-1.5">
-            <span className="flex-1 truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-text-tertiary">
+          <div className="mb-1 flex items-center gap-0.5 pl-1.5">
+            <span className="flex-1 truncate text-xs font-[550] text-text-tertiary">
               {s.explorer}
             </span>
             <Button size="iconSm" variant="ghost" aria-label={s.newFile} title={s.newFile}
@@ -253,7 +281,7 @@ export function WorkspacePanel({
               selected folder is. Naming the target is what makes it honest —
               the path is a live echo of createParent(). */}
           {creating !== undefined && (
-            <div className="mx-1.5 mb-1 flex items-center gap-1 rounded-sm bg-hover px-1.5 py-1">
+            <div className="mb-1 flex items-center gap-1 rounded-md bg-well px-2 py-1 focus-within:shadow-[inset_0_0_0_1px_var(--accent)]">
               <span
                 title={createParent() === '' ? '/' : `${createParent()}/`}
                 className="max-w-[45%] shrink-0 truncate text-[11px] text-text-tertiary"
@@ -287,20 +315,16 @@ export function WorkspacePanel({
           {tree.loadingRoot ? (
             <TreeSkeleton label={s.loadingFolder} />
           ) : (
-          <div className="motion-safe:animate-[fadeIn_200ms_ease-out]">
+          <div className="motion-safe:animate-[fadeIn_200ms_var(--ease-pop)]">
           <FileTree
             levels={tree.levels}
             expanded={tree.expanded}
+            marks={marks}
             openPath={file.file?.path}
             selectedPath={selected?.path}
             onToggle={tree.toggle}
-            onOpen={(path) => void file.open(path)}
-            onSelect={(path, isDir) => {
-              setSelected({ path, isDir });
-              // Publish the folder so the agent can be told "we're working in
-              // here" even when no file is open.
-              setSelectedFolder(isDir ? path : undefined);
-            }}
+            onOpen={openRow}
+            onSelect={selectRow}
           />
           </div>
           )}
@@ -310,14 +334,15 @@ export function WorkspacePanel({
         <div
           role="separator"
           aria-orientation="vertical"
-          className="w-1 shrink-0 cursor-col-resize border-r border-stroke-tertiary hover:bg-accent/40"
+          className="mx-0.5 w-1.5 shrink-0 cursor-col-resize rounded-full hover:bg-accent/40"
           {...split.handleProps}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <Pane className="mr-2 flex flex-1 flex-col">
           {showChanges ? (
             <ChangesView
               sessionId={sessionId}
+              status={git.status}
               onClose={() => setShowChanges(false)}
               onOpenFile={(path) => {
                 setShowChanges(false);
@@ -331,7 +356,7 @@ export function WorkspacePanel({
               <ErrorState compact description={file.error} />
               <button
                 type="button"
-                className="mt-1 text-[11px] text-text-tertiary"
+                className="mt-1 cursor-pointer text-xs text-text-tertiary hover:text-text-primary"
                 onClick={file.clearError}
               >
                 {s.dismiss}
@@ -341,14 +366,16 @@ export function WorkspacePanel({
           {file.opening !== undefined ? (
             <EditorSkeleton path={file.opening} label={s.openingFile} />
           ) : file.file === undefined ? (
-            <p className="p-3 text-[12px] text-text-tertiary">{s.noFileOpen}</p>
+            <p className="m-auto max-w-[30ch] p-4 text-center text-[13px] text-text-secondary">
+              {file.unshowable === undefined ? s.noFileOpen : s.cantShow(file.unshowable)}
+            </p>
           ) : (
             <>
-              <div className="flex items-center gap-1.5 border-b border-stroke-tertiary px-2 py-1">
-                <span className="flex-1 truncate text-[11px] text-text-tertiary">
+              <div className="flex items-center gap-1.5 py-1.5 pr-1.5 pl-3">
+                <span className="flex-1 truncate text-xs text-text-secondary" title={file.file.path}>
                   {file.file.path}
-                  {file.dirty && <span className="ml-1 text-accent">•</span>}
                 </span>
+                {file.dirty && <span className="shrink-0 text-xs text-text-tertiary">{s.unsaved}</span>}
                 {isMarkdown && (
                   <Button
                     size="sm"
@@ -373,6 +400,7 @@ export function WorkspacePanel({
                   {file.saving ? s.saving : s.save}
                 </Button>
               </div>
+              {busy && !(isMarkdown && preview) && <p role="status" className="px-3 py-1.5 text-xs text-text-secondary">{s.busyHint}</p>}
               <div className="min-h-0 flex-1 overflow-auto">
                 {isMarkdown && preview ? (
                   // Preview reads the LIVE draft, not the saved file, so it
@@ -396,7 +424,7 @@ export function WorkspacePanel({
           )}
           </>
           )}
-        </div>
+        </Pane>
       </div>
 
       {/* Below the tree/editor row and above the git toolbar — the same place
@@ -420,8 +448,10 @@ export function WorkspacePanel({
 
       <GitToolbar
         status={git.status}
-        busy={git.busy || busy}
+        busy={git.busy}
+        working={busy}
         error={git.error}
+        unread={git.unread}
         onClearError={git.clearError}
         onCommit={git.commit}
         onPush={git.push}

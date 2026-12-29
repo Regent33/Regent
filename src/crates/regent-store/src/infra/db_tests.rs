@@ -1,6 +1,15 @@
 use super::*;
+use crate::infra::usage_days::Used;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+fn used(input: i64, output: i64) -> Used<'static> {
+    Used {
+        input,
+        output,
+        ..Used::default()
+    }
+}
 
 /// A reader must not queue behind a held write transaction (WAL + the
 /// dedicated read connection). Guards the P2-003 fix.
@@ -126,8 +135,8 @@ fn v11_marks_historical_usage_unverified_without_inventing_missing_call_counts()
     store
         .create_session(&session, "deacon", None, None, None)
         .unwrap();
-    store.record_usage(&session, 100, 20, true).unwrap();
-    store.record_usage(&session, 50, 10, true).unwrap();
+    store.record_usage(&session, &used(100, 20)).unwrap();
+    store.record_usage(&session, &used(50, 10)).unwrap();
 
     let changed = store
         .with_write(|tx| tx.execute(MIGRATE_V11_USAGE_GAPS, []))

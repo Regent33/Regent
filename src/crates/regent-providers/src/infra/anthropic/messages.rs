@@ -40,6 +40,7 @@ pub(super) fn build_messages(messages: &[ChatMessage]) -> Value {
                 // proof the block is genuine; unsigned reasoning is dropped).
                 if let (Some(thinking), Some(signature)) =
                     (&message.reasoning, &message.thinking_signature)
+                    && !crate::infra::chatgpt::is_sealed(signature)
                 {
                     blocks.push(json!({
                         "type": "thinking",

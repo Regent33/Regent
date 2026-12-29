@@ -2,38 +2,53 @@
 // $REGENT_HOME/debug/: system info, a secret-stripped copy of config.yaml, and
 // the latest deacon logs. Secrets (.env) and conversation content (state.db)
 // are deliberately excluded. Pure CLI (host filesystem), no deacon round-trip.
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { out, printError } from "@app/cli/runtime.ts";
 import { BRAND } from "@app/config/brand.ts";
 import { regentHome } from "@shared/infrastructure/deacon/locate.ts";
 import { style } from "@shared/ui/style.ts";
 
-const SECRET_KEY = /(key|token|secret|password|passwd|auth|credential)/i;
+// The App's report (src-tauri/src/diagnostics.rs) hides the same: words that
+// name a secret, then the places where one can stand under any name (a
+// connector's command line, environment and headers, a webhook's address).
+const SECRET_WORD =
+  /key|token|secret|password|passwd|auth|credential|cookie|args|env|header|webhook/i;
+const HIDDEN = "***redacted***";
 
-// Mask the value of any `key: value` line whose key looks secret-bearing.
-function redactYaml(text: string): string {
-  return text
-    .split("\n")
-    .map((line) => {
-      const m = line.match(/^(\s*[\w.-]+\s*:\s*)(.+)$/);
-      if (m?.[1] && SECRET_KEY.test(m[1])) return `${m[1]}***redacted***`;
-      return line;
-    })
-    .join("\n");
+/** A line that names a secret loses its value, and so does everything nested
+ *  under it: lists, `{a: b}` maps, text over several lines. */
+export function redactYaml(text: string): string {
+  const kept: string[] = [];
+  let under: number | undefined;
+  for (const line of text.split(/\r?\n/)) {
+    const body = line.trimStart();
+    const indent = line.length - body.length;
+    const nested = body === "" || indent > (under ?? 0) || body.startsWith("- ");
+    if (under !== undefined && indent >= (body === "" ? 0 : under) && nested) continue;
+    under = undefined;
+    const word = SECRET_WORD.exec(line);
+    if (word === null) {
+      kept.push(line.replace(/:\/\/[^/\s]*@/, `://${HIDDEN}@`));
+      continue;
+    }
+    const end = word.index + word[0].length;
+    const sign = line.slice(end).search(/[:=]/);
+    kept.push(`${line.slice(0, sign === -1 ? end : end + sign + 1)} ${HIDDEN}`);
+    under = indent;
+  }
+  return kept.join("\n");
 }
+
+/** Logs from before 2026-12-23 hold a scheduled job's whole answer, and those
+ * from before 2026-12-28 what was learned from a chat. */
+export const withoutAnswers = (log: string): string =>
+  log.replace(/ (summary|outcome)=.*$/gm, " $1=(left out)");
 
 export function debugCommand(profile: string): number {
   const home = regentHome(profile);
   if (!existsSync(home)) {
-    printError(`no profile home at ${home} — run \`regent setup\` first`);
+    printError(`no Regent folder at ${home}. Run \`regent setup\` first`);
     return 1;
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -45,7 +60,7 @@ export function debugCommand(profile: string): number {
     `regent ${BRAND.version}`,
     `generated   ${new Date().toISOString()}`,
     `platform    ${process.platform} ${process.arch}`,
-    `runtime     bun ${process.versions.bun ?? "—"} · node ${process.versions.node ?? "—"}`,
+    `runtime     bun ${process.versions.bun ?? "-"} · node ${process.versions.node ?? "-"}`,
     `REGENT_HOME ${home}`,
     `cwd         ${process.cwd()}`,
   ].join("\n");
@@ -65,7 +80,7 @@ export function debugCommand(profile: string): number {
       .sort()
       .slice(-3);
     for (const f of logs) {
-      copyFileSync(join(logsDir, f), join(bundle, f));
+      writeFileSync(join(bundle, f), withoutAnswers(readFileSync(join(logsDir, f), "utf8")));
       included.push(f);
     }
   }
@@ -73,7 +88,8 @@ export function debugCommand(profile: string): number {
   writeFileSync(
     join(bundle, "README.txt"),
     `${[
-      "Regent debug bundle — safe to attach to a bug report.",
+      "Regent debug bundle, to attach to a bug report.",
+      "The logs can name your files, folders and websites. Read them before you share this.",
       "",
       "Included:",
       ...included.map((f) => `  - ${f}`),

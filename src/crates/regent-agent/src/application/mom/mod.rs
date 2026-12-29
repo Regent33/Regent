@@ -13,6 +13,8 @@
 //! beats none). With zero surviving proposals the aggregator answers the brief
 //! alone (a disabled MoM = just the aggregator).
 
+use crate::application::used;
+use regent_kernel::constitution::with_constitution;
 use regent_kernel::{ChatMessage, RegentError};
 use regent_providers::{ChatProvider, ChatRequest};
 use regent_store::Store;
@@ -119,7 +121,8 @@ impl MomRunner {
 
         let agg_brief = aggregator_brief(brief, &proposals);
         let aggregator = Arc::clone(&self.aggregator);
-        let agg_prompt = self.aggregator_prompt.clone();
+        // Its answer is Regent's answer, so the values layer holds here too (ADR-028).
+        let agg_prompt = with_constitution(self.aggregator_prompt.clone());
         match advise(
             &aggregator,
             &agg_prompt,
@@ -153,11 +156,9 @@ async fn advise(
         Ok(response) => {
             if let Some(store) = usage_store {
                 let usage = &response.usage;
-                if let Err(error) = store.record_unscoped_usage(
-                    i64::from(usage.prompt_tokens),
-                    i64::from(usage.completion_tokens),
-                    usage.prompt_tokens > 0,
-                ) {
+                if let Err(error) =
+                    store.record_unscoped_usage(&used(provider.model(), "mom", usage))
+                {
                     tracing::warn!(%error, "recording mom usage failed");
                 }
             }

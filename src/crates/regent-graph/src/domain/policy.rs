@@ -14,6 +14,18 @@ use crate::domain::errors::GraphError;
 /// not budgeted, it is guessed at.
 const MAX_ENTRY_BYTES: usize = 2_000;
 
+/// [`validate_content`] for an entry of `kind`: it also keeps the constitution's
+/// sections to the shipped text (ADR-028).
+pub fn validate_entry(kind: &str, content: &str) -> Result<(), GraphError> {
+    validate_content(content)?;
+    if !regent_kernel::constitution::may_remember(kind, content) {
+        return Err(GraphError::Rejected(
+            "Regent's constitution comes with Regent: memory can't add to it or copy it".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Memory writes REJECT on a marker, unlike tool results, which only record
 /// one. Stored memory replays into the system prompt on every later turn, and a
 /// refused write costs the agent one retry with different wording — see

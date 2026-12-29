@@ -5,7 +5,10 @@
 // .env; changes apply on the next deacon/voice-server start, never this
 // session — its own `note` field says so, surfaced verbatim.
 import { useCallback, useEffect, useState } from 'react';
-import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { deaconRead, deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+import { t } from '@/shared/i18n/t';
+import { renewVoiceServer } from '@/shared/infrastructure/voice/ensure';
+import { askVoice } from '@/shared/state/callFace';
 
 export interface VoiceStatus {
   readonly enabled: boolean;
@@ -20,7 +23,7 @@ export interface VoiceStatus {
   readonly whisperSize?: string;
   /** REGENT_WHISPER_LANG — pinned ASR language; "" (or undefined) = auto-detect. */
   readonly whisperLang?: string;
-  /** REGENT_KOKORO_SPEAKER — the local call voice index (defaults to "0"). */
+  /** REGENT_KOKORO_SPEAKER — the local call voice index (6, Michael, until one is picked). */
   readonly kokoroSpeaker?: string;
   /** REGENT_KOKORO_SPEED — local call speech rate, 0.5–2.0 ("1" = normal). */
   readonly kokoroSpeed?: string;
@@ -35,6 +38,8 @@ export interface VoiceModelsState {
 }
 
 export interface VoiceSettingsState {
+  /** Something else changed the voice. */
+  readonly reload: () => void;
   readonly status?: VoiceStatus;
   readonly models: VoiceModelsState;
   readonly loading: boolean;
@@ -87,55 +92,38 @@ export function useVoiceSettings(): VoiceSettingsState {
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string>();
-  const [reload, setReload] = useState(0);
+  const [again, setReload] = useState(0);
 
   useEffect(() => {
     if (!isTauri()) {
       setLoading(false);
       return;
     }
-    let alive = true;
-    setLoading(true);
-    void Promise.all([
-      deaconRequest('voice.status', {}),
-      deaconRequest('voice.models', {}),
-      deaconRequest('model.list', {}),
-    ]).then(
-      ([statusResult, modelsResult, callModelsResult]) => {
-        if (!alive) return;
-        if (!statusResult.ok) {
-          setError(statusResult.error.message);
-          setLoading(false);
-          return;
-        }
-        setStatus(toStatus(statusResult.value as Record<string, unknown>));
-        if (modelsResult.ok) {
-          const v = modelsResult.value as Record<string, unknown>;
-          const asr = (v.asr ?? {}) as Record<string, unknown>;
-          const tts = (v.tts ?? {}) as Record<string, unknown>;
-          const callRows = callModelsResult.ok && Array.isArray(callModelsResult.value)
-            ? callModelsResult.value
-            : [];
-          setModels({
-            asrBuiltins: toStringArray(asr.builtins),
-            ttsBuiltins: toStringArray(tts.builtins),
-            callModels: callRows
-              .map((row) =>
-                typeof row === 'object' && row !== null && typeof (row as Record<string, unknown>).id === 'string'
-                  ? ((row as Record<string, unknown>).id as string)
-                  : undefined,
-              )
-              .filter((id): id is string => id !== undefined),
-          });
-        }
-        setError(undefined);
+    // Three questions; the page stands as soon as the first is answered. The
+    // list of models asks the servers on this computer and may take longer.
+    const reads = [
+      deaconRead<Record<string, unknown>>('voice.status', {}, (r) => {
+        if (r.ok) setStatus(toStatus(r.value));
+        setError(r.ok ? undefined : r.error.message);
         setLoading(false);
-      },
-    );
-    return () => {
-      alive = false;
-    };
-  }, [reload]);
+      }),
+      deaconRead<Record<string, { builtins?: unknown }>>('voice.models', {}, (r) => {
+        if (!r.ok) return;
+        const { asr, tts } = r.value;
+        setModels((now) => ({
+          ...now,
+          asrBuiltins: toStringArray(asr?.builtins),
+          ttsBuiltins: toStringArray(tts?.builtins),
+        }));
+      }),
+      deaconRead<readonly { id?: unknown }[]>('model.list', {}, (r) => {
+        if (!r.ok || !Array.isArray(r.value)) return;
+        const callModels = toStringArray(r.value.map((row) => row?.id));
+        setModels((now) => ({ ...now, callModels }));
+      }),
+    ];
+    return () => reads.forEach((stop) => stop());
+  }, [again]);
 
   const setField = useCallback((params: Record<string, unknown>) => {
     setSaving(true);
@@ -146,10 +134,11 @@ export function useVoiceSettings(): VoiceSettingsState {
         setError(result.error.message);
         return;
       }
-      const value = result.value as Record<string, unknown>;
-      setNote(typeof value.note === 'string' ? value.note : undefined);
+      setNote(t().settings.saved);
       setError(undefined);
       setReload((n) => n + 1);
+      void askVoice(); // Butler's face goes with the voice
+      if ('whisper_size' in params) void renewVoiceServer();
     });
   }, []);
 
@@ -198,5 +187,6 @@ export function useVoiceSettings(): VoiceSettingsState {
     setKokoroSpeaker,
     setKokoroSpeed,
     setFastModel,
+    reload: () => setReload((n) => n + 1),
   };
 }

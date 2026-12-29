@@ -1,0 +1,18 @@
+export const plans = {
+  title: 'Ваши подписки',
+  name: 'Подписка ChatGPT',
+  chatgpt: 'Модели OpenAI по вашей подписке Go, Plus, Pro или Business, без ключа API.',
+  signIn: 'Продолжить с ChatGPT',
+  another: 'Другой аккаунт',
+  waiting: 'Завершите вход в браузере.',
+  again: 'Открыть страницу ещё раз',
+  signedIn: (who: string | undefined): string => `Вход выполнен${who === undefined ? '' : `: ${who}`}. Модели уже есть на странице «Модель».`,
+  usage: 'Управлять расходом',
+  signOut: 'Выйти',
+  using: 'Используется ваша подписка ChatGPT.',
+  claude: 'Anthropic не разрешает другим приложениям входить по подписке. Но в подписки Max, Ultra и Team входит ежемесячный кредит на ключ API. Получите его и добавьте ключ ниже, в строке Anthropic.',
+  google: 'Google этого тоже не разрешает. Но в подписки AI Pro и Ultra входит ежемесячный кредит на ключ API. Получите его и добавьте ключ ниже, в строке Google Gemini.',
+  others: 'Другие подписки',
+  othersHint: 'OpenCode Go, Alibaba, Xiaomi MiMo, StepFun, MiniMax и Ollama дают ключ вместе с подпиской. Добавьте его ниже, в строке с её названием.',
+  how: 'Как получить',
+};

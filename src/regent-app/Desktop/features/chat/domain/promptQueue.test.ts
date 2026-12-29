@@ -1,24 +1,22 @@
 import { expect, test } from 'bun:test';
-import {
-  bargeNotice,
-  busySubmitAction,
-  createPromptQueue,
-  dequeueOnBusyEnd,
-  enqueueIfBusy,
-} from '@/features/chat/domain/promptQueue';
+import { afterTurn, bargeNotice, busySubmitAction } from '@/features/chat/domain/promptQueue';
+import { emptyTranscript, reduceTranscript, type ChatEvent } from '@/shared/kernel/transcript';
 import { t } from '@/shared/i18n/t';
 
-// Reported: sending mid-turn sat in the queue instead of interrupting. It was
-// built the other way round — Enter queued, Ctrl+Enter barged — and a modifier
-// nobody has been told about is not a feature.
-test('sending mid-turn interrupts; the modifier is what queues', () => {
-  expect(busySubmitAction(true, false)).toBe('barge');
-  expect(busySubmitAction(true, true)).toBe('queue');
+// Reported: sending mid-turn sat in the queue instead of interrupting. Then
+// (2026-12-30) a message stopped half an hour of work: now it can be chosen.
+test('Enter does what was chosen, with Ctrl it does the other one', () => {
+  expect(busySubmitAction(true, false, 'interrupt')).toBe('barge');
+  expect(busySubmitAction(true, true, 'interrupt')).toBe('queue');
+  expect(busySubmitAction(true, false, 'queue')).toBe('queue');
+  expect(busySubmitAction(true, true, 'queue')).toBe('barge');
 });
 
 test('an idle chat just sends, modifier or not', () => {
-  expect(busySubmitAction(false, false)).toBe('send');
-  expect(busySubmitAction(false, true)).toBe('send');
+  for (const mode of ['interrupt', 'queue'] as const) {
+    expect(busySubmitAction(false, false, mode)).toBe('send');
+    expect(busySubmitAction(false, true, mode)).toBe('send');
+  }
 });
 
 // Asked for: more than one acknowledgement, so repeated barge-ins don't echo
@@ -32,32 +30,14 @@ test('the barge acknowledgement rotates and wraps', () => {
   expect(bargeNotice(lines, -1)).toBe(lines[lines.length - 1]); // never crashes
 });
 
-test('a submit while busy is queued, not sent — position is 1-based', () => {
-  const queue = createPromptQueue();
-  expect(enqueueIfBusy(queue, true, { text: 'first' })).toBe(1);
-  expect(enqueueIfBusy(queue, true, { text: 'second' })).toBe(2);
-});
-
-test('a submit while idle is never queued', () => {
-  const queue = createPromptQueue();
-  expect(enqueueIfBusy(queue, false, { text: 'go' })).toBeUndefined();
-  expect(queue.items).toEqual([]);
-});
-
-test('attachments travel with the queued item', () => {
-  const queue = createPromptQueue();
-  const file = new File(['x'], 'a.txt');
-  enqueueIfBusy(queue, true, { text: 'with a file', attachments: [file] });
-  expect(dequeueOnBusyEnd(queue, false)?.attachments).toEqual([file]);
-});
-
-test('dequeue only fires once busy ends, FIFO, and only when something is queued', () => {
-  const queue = createPromptQueue();
-  enqueueIfBusy(queue, true, { text: 'first' });
-  enqueueIfBusy(queue, true, { text: 'second' });
-
-  expect(dequeueOnBusyEnd(queue, true)).toBeUndefined(); // still busy — not due yet
-  expect(dequeueOnBusyEnd(queue, false)?.text).toBe('first');
-  expect(dequeueOnBusyEnd(queue, false)?.text).toBe('second');
-  expect(dequeueOnBusyEnd(queue, false)).toBeUndefined(); // drained
+// The next message lifts the emergency stop, so one that left by itself would
+// have set him going again.
+test('what waits goes out after an answer, and never after a stop or an error', () => {
+  const after = (...events: ChatEvent[]) =>
+    afterTurn([{ type: 'submitted', text: 'go' } as ChatEvent, ...events].reduce(reduceTranscript, emptyTranscript).end);
+  expect(after({ type: 'ended' })).toBe('send');
+  expect(after({ type: 'ended', notice: 'Stopped.' })).toBe('back');
+  expect(after({ type: 'ended', error: 'no key' })).toBe('back');
+  expect(after({ type: 'failed', message: 'the engine is gone' })).toBe('back');
+  expect(after({ type: 'ended', notice: 'Noted.', barge: true })).toBe('wait');
 });

@@ -1,0 +1,223 @@
+/* A call on the dotted paper (features/butler). Where the words and the voice
+   stand, and how large the type is, comes from viewmodels/useCallPaper. */
+
+.call {
+  animation: pop-fade-in 200ms var(--ease-pop) both;
+}
+.call-voice {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* ---- What is said: yours small, his large, without a box. */
+.call-words {
+  position: absolute;
+  z-index: 5;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text-primary);
+  pointer-events: none;
+  transition: translate 0.32s var(--ease-pop);
+}
+.call-words[data-at="beside"] {
+  text-align: left;
+}
+.call-words .you {
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 480;
+  color: var(--text-secondary);
+  animation: pop-fade-in 0.28s both;
+}
+.call-words .you + .him {
+  margin-top: 12px;
+}
+.call-words .him {
+  font-size: var(--size);
+  line-height: 1.18;
+  font-weight: 640;
+  letter-spacing: -0.022em;
+}
+/* No dots bring them: they fade in, word by word as he says them. */
+.call-words[data-plain] [data-word] {
+  animation: pop-fade-in 0.28s both;
+}
+/* Captions, under a map, a diagram or a picture. */
+.call-words[data-at="caption"] .you {
+  font-size: 13px;
+}
+.call-words[data-at="caption"] .you + .him {
+  margin-top: 4px;
+}
+.call-words[data-at="caption"] .him {
+  line-height: 1.4;
+  font-weight: 560;
+  letter-spacing: 0;
+}
+.call-words[data-on-dark] :is(.you, .him) {
+  color: #f4f4f1;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.9), 0 0 18px rgb(0 0 0 / 0.55);
+}
+/* The dots on their way to their letters (shared/ui/dots/words). */
+.call-ink {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+.call-ink canvas {
+  position: absolute;
+  max-width: none;
+}
+/* An answer that has been read goes the way it came: as dots. */
+@property --unprint {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 4px;
+}
+@keyframes unprint {
+  to {
+    --unprint: -0.6px;
+  }
+}
+.call-words[data-leaving] .him {
+  mask: radial-gradient(circle, #000 var(--unprint), transparent calc(var(--unprint) + 0.6px)) 0 0 / 5px 5px;
+  animation: unprint 0.26s cubic-bezier(0.4, 0, 1, 1) both;
+}
+.call-words[data-leaving] .you {
+  animation: pop-fade-out 0.2s both;
+}
+/* A question or a problem in the words' place. */
+.call-card {
+  display: inline-block;
+  width: 100%;
+  max-width: 440px;
+  max-height: calc(100vh - 260px);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 14px;
+  text-align: left;
+  text-wrap: initial;
+  pointer-events: auto;
+}
+
+/* The card in a chat has a ground of its own; here the glass is the ground. */
+.call-card > [role] {
+  background: none;
+}
+.call .maplibregl-popup-content {
+  padding: 6px 11px;
+  border-radius: 9px;
+  font: 560 13px/1.35 var(--font-body);
+  color: #161615;
+}
+
+/* ---- The line at the top, the bar, and the box you type in. */
+.call-top {
+  position: absolute;
+  inset: 10px 12px auto;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 530;
+  pointer-events: none;
+}
+.call-top > * {
+  pointer-events: auto;
+}
+.call-bar,
+.call-files,
+.call-typing {
+  position: absolute;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  border-radius: 14px;
+  translate: -50% 0;
+}
+.call-bar {
+  bottom: 32px;
+  gap: 4px;
+  padding: 7px;
+}
+.call-typing {
+  bottom: 100px;
+  width: min(560px, 82%);
+  height: 54px;
+  gap: 8px;
+  padding: 0 9px;
+  transform-origin: 50% 100%;
+  animation: call-typing-in 0.5s var(--ease-spring) both;
+}
+/* The files that wait for your question stand where the box you type in does,
+   or over it. */
+.call-files {
+  bottom: 100px;
+  max-width: min(640px, 86%);
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px;
+  transform-origin: 50% 100%;
+  transition: translate 0.3s var(--ease-spring);
+  animation: call-typing-in 0.5s var(--ease-spring) both;
+}
+.call-files[data-over] {
+  translate: -50% -66px;
+}
+/* What he would like to remember. */
+.call-keep {
+  width: min(520px, 86%);
+  padding: 0;
+}
+/* A file held over the page: the paper comes up under the words, and nothing
+   has an edge. */
+.call-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: radial-gradient(closest-side, var(--paper) 30%, color-mix(in srgb, var(--paper) 72%, transparent) 70%, transparent);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.call-typing[data-closing] {
+  animation: call-typing-out 0.14s cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes call-typing-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.86, 0.92);
+  }
+}
+@keyframes call-typing-out {
+  to {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-words {
+    transition: none;
+  }
+  .call-words[data-leaving] .him {
+    mask: none;
+    animation: pop-fade-out 0.2s both;
+  }
+  .call-files,
+  .call-typing {
+    animation-name: pop-fade-in;
+    transition: none;
+  }
+  .call-typing[data-closing] {
+    animation-name: pop-fade-out;
+  }
+}

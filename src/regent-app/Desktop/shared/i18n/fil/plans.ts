@@ -1,0 +1,18 @@
+export const plans = {
+  title: 'Mga subscription mo',
+  name: 'ChatGPT plan',
+  chatgpt: 'Gamitin ang mga modelo ng OpenAI sa Go, Plus, Pro o Business plan mo, nang walang API key.',
+  signIn: 'Magpatuloy sa ChatGPT',
+  another: 'Ibang account',
+  waiting: 'Tapusin ang pag-sign in sa browser mo.',
+  again: 'Buksan ulit ang page',
+  signedIn: (who: string | undefined): string => `Naka-sign in${who === undefined ? '' : ` bilang ${who}`}. Nasa page ng Modelo na ang mga modelo nito.`,
+  usage: 'Tingnan ang nagamit',
+  signOut: 'Mag-sign out',
+  using: 'Ginagamit mo ang ChatGPT plan mo.',
+  claude: 'Hindi pinapayagan ng Anthropic ang ibang app na mag-sign in gamit ang plan. Pero may buwanang credit para sa API key ang mga plan na Max, Ultra at Team. Kunin ito, tapos idagdag ang key sa Anthropic sa ibaba.',
+  google: 'Hindi rin pinapayagan ng Google ang ibang app na mag-sign in. Pero may buwanang credit para sa API key ang mga plan na AI Pro at Ultra. Kunin ito, tapos idagdag ang key sa Google Gemini sa ibaba.',
+  others: 'Ibang plan',
+  othersHint: 'May kasamang key ang plan ng OpenCode Go, Alibaba, Xiaomi MiMo, StepFun, MiniMax at Ollama. Idagdag ito sa ibaba, sa pangalan ng plan.',
+  how: 'Paano ito kunin',
+};

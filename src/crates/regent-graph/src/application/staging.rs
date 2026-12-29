@@ -5,7 +5,7 @@
 //! a missed approval never silently commits.
 
 use crate::application::orchestrators::GraphMemory;
-use crate::domain::entities::{MemoryTarget, Provenance};
+use crate::domain::entities::{Kept, MemoryTarget, Provenance};
 use crate::domain::errors::GraphError;
 use crate::domain::policy;
 use regent_store::{PendingWriteRow, now_epoch};
@@ -27,7 +27,7 @@ impl GraphMemory {
         session_id: Option<&str>,
         ttl_secs: Option<f64>,
     ) -> Result<String, GraphError> {
-        policy::validate_content(content)?;
+        policy::validate_entry(kind, content)?;
         let id = format!("pw_{}", uuid::Uuid::new_v4().simple());
         self.store.enqueue_pending_write(&PendingWriteRow {
             id: id.clone(),
@@ -56,20 +56,31 @@ impl GraphMemory {
         let Some(write) = self.store.take_pending_write(id)? else {
             return Ok(None);
         };
+        let kept = self.commit(&write);
+        if kept.is_err() {
+            // Back on the list: a yes must never be what loses it.
+            self.store.enqueue_pending_write(&write)?;
+        }
+        kept.map(Some)
+    }
+
+    fn commit(&self, write: &PendingWriteRow) -> Result<String, GraphError> {
         if write.kind == ENTRY_KIND {
             let target = MemoryTarget::parse(&write.name)?;
-            self.add_entry(target, &write.content)?;
-            return Ok(Some(format!("entry:{}", write.name)));
+            let place = match self.keep_entry(target, &write.content)? {
+                Kept::ToLookUp => "fact",
+                Kept::Entry => "entry",
+            };
+            return Ok(format!("{place}:{}", write.name));
         }
-        let node_id = self.add_node(
+        self.add_node(
             &write.kind,
             &write.name,
             &write.content,
             Provenance::parse(&write.provenance),
             write.session_id.as_deref(),
             write.ttl_secs,
-        )?;
-        Ok(Some(node_id))
+        )
     }
 
     /// Rejects a staged write: discards it. Returns whether one was removed.

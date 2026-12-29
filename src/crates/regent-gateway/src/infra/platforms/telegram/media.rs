@@ -8,9 +8,9 @@
 //! `read_document` take.
 
 use super::TelegramAdapter;
-use crate::domain::errors::GatewayError;
+use crate::domain::entities::MessageEvent;
+use crate::infra::platforms::inbox;
 use serde_json::Value;
-use std::path::PathBuf;
 
 /// One inbound attachment, before download.
 pub(super) struct Attachment {
@@ -24,95 +24,28 @@ pub(super) struct Attachment {
 }
 
 impl TelegramAdapter {
-    /// Download an attachment and describe it for the agent as a turn of text.
-    /// Never fails the poll loop: a download error becomes a note the model can
-    /// relay, because dropping the turn is what caused the original silence.
-    pub(super) async fn receive_attachment(&self, item: &Attachment) -> String {
-        let caption = item.caption.trim();
-        match self.save_attachment(item).await {
-            Ok(path) => {
-                let intro = if caption.is_empty() {
-                    "The user sent you a file."
-                } else {
-                    "The user sent you a file with this message:"
+    /// The turn an attachment starts. A stranger's stays where it is.
+    pub(super) async fn attachment_event(&self, item: Attachment) -> MessageEvent {
+        let name = item.file_name.as_deref();
+        let text = match self.sender(&item.user_id) {
+            Some((role, home)) => {
+                let kept = async {
+                    let bytes = self.download_file(&item.file_id).await?;
+                    let whose = ("telegram", item.chat_id.as_str(), role);
+                    inbox::keep(home, whose, (name, &item.file_id), &bytes).await
                 };
-                // Naming the tools here is deliberate: without it a model that
-                // CAN see the file still tends to answer "I can't open files".
-                format!(
-                    "{intro} {caption}\n\n[attachment saved to: {}]\nLook at it yourself before \
-                     replying — vision_analyze for images, read_document for PDFs/Office files.",
-                    path.display()
-                )
+                inbox::described(kept.await, name, &item.caption)
             }
-            Err(error) => {
-                tracing::warn!(%error, "attachment download failed");
-                let named = item.file_name.as_deref().unwrap_or("the file");
-                format!(
-                    "The user tried to send {named}{}{caption}, but it couldn't be downloaded \
-                     ({error}). Tell them, and suggest resending it or sharing a path.",
-                    if caption.is_empty() { "" } else { " with: " },
-                )
-            }
+            None => item.caption.clone(),
+        };
+        self.clear_voice(&item.chat_id);
+        MessageEvent {
+            platform: "telegram".to_owned(),
+            private: item.chat_id == item.user_id,
+            chat_id: item.chat_id,
+            user_id: item.user_id,
+            text,
         }
-    }
-
-    /// Download into `<artifacts>/inbox/`, the one place a chat surface may
-    /// write and `send_file` may read from.
-    async fn save_attachment(&self, item: &Attachment) -> Result<PathBuf, GatewayError> {
-        let bytes = self.download_file(&item.file_id).await?;
-        let dir = artifacts_inbox();
-        tokio::fs::create_dir_all(&dir)
-            .await
-            .map_err(|e| GatewayError::Transport(format!("create {}: {e}", dir.display())))?;
-        let path = dir.join(unique_name(item.file_name.as_deref(), &item.file_id));
-        tokio::fs::write(&path, &bytes)
-            .await
-            .map_err(|e| GatewayError::Transport(format!("write {}: {e}", path.display())))?;
-        Ok(path)
-    }
-}
-
-fn artifacts_inbox() -> PathBuf {
-    let home = std::env::var("REGENT_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            let base = std::env::var("USERPROFILE")
-                .or_else(|_| std::env::var("HOME"))
-                .unwrap_or_default();
-            PathBuf::from(base).join(".regent")
-        });
-    home.join("artifacts").join("inbox")
-}
-
-/// A collision-free, path-safe file name. The Telegram file_id suffix keeps two
-/// `photo.jpg`s apart; stripping directory separators keeps a hostile name from
-/// escaping the inbox.
-fn unique_name(file_name: Option<&str>, file_id: &str) -> String {
-    let tag: String = file_id
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .take(8)
-        .collect();
-    let raw = file_name.unwrap_or("photo.jpg");
-    let safe: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || "._- ".contains(c) {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let safe = safe.trim_matches(['.', ' ']).to_owned();
-    let safe = if safe.is_empty() {
-        "file".to_owned()
-    } else {
-        safe
-    };
-    match safe.rsplit_once('.') {
-        Some((stem, ext)) => format!("{stem}-{tag}.{ext}"),
-        None => format!("{safe}-{tag}"),
     }
 }
 

@@ -9,8 +9,8 @@ GitHub release URL and re-check names against their own allowlist.
 
 Canonical facts are read straight from source (workspace version, voice-server
 call protocol, store/prompt/config schema constants) so the manifest cannot
-drift from the code it describes. Phase 0 is unsigned: `signing_key_id` is null,
-declaring the signing key absent.
+drift from the code it describes. `sign.sh` signs the finished file with the
+newest key of src/shared/contracts/releaseSigners.json (null here: none yet).
 
 Usage: python make-manifest.py <assets_dir> <output.json> [repo_root]
 """
@@ -86,6 +86,11 @@ def protocol_facts(root: Path) -> dict:
         "store_schema": store,
         "config_schema": config,
     }
+
+
+def signing_key_id(root: Path) -> str | None:
+    signers = json.loads(_read(root, "src/shared/contracts/releaseSigners.json"))
+    return signers[-1]["id"] if signers else None
 
 
 def _sidecar_hash(path: Path) -> str:
@@ -164,7 +169,7 @@ def build_manifest(assets_dir: Path, root: Path = REPO_ROOT) -> dict:
                 },
             }
         },
-        "signing_key_id": None,
+        "signing_key_id": signing_key_id(root),
     }
 
 

@@ -67,14 +67,12 @@ fn slides_schema() -> serde_json::Value {
             },
             "elements": {
                 "type": "array",
-                "description": "Model-placed elements — the deck's design escape hatch, and the \
-                                way to build a slide that looks designed rather than filled in. \
-                                Each is {kind: 'text'|'shape'|'image', x, y, w, h, ...} in INCHES \
-                                on a 13.33x7.5 slide. Pair with layout 'blank' to own the whole \
-                                slide, or lay them over a named layout to decorate it. \
-                                text: text/fontSize/fontFace/color/bold/italic/align/valign — one \
-                                oversized number or phrase carries a slide better than five \
-                                bullets. shape: `shape` names one of rect, roundRect, circle, \
+                "description": "Shapes and text you place on a template slide; to compose a whole \
+                                deck, use `html` instead. Each is {kind: 'text'|'shape'|'image', \
+                                x, y, w, h, ...} in INCHES on a 13.33x7.5 slide, over a named \
+                                layout or alone on 'blank'. \
+                                text: text/fontSize/fontFace/color/bold/italic/align/valign. \
+                                shape: `shape` names one of rect, roundRect, circle, \
                                 ellipse, triangle, diamond, pentagon, hexagon, octagon, star, \
                                 heart, cloud, plus, donut, pie, arc, parallelogram, trapezoid, \
                                 line, arrow, leftArrow, upArrow, downArrow, chevron, callout, \
@@ -115,10 +113,8 @@ pub fn definition() -> ToolDefinition {
                       never flatten rows into bullets), `chart` for a trend or a comparison of \
                       numbers, `image` (a `query` fetches a real photo, no key needed), and a \
                       `layout` chosen per slide. When the SHAPE of the thing matters, take the \
-                      whole canvas: `html` on a PDF is a complete document you write yourself, and \
-                      `elements` with `layout: \"blank\"` is a slide you compose shape by shape in \
-                      inches. A document that is nothing but title-and-bullets is a failure of \
-                      imagination, not a limitation of this tool. \
+                      whole canvas: write the page or deck yourself in `html` + `css`, or the \
+                      spreadsheet in `workbook`. \
                       \
                       Density is enforced, not advised: a slide over 10 bullets / 700 characters, a \
                       `grid` over 6 cards, or a bullet over 200 characters is REFUSED, because it \
@@ -146,7 +142,7 @@ pub fn definition() -> ToolDefinition {
                 },
                 "preview": {
                     "type": "boolean",
-                    "description": "When true, also render a background <file>.preview.png (headless — no window) so you can `vision_analyze` it and fix layout/contrast/overflow, then edit. PDF screenshots the report; PPTX needs LibreOffice installed (else a note is returned)."
+                    "description": "When true, also render a background <file>.preview.png so you can `vision_analyze` it and fix layout/contrast/overflow, then edit. On by default for `html`. A deck made from `slides` needs LibreOffice (else a note is returned)."
                 },
                 "title": {"type": "string"},
                 "theme": {
@@ -196,7 +192,25 @@ pub fn definition() -> ToolDefinition {
                 },
                 "html": {
                     "type": "string",
-                    "description": "PDF only. A complete HTML document (inline CSS; a bare fragment is                                     wrapped for you) rendered INSTEAD of the built-in report template.                                     Use it whenever the document's shape is part of the point — pitch                                     decks, invoices, resumes, posters, one-pagers — and design it as                                     you would a real web page: your own grid, type scale, and colour.                                     Print rules apply (@page, page-break-inside: avoid). Still send                                     `sections` alongside: they are what a browserless fallback renders                                     and what a later `operation: \"edit\"` merges against."
+                    "description": "pdf, pptx, docx: the document as you would write a web page, \
+                                    used INSTEAD of `sections`/`slides`. Best when its look is \
+                                    part of the point (pitch deck, invoice, resume, one-pager); \
+                                    `sections` suits a plain report. A deck is one \
+                                    `<section class=\"slide\">` per slide, 1280x720 px. PowerPoint \
+                                    and Word get native, editable text, shapes and tables. A \
+                                    chart is `<div data-chart='{\"kind\":\"bar\",\"series\":[…]}'>`. \
+                                    Scripts and web links to files do not load."
+                },
+                "css": {"type": "string", "description": "The design for `html`. Set --bg --ink --muted --accent --display --body on :root. Read the `documents` skill's design guide first."},
+                "images": {"type": "object", "description": "Pictures for `html`: name → {query|url|path}, shown with `<img src=\"name\">`."},
+                "workbook": {
+                    "type": "object",
+                    "description": "xlsx: a designed workbook used INSTEAD of `sheets`, for formulas \
+                                    and looks: {styles: {name: {bold, color, fill, num, border, \
+                                    align…}}, sheets: [{name, columns, freeze, cells: [{at: \"A4\", \
+                                    value | rows, style | cols, merge}], rules, dropdowns, tables, \
+                                    charts}]}. A string starting with = is a formula. The \
+                                    `documents` skill shows a full one."
                 },
                 "slides": slides_schema(),
                 "sheets": {
@@ -212,5 +226,18 @@ pub fn definition() -> ToolDefinition {
             "required": ["format", "path"]
         }),
         toolset: "documents".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Advice on designing belongs in the `documents` skill; this is sent whole every
+    /// time the tool is loaded. 2,400 is about what it weighed before it learned to take
+    /// HTML and workbooks (chars/4, as in the deacon's `token_budget.rs`).
+    #[test]
+    fn the_schema_stays_as_light_as_it_was() {
+        let tool = super::definition();
+        let size = (tool.description.len() + tool.parameters.to_string().len()) / 4;
+        assert!(size <= 2_400, "create_document weighs {size} tokens");
     }
 }

@@ -122,6 +122,7 @@ pub(crate) fn parse_usage(value: Option<&Value>) -> TokenUsage {
         // caching provider that saw no hit from a provider that never reports.
         cache_read_tokens: Some(cache_read),
         cache_write_tokens: Some(cache_write),
+        cost_nanos: None,
     }
 }
 

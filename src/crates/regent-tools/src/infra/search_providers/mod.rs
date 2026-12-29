@@ -97,14 +97,13 @@ pub fn provider_from_env() -> Box<dyn SearchProvider> {
     Box::new(duckduckgo::DuckDuckGo)
 }
 
-/// Resolve the API key for a provider: its dedicated env first, then the
-/// generic `REGENT_SEARCH_API_KEY`. `None` for keyless providers.
+/// Resolve the API key for a provider: its own env var and nothing else (a
+/// generic key could belong to another search service). `None` for keyless
+/// providers.
 #[must_use]
 pub fn resolve_key(provider: &dyn SearchProvider) -> Option<String> {
-    let dedicated = provider.key_env().and_then(|e| std::env::var(e).ok());
-    dedicated
-        .or_else(|| std::env::var("REGENT_SEARCH_API_KEY").ok())
-        .filter(|k| !k.trim().is_empty())
+    let var = provider.key_env()?;
+    std::env::var(var).ok().filter(|k| !k.trim().is_empty())
 }
 
 /// Shared helper: pull `[{title,url,snippet}]` from a JSON array at `path`,

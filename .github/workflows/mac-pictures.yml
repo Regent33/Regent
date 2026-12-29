@@ -1,0 +1,48 @@
+# Pictures of Regent on a real Mac, with made-up chats and a pretend model.
+# Started by hand, or by pushing a branch called mac-pictures/<anything>. What
+# works and what doesn't is macos.yml's business.
+name: mac pictures
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mac-pictures/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Build engine, gateway and voice server
+        run: cargo build --locked -p regent-deacon -p regent-gateway -p regent-voice-server
+      - name: Build CLI
+        working-directory: src/regent-cli
+        run: bun install --frozen-lockfile && bun run compile
+      - name: Build the App
+        working-directory: src/regent-app/Desktop
+        run: bun install --frozen-lockfile && bun run tauri build --debug --bundles app
+      - name: Take the pictures
+        run: |
+          app=$(find src/regent-app/Desktop/src-tauri/target -path '*/bundle/macos/*.app' -maxdepth 6 | head -1)
+          test -n "$app"
+          bash scripts/tools/mac-pictures/pictures.sh "$PWD/$app" "$RUNNER_TEMP/pictures"
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: regent-on-a-mac
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: warn

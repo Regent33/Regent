@@ -94,3 +94,23 @@ fn remove_reports_an_unknown_id() {
     );
     assert!(jobs.load().unwrap().is_empty());
 }
+
+/// Asked at 20:16 for "tonight at eight", he promised tonight (seen live,
+/// 2026-12-26). The reply names the day, and says if it comes again.
+#[test]
+fn the_reply_says_which_day_and_whether_it_repeats() {
+    let add = |when: &str| {
+        let job = json!({"action": "add", "name": "j", "schedule": when, "prompt": "p"});
+        run_action(&job, &store(), None)
+    };
+    let past = chrono::Local::now() - chrono::Duration::minutes(2);
+    let gone = add(&past.format("once %H:%M").to_string());
+    // Two minutes ago comes round tomorrow (or later today, just after midnight).
+    assert!(
+        gone.contains("tomorrow, ") || gone.contains("today, "),
+        "{gone}"
+    );
+    assert!(gone.contains(r#""repeats":false"#), "{gone}");
+    assert!(add("in 2h").contains(r#""repeats":false"#));
+    assert!(add("2h").contains(r#""repeats":true"#));
+}

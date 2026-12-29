@@ -51,30 +51,25 @@ fn tool_wire_json(def: &ToolDefinition) -> String {
     .to_string()
 }
 
-/// Faithfully sizes the synthesized `load_tools` schema for a given deferred
-/// set — its description carries an 80-char hook per deferred tool (mirrors
-/// `ToolCatalog::defer`), so more deferral makes this one tool bigger.
+/// Size the same compact name index as ToolCatalog::defer.
 fn load_tools_tokens(defs: &[ToolDefinition], deferred: &[String]) -> usize {
-    let index: String = deferred
+    let index = deferred
         .iter()
-        .filter_map(|n| defs.iter().find(|d| &d.name == n))
-        .map(|d| {
-            let hook: String = d.description.chars().take(60).collect();
-            format!("{} ({hook}…)", d.name)
-        })
+        .filter(|n| defs.iter().any(|d| &d.name == *n))
+        .cloned()
         .collect::<Vec<_>>()
-        .join(" · ");
+        .join(", ");
     let def = json!({
         "name": "load_tools",
         "description": format!(
-            "Load the full schema of deferred tools, making them callable. More tools \
-             exist than are listed — load one when its purpose matches the task: {index}"
+            "Make more tools callable by loading their schemas. Load any whose name fits \
+             the task: {index}"
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "names": {"type": "array", "items": {"type": "string"},
-                          "description": "Deferred tool names to load."}
+                          "description": "Names to load."}
             },
             "required": ["names"]
         }

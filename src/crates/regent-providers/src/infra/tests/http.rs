@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::domain::entities::ChatResponse;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+
 /// Gap P-retry: a 429 carrying `retry-after` waits at least that long
 /// (base backoff here is 1ms, so the wait is attributable to the header).
 #[tokio::test]
@@ -139,7 +141,7 @@ async fn connect_failures_map_to_stable_connection_text() {
         .expect_err("connect must fail");
     assert!(err.is_connect(), "precondition: {err}");
     match network_error(&err) {
-        ProviderError::Network(msg) => assert_eq!(msg, "could not connect to the provider"),
+        ProviderError::Network(msg) => assert_eq!(msg, SERVER_OFF),
         other => panic!("expected Network, got {other:?}"),
     }
 }
@@ -167,4 +169,55 @@ async fn request_timeouts_map_to_stable_timeout_text() {
         ProviderError::Network(msg) => assert_eq!(msg, "request timed out"),
         other => panic!("expected Network, got {other:?}"),
     }
+}
+
+/// A server that hangs up on the first `silent` requests and answers the next.
+async fn hangs_up(silent: u32) -> (String, Arc<AtomicU32>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let asked = Arc::new(AtomicU32::new(0));
+    let count = Arc::clone(&asked);
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let before = count.fetch_add(1, Ordering::SeqCst);
+            let _ = stream.read(&mut [0; 4096]).await;
+            if before >= silent {
+                let head = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi";
+                stream.write_all(head.as_bytes()).await.unwrap();
+            }
+        }
+    });
+    (url, asked)
+}
+
+/// A run ended with its work done: the line had been closed while a tool ran,
+/// and the request for the last words was the first to find out (2026-12-28).
+#[tokio::test]
+async fn a_request_nobody_answered_goes_out_again() {
+    let client = client().build().unwrap();
+    let (url, asked) = hangs_up(2).await;
+    let answer = send(client.post(&url).body("x")).await.unwrap();
+    assert_eq!(answer.text().await.unwrap(), "hi");
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
+
+    let (url, asked) = hangs_up(9).await;
+    assert!(send(client.post(&url).body("x")).await.is_err());
+    assert_eq!(asked.load(Ordering::SeqCst), 3, "and not for ever");
+}
+
+/// Nobody waits for a server that isn't running.
+#[tokio::test]
+async fn a_server_that_is_off_is_said_at_once() {
+    let started = std::time::Instant::now();
+    let nobody = client()
+        .build()
+        .unwrap()
+        .post("http://127.0.0.1:9/")
+        .body("x");
+    let said = send(nobody).await.unwrap_err().to_string();
+    assert!(said.contains(SERVER_OFF), "{said}");
+    // Windows itself tries a closed door for two seconds.
+    assert!(started.elapsed() < Duration::from_secs(5));
 }
