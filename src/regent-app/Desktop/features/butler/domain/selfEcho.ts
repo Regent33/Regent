@@ -23,6 +23,12 @@ const RUN_TOKENS = 4;
  * word always gets through. */
 const MIN_TOKENS = 2;
 
+/** How a caller opens. An echo holds only the reply's own words, so one of
+ * these that the reply never says is the caller, whatever follows it. */
+const OPENERS = new Set(
+  'what who whose where when why how which can could do does did will would should tell show no wait stop hey sorry'.split(' '),
+);
+
 /** Words only, lowercased — punctuation and spacing differ between the model's
  *  written reply and the ASR of its spoken form ("don't" vs "dont", "1990" vs
  *  "nineteen ninety"), so compare on the part that survives both. */
@@ -42,6 +48,7 @@ export function isSelfEcho(heard: string, spoken: string): boolean {
   const said = tokenize(heard);
   const reply = tokenize(spoken);
   if (said.length < MIN_TOKENS || reply.length < MIN_TOKENS) return false;
+  if (OPENERS.has(said[0]) && !reply.includes(said[0])) return false;
   // The window is the transcript's own length when it is shorter than
   // RUN_TOKENS. It used to require RUN_TOKENS on BOTH sides, so a two- or
   // three-word fragment of Regent's own voice — which is most of what the mic

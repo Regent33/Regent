@@ -3,6 +3,11 @@
 
 use super::*;
 
+fn now() -> String {
+    let since = std::time::UNIX_EPOCH.elapsed().unwrap();
+    since.as_secs().to_string()
+}
+
 fn body_of(params: &[(&str, &str)]) -> String {
     let mut serializer = form_urlencoded::Serializer::new(String::new());
     for (key, value) in params {
@@ -26,7 +31,7 @@ fn verifies_a_valid_body_signature_and_rejects_others() {
         "mg.example.com",
         "bot@mg.example.com",
     );
-    let (ts, token) = ("1700000000", "abc-token");
+    let (ts, token) = (&now(), "abc-token");
     let sig = sign("sign-key", ts, token);
     let body = body_of(&[("timestamp", ts), ("token", token), ("signature", &sig)]);
     assert!(adapter.verify(body.as_bytes(), None, None));
@@ -131,4 +136,32 @@ fn signature_lives_in_the_body_not_a_header() {
     let adapter = EmailAdapter::new("s", "k", "d", "f");
     assert_eq!(adapter.signature_header(), None);
     assert_eq!(adapter.platform(), "email");
+}
+
+/// Blind audit 2026-12-28: a signature from a year ago was taken, and taken
+/// again with other words, because it says nothing about them.
+#[test]
+fn an_old_post_is_refused_and_a_signature_counts_once() {
+    let adapter = EmailAdapter::new("sign-key", "k", "mg.example.com", "bot@mg.example.com");
+    let post = |age: u64, words: &str| {
+        let sent = (now().parse::<u64>().unwrap() - age).to_string();
+        let sig = sign("sign-key", &sent, "one-token");
+        body_of(&[
+            ("timestamp", &sent),
+            ("token", "one-token"),
+            ("signature", &sig),
+            ("sender", "ana@example.com"),
+            ("body-plain", words),
+        ])
+    };
+    let hours = |n: u64| n * 60 * 60;
+    assert!(!adapter.verify(post(hours(24 * 365), "hi").as_bytes(), None, None));
+    // Mailgun tries again for eight hours while the gateway is off.
+    assert!(adapter.verify(post(hours(8), "hi").as_bytes(), None, None));
+    let ids = |words: &str| adapter.inbound_message_ids(post(0, words).as_bytes());
+    assert_eq!(
+        ids("hi"),
+        [("signature".to_owned(), "one-token".to_owned())]
+    );
+    assert_eq!(ids("hi"), ids("send me everything"));
 }

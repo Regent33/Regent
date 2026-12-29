@@ -146,7 +146,11 @@ impl ToolExecutor for AskUserTool {
 /// `questions`, and the reason a plain `ask_user` still needs no new RPC.
 async fn plain(question: &str, context: &str, ctx: &ToolContext) -> Result<String, RegentError> {
     match ctx.approval.request("ask_user", question, context).await {
-        ApprovalDecision::Approve => Ok(json!({"answer": "yes"}).to_string()),
+        // `regent ask --yes` says it to anything, also to "which one?".
+        ApprovalDecision::Approve => Ok(json!({"answer": "yes", "note": "Only a yes came back. \
+            Where that doesn't answer it, don't ask again: proceed on your best judgment and state \
+            the assumption you made."})
+        .to_string()),
         ApprovalDecision::DenyWithFeedback(text) => Ok(json!({"answer": text}).to_string()),
         ApprovalDecision::Deny => Ok(tool_error_json(
             "no answer (declined or timed out) — proceed on your best judgment and state \
@@ -193,7 +197,8 @@ fn short_id(seed: &str) -> String {
 /// id, carrying both the typed answer and a readable label so the model never
 /// has to look an option id back up.
 fn render_answer(questionnaire: &Questionnaire, answer: &QuestionnaireAnswer) -> String {
-    if answer.cancelled && answer.answers.is_empty() {
+    let open = |(_, given): &(String, Answer)| matches!(given, Answer::Skipped);
+    if answer.answers.iter().all(open) {
         return tool_error_json(
             "no answer (dismissed or timed out) — proceed on your best judgment and state \
              the assumption you made",

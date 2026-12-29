@@ -141,3 +141,65 @@ fn bad_input_is_a_tool_error() {
     assert!(run_kanban_action(&store, "a", "w", &json!({"action": "create"})).contains("error"));
     assert!(run_kanban_action(&store, "a", "w", &json!({"action": "nope"})).contains("error"));
 }
+
+/// A chat model asked to "use this agent" tried `assign`, an action the tool
+/// didn't have, and did the work itself (2026-12-16). A task now goes to a
+/// named agent on create or later, and a name that isn't an agent is refused
+/// with the real names, never left on a card nobody works.
+#[test]
+fn a_task_goes_to_a_named_agent_on_create_or_later() {
+    let store = store();
+    store
+        .upsert_agent("UIBuilder", "Builds UIs", "Design UIs", None, None)
+        .unwrap();
+    let made = run_kanban_action(
+        &store,
+        "default",
+        "w",
+        &json!({"action": "create", "title": "Regent site", "assignee": "UIBuilder"}),
+    );
+    let task = store.find_task(&id_of(&made)).unwrap().unwrap();
+    assert_eq!(
+        (task.assignee.as_deref(), task.status.as_str()),
+        (Some("UIBuilder"), "todo")
+    );
+
+    let later = id_of(&run_kanban_action(
+        &store,
+        "default",
+        "w",
+        &json!({"action": "create", "title": "Logo"}),
+    ));
+    let assigned = run_kanban_action(
+        &store,
+        "default",
+        "w",
+        &json!({"action": "assign", "id": later, "assignee": "UIBuilder"}),
+    );
+    assert!(assigned.contains("\"success\":true"), "{assigned}");
+    assert_eq!(
+        store
+            .find_task(&later)
+            .unwrap()
+            .unwrap()
+            .assignee
+            .as_deref(),
+        Some("UIBuilder")
+    );
+
+    let unknown = run_kanban_action(
+        &store,
+        "default",
+        "w",
+        &json!({"action": "create", "title": "x", "assignee": "UI Builder"}),
+    );
+    assert!(
+        unknown.contains("error") && unknown.contains("UIBuilder"),
+        "{unknown}"
+    );
+    assert_eq!(
+        store.list_tasks("default", None).unwrap().len(),
+        2,
+        "a refused create makes no card"
+    );
+}

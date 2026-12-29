@@ -59,62 +59,22 @@ function languageExtension(language: string): Extension[] {
 /** Word completions drawn from the open document. The bundled language modes
  * only complete their own keywords, so without this a Rust or Python file
  * offers nothing at all. Scanning is capped because this runs per keystroke. */
-/// Light mode had NO CodeMirror theme, so it fell back to the library default —
-/// pure white. Against this app's warm-bone chrome that read as a bright slab
-/// cut out of the window, which is the "make the inside a bit darker" report
-/// from 2026-07-30.
-///
-/// Reuses `--surface`, the token panels already use, rather than inventing an
-/// editor colour: the editor IS a panel, and a one-off hex here would drift the
-/// moment the palette moves. CSS variables resolve normally inside a CodeMirror
-/// theme — they are injected as ordinary declarations.
-///
-/// Dark mode is untouched: oneDark owns it and always did.
-const LIGHT_SURFACE = EditorView.theme(
-  {
-    '&': { backgroundColor: 'var(--surface)' },
-    // Gutter matches the text area. A differently-shaded gutter on top of an
-    // already-tinted surface reads as a seam rather than a margin.
-    '.cm-gutters': {
-      backgroundColor: 'var(--surface)',
-      borderRight: '1px solid var(--stroke-tertiary)',
-      color: 'var(--text-tertiary)',
-    },
-    // The default active-line wash is near-invisible on a tinted background.
-    '.cm-activeLine': { backgroundColor: 'var(--hover)' },
-    '.cm-activeLineGutter': { backgroundColor: 'var(--hover)' },
-  },
-  { dark: false },
-);
-
-/// The same treatment for dark mode, and for the same reason.
-///
-/// `oneDark` brings excellent syntax colours but also its own CHROME, and that
-/// chrome is a blue-grey (#282c34) while this app's dark palette is warm
-/// (--bg #211f1c, --surface #292723). Side by side the editor read as a panel
-/// borrowed from another program — most visibly the gutter, which is the one
-/// strip sitting right against the file tree.
-///
-/// Layered AFTER oneDark so these win: oneDark keeps the token colours, the
-/// surfaces come from the app's own tokens. Same argument as LIGHT_SURFACE —
-/// the editor IS a panel, so it uses the panel colours rather than a hex that
-/// drifts the moment the palette moves.
-const DARK_SURFACE = EditorView.theme(
-  {
-    '&': { backgroundColor: 'var(--bg)' },
-    '.cm-gutters': {
-      backgroundColor: 'var(--bg)',
-      borderRight: '1px solid var(--stroke-tertiary)',
-      color: 'var(--text-tertiary)',
-    },
-    // oneDark's own wash is tuned to its blue-grey; on the warm surface it
-    // reads as a colour cast rather than a highlight.
-    '.cm-activeLine': { backgroundColor: 'var(--hover)' },
-    '.cm-activeLineGutter': { backgroundColor: 'var(--hover)', color: 'var(--text-secondary)' },
-    '.cm-scroller': { backgroundColor: 'var(--bg)' },
-  },
-  { dark: true },
-);
+/// The editor stands on the App's paper in both themes. Without this, light
+/// mode is the library's pure white and dark mode is oneDark's blue-grey
+/// (#282c34), a panel borrowed from another program. CSS variables resolve
+/// normally inside a CodeMirror theme.
+const PAPER = {
+  '&': { backgroundColor: 'var(--paper)', color: 'var(--text-primary)' },
+  '.cm-gutters': { backgroundColor: 'var(--paper)', border: 'none', color: 'var(--text-tertiary)' },
+  '.cm-activeLine': { backgroundColor: 'var(--hover)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--hover)', color: 'var(--text-secondary)' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
+    { backgroundColor: 'color-mix(in srgb, var(--accent) 24%, transparent)' },
+  '.cm-panels, .cm-tooltip': { backgroundColor: 'var(--surface-raised)', color: 'var(--text-primary)' },
+  '.cm-tooltip': { border: '1px solid var(--stroke-secondary)' },
+} as const;
+const LIGHT_PAPER = EditorView.theme(PAPER, { dark: false });
+const DARK_PAPER = EditorView.theme(PAPER, { dark: true });
 
 const WORD_SCAN_MAX_CHARS = 200_000;
 const WORD_SUGGESTION_LIMIT = 60;
@@ -189,9 +149,9 @@ export function CodeEditor({ value, language, readOnly, onChange, onSelect }: Co
         // own Tab binding.
         Prec.highest(keymap.of([{ key: 'Tab', run: acceptCompletion }, indentWithTab])),
         ...languageExtension(language),
-        // oneDark first, DARK_SURFACE second: later themes win, so the token
-        // colours are oneDark's and the surfaces are this app's.
-        ...(dark ? [oneDark, DARK_SURFACE] : [LIGHT_SURFACE]),
+        // The App's surfaces BEFORE oneDark: in CodeMirror the earlier theme
+        // wins. The other way round, dark mode kept oneDark's blue gutter.
+        ...(dark ? [DARK_PAPER, oneDark] : [LIGHT_PAPER]),
         EditorView.editable.of(!readOnly),
         EditorState.readOnly.of(readOnly),
         EditorView.theme({ '&': { height: '100%', fontSize: '12px' } }),

@@ -65,7 +65,12 @@ pub enum JsonRpcPacket {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct McpTool {
     pub name: String,
+    /// The standard lets a server leave it out.
+    #[serde(default)]
     pub description: String,
+    /// `inputSchema` on the wire, as the standard has it. Regent wrote and read
+    /// `input_schema` until 27 December 2026, which only Regent understands.
+    #[serde(rename = "inputSchema", alias = "input_schema")]
     pub input_schema: Schema,
 }
 

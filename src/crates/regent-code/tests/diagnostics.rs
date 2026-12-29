@@ -6,7 +6,7 @@
 use async_trait::async_trait;
 use regent_code::wrap_diagnostics;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
-use regent_tools::{DenyAll, ToolCatalog, ToolContext, ToolExecutor};
+use regent_tools::{DenyAll, LocalBackend, ToolCatalog, ToolContext, ToolExecutor};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -42,7 +42,7 @@ fn catalog_for(workspace: &Path) -> ToolCatalog {
             Arc::new(WritesForReal),
         )
         .unwrap();
-    wrap_diagnostics(&mut catalog, workspace);
+    wrap_diagnostics(&mut catalog, workspace, Arc::new(LocalBackend));
     catalog
 }
 

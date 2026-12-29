@@ -4,7 +4,8 @@
 //! `regex` + `walkdir`); the translator is pure + unit-tested.
 
 use crate::domain::contracts::ToolExecutor;
-use crate::domain::entities::ToolContext;
+use crate::domain::entities::{Seal, ToolContext};
+use crate::infra::search::Here;
 use async_trait::async_trait;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -48,40 +49,48 @@ impl ToolExecutor for GlobTool {
             Ok(re) => re,
             Err(error) => return Ok(tool_error_json(format!("invalid glob: {error}"))),
         };
-        let root = match args.get("path").and_then(Value::as_str) {
-            Some(p) => match ctx.resolve(p) {
-                Ok(resolved) => resolved,
-                Err(error) => return Ok(tool_error_json(error.to_string())),
-            },
-            None => ctx.cwd.clone(),
+        let path = args.get("path").and_then(Value::as_str).unwrap_or(".");
+        let root = match ctx.resolve(path) {
+            Ok(resolved) => resolved,
+            Err(error) => return Ok(tool_error_json(error.to_string())),
         };
         let max_results = args
             .get("max_results")
             .and_then(Value::as_u64)
             .map_or(DEFAULT_MAX_RESULTS, |n| n as usize);
+        let (seal, here) = (ctx.seal(), Here::of(ctx));
 
-        let result =
-            tokio::task::spawn_blocking(move || walk_and_match(&root, &regex, max_results))
-                .await
-                .map_err(|e| RegentError::Tool {
-                    tool: "glob".into(),
-                    message: e.to_string(),
-                })?;
+        let result = tokio::task::spawn_blocking(move || {
+            walk_and_match(&root, &here, &regex, max_results, seal)
+        })
+        .await
+        .map_err(|e| RegentError::Tool {
+            tool: "glob".into(),
+            message: e.to_string(),
+        })?;
         Ok(result)
     }
 }
 
-fn walk_and_match(root: &Path, regex: &Regex, max_results: usize) -> String {
+fn walk_and_match(
+    root: &Path,
+    here: &Here,
+    regex: &Regex,
+    max_results: usize,
+    seal: Option<Seal>,
+) -> String {
     if !root.exists() {
         return tool_error_json(format!("path does not exist: {}", root.display()));
     }
     let mut files = Vec::new();
     let mut truncated = false;
     let walker = walkdir::WalkDir::new(root)
+        .sort_by_file_name()
         .into_iter()
         .filter_entry(|entry| {
             let name = entry.file_name().to_string_lossy();
-            !(entry.file_type().is_dir() && SKIP_DIRS.contains(&name.as_ref()))
+            let skipped = entry.file_type().is_dir() && SKIP_DIRS.contains(&name.as_ref());
+            !(skipped || seal.as_ref().is_some_and(|s| s.seals_below(entry.path())))
         });
     for entry in walker.flatten() {
         if !entry.file_type().is_file() {
@@ -95,7 +104,7 @@ fn walk_and_match(root: &Path, regex: &Regex, max_results: usize) -> String {
                 truncated = true;
                 break;
             }
-            files.push(entry.path().display().to_string());
+            files.push(here.shown(entry.path()));
         }
     }
     json!({"files": files, "truncated": truncated}).to_string()
@@ -169,6 +178,14 @@ mod tests {
         let value: Value = serde_json::from_str(&out).unwrap();
         let files = value["files"].as_array().unwrap();
         assert_eq!(files.len(), 1, "only src/a.rs (node_modules skipped)");
-        assert!(files[0].as_str().unwrap().ends_with("a.rs"));
+        assert_eq!(files[0], "src/a.rs", "as read_file takes it");
+
+        // Of another folder, the whole path: read_file starts from the session's.
+        let ctx = ToolContext::new(dir.path().join("src"), Arc::new(DenyAll));
+        let above = json!({"pattern": "*.txt", "path": dir.path()});
+        let out = GlobTool.execute(above, &ctx).await.unwrap();
+        let value: Value = serde_json::from_str(&out).unwrap();
+        let file = std::path::Path::new(value["files"][0].as_str().unwrap());
+        assert!(file.is_absolute() && file.is_file(), "{value}");
     }
 }

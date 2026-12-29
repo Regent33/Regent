@@ -1,0 +1,22 @@
+export const turnError = {
+  turnError: {
+    anotherModel: 'Pumili ng ibang model',
+    keys: 'Mga API key',
+    no_key: (name: string): string => `Wala pang key si Regent para sa ${name}, kaya hindi siya makasagot.`,
+    locked_key: (why: string): string => `Naka-lock ang key para sa model na ito. ${why}`,
+    bad_key: 'Hindi tinanggap ng AI provider ang key. Tingnan ito, o gumamit ng iba.',
+    no_credit: 'Sabi ng AI provider, ubos na ang credit ng account mo. Magdagdag doon, tapos subukan ulit.',
+    credit_busy: 'Hawak pa ng mga tumatakbong request ang credit mo. Maghintay ng ilang segundo at subukan ulit.',
+    key_limit: 'Naabot na ng key na ito ang sarili nitong limit sa gastos. Taasan ito sa provider, o gumamit ng ibang key.',
+    plan_limit: 'Hindi na magagamit ni Regent ang ChatGPT plan mo sa ngayon. Baka marami pang natitira sa plan: may limit din ito sa bawat app, at puwede mong taasan ang kay Regent.',
+    too_many: 'Sobrang dami ng request sa AI provider. Maghintay ng ilang segundo at subukan ulit.',
+    privacy: 'Hinaharang ng privacy settings ng OpenRouter ang model na ito: natututo ang mga libreng model sa sinusulat mo. Payagan ito sa openrouter.ai/settings/privacy, o piliin ang may bayad.',
+    not_for_you: 'Sabi ng AI provider, hindi available sa account mo ang model na ito. I-on ito roon, o pumili ng iba.',
+    no_such_model: 'Hindi kilala ng AI provider ang model na ito. Baka mali ang pangalan nito o ang address ng provider.',
+    too_slow: 'Sobrang tagal sumagot ng AI provider. Subukan ulit, o pumili ng mas mabilis na model.',
+    server_off: 'Hindi tumatakbo ang model server sa computer na ito. Paandarin ito at subukan ulit.',
+    offline: 'Hindi maabot ni Regent ang AI provider. Tingnan ang internet mo at subukan ulit.',
+    their_trouble: (code: string): string => `May sariling problema ang AI provider (error ${code}). Subukan ulit mamaya, o pumili ng ibang model.`,
+    other: (what: string): string => `Hindi sumagot ang model. ${what}`,
+  },
+};

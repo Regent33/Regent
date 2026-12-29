@@ -25,7 +25,7 @@ async fn over_full_store_stages_a_gated_proposal_and_nothing_lands_unapproved() 
 
     let proposed = distill_once(store, provider.as_ref()).await;
     assert_eq!(proposed, 1, "exactly the over-full row proposes");
-    let usage = sm.insights().unwrap();
+    let usage = sm.store_handle().insights().unwrap();
     assert_eq!(usage.input_tokens, 10, "distiller input is accounted");
     assert_eq!(usage.output_tokens, 5, "distiller output is accounted");
     assert_eq!(usage.api_calls, 1, "distiller completion is accounted");
@@ -64,11 +64,11 @@ async fn rejecting_a_distill_proposal_keeps_the_store_intact() {
     let (sm, _rx) = make_session_manager(&dir, provider.clone());
     let store = sm.store_handle();
 
-    let fat = "Boundary: never autopost. ".repeat(380); // ~9.9k of 12k budget
-    store.set_persona("constitution", &fat).unwrap();
+    let fat = "Boundary: never autopost. ".repeat(260); // ~6.8k of 8k budget
+    store.set_persona("soul", &fat).unwrap();
     assert_eq!(distill_once(store, provider.as_ref()).await, 1);
 
-    assert!(sm.reject_memory_write("distill:constitution").unwrap());
-    assert_eq!(store.get_persona("constitution").unwrap(), fat);
+    assert!(sm.reject_memory_write("distill:soul").unwrap());
+    assert_eq!(store.get_persona("soul").unwrap(), fat);
     assert!(store.list_pending_writes(10).unwrap().is_empty());
 }

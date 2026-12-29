@@ -1,9 +1,8 @@
-//! Spawning the agent deacon for voice: env contract ported from
-//! web_call.py's `_ensure_rpc`. The caller drives by voice and can't tap
-//! "approve", so the deacon runs in auto mode (`REGENT_AUTO_APPROVE=1`, no RPC
-//! prompt round-trip) and DENIES every mutation by default — a misheard command
-//! must not act unseen. `REGENT_VOICE_FULL_CONTROL=1` opts into hands-on
-//! control. Replies are spoken (`REGENT_VOICE=1`), and computer-use is
+//! Spawning the agent deacon for voice. It runs in auto mode
+//! (`REGENT_AUTO_APPROVE=1`), and a mutation is asked about on the caller's
+//! card (Allow or Deny, tapped or said), or denied where no card can show — a
+//! misheard command must not act unseen. The owner's Auto mode
+//! (`tools.auto_approve`) or `REGENT_VOICE_FULL_CONTROL=1` acts without asking. Replies are spoken (`REGENT_VOICE=1`), and computer-use is
 //! registered by default so read-only "look at my screen" works now and full
 //! control needs no rebuild.
 //!
@@ -22,6 +21,8 @@ mod tests;
 use crate::infra::deacon::DeaconRpc;
 use crate::infra::locate::deacon_candidates;
 use config::brain_env;
+#[cfg(feature = "local-onnx")]
+pub(crate) use config::live_env;
 pub(crate) use config::{call_model_from, regent_home};
 use serde_json::json;
 use std::future::Future;
@@ -127,7 +128,10 @@ fn clip(text: &str, max: usize) -> String {
 /// handle is retained until BOTH succeed, so any failure kills and reaps it here
 /// instead of leaving an orphan behind for the next candidate to compete with.
 async fn probe_candidate(deacon: &Path) -> Result<Arc<DeaconRpc>, String> {
+    let workspace =
+        voice_workspace(&regent_home()).map_err(|e| format!("voice workspace unavailable: {e}"))?;
     let mut child = deacon_command(deacon)
+        .current_dir(workspace)
         .spawn()
         .map_err(|e| format!("spawn failed: {e}"))?;
     let (Some(stdout), Some(stdin)) = (child.stdout.take(), child.stdin.take()) else {
@@ -167,9 +171,8 @@ fn deacon_command(deacon: &Path) -> Command {
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .envs(brain_env())
-        // Auto mode = no RPC approval prompt (a voice call can't answer one);
-        // the deacon then denies mutations by default. Force the prompt path
-        // with REGENT_VOICE_AUTO_APPROVE=0 (a voice call then can't approve).
+        // Actions show a confirmation card unless the owner's Auto mode is on.
+        // REGENT_VOICE_AUTO_APPROVE=0 always asks, whatever else is set.
         .env(
             "REGENT_AUTO_APPROVE",
             if env_flag("REGENT_VOICE_AUTO_APPROVE", true) {
@@ -195,4 +198,24 @@ fn deacon_command(deacon: &Path) -> Command {
 async fn discard(mut child: Child) {
     child.start_kill().ok();
     let _ = child.wait().await;
+}
+
+// A voice server may start in the profile root for its local speech models.
+// Commands need their own project directory, never write access to that root.
+fn voice_workspace(home: &Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(home)?;
+    let mut dir = home.canonicalize()?;
+    for child in ["artifacts", "voice"] {
+        let next = dir.join(child);
+        if let Err(e) = std::fs::create_dir(&next)
+            && e.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(e);
+        }
+        if !next.is_dir() || next.canonicalize()? != next {
+            return Err(std::io::Error::other("expected a private voice directory"));
+        }
+        dir = next;
+    }
+    Ok(dir)
 }

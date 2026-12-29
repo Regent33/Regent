@@ -1,116 +1,98 @@
 'use client';
-// Cron jobs — cron.list (admin_ops.rs::cron_list) returns
-// {id, name, prompt, enabled, next_run_at, last_run_at} (epoch seconds, or
-// null for last_run_at until a job has fired). No raw cron expression comes
-// back from the list handler, so the schedule column shows next/last run
-// instead (a deliberate deviation — see the task report).
-import { useCallback, useEffect, useState } from 'react';
-import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
+// The scheduled jobs as the engine has them (`cron.*`), and what can be done with
+// one. The terminal, a chat or another window may change them too, and a job runs
+// by itself: the list is read again every moment, and at once after our own steps.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AGENTS_REFRESH_MS } from '@/app/config/refresh';
+import { t } from '@/shared/i18n/t';
+import { deaconRequest, deaconRequestRetry, isTauri } from '@/shared/infrastructure/rpc/client';
+import { recall, remember } from '@/shared/infrastructure/rpc/remembered';
+import { watchQuery } from '@/shared/infrastructure/rpc/watchQuery';
+import { subscribe } from '@/shared/state/deaconBus';
+import { type CronJobRow, readJobs } from '@/features/cron/domain/job';
 
-export interface CronJobRow {
-  readonly id: string;
-  readonly name: string;
+/** What the form fills in. A job being changed sends only what is different. */
+export interface JobWords {
+  readonly name?: string;
   readonly prompt?: string;
-  readonly enabled: boolean;
-  readonly nextRunAt?: number;
-  readonly lastRunAt?: number;
+  readonly schedule?: string;
 }
 
 export interface CronJobsState {
   readonly jobs: readonly CronJobRow[];
   readonly loading: boolean;
   readonly error?: string;
+  /** A new job, or another version of the one with this id. Answers with why not. */
+  readonly save: (words: JobWords, id?: string) => Promise<string | undefined>;
   readonly setEnabled: (id: string, enabled: boolean) => void;
   readonly runNow: (id: string) => void;
   readonly remove: (id: string) => void;
 }
 
-function toRow(value: unknown): CronJobRow | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const v = value as Record<string, unknown>;
-  const id = typeof v.id === 'string' ? v.id : undefined;
-  const name = typeof v.name === 'string' ? v.name : undefined;
-  if (id === undefined || name === undefined) return undefined;
-  return {
-    id,
-    name,
-    prompt: typeof v.prompt === 'string' ? v.prompt : undefined,
-    enabled: v.enabled === true,
-    nextRunAt: typeof v.next_run_at === 'number' ? v.next_run_at : undefined,
-    lastRunAt: typeof v.last_run_at === 'number' ? v.last_run_at : undefined,
-  };
+const same = (a: readonly CronJobRow[], b: readonly CronJobRow[]) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The engine's two refusals in plain words; anything else as it is. */
+function plainly(why: string): string {
+  const s = t().cron.form;
+  if (/in the past/.test(why)) return s.needLater;
+  return s.notSaved(/invalid schedule/i.test(why) ? s.badLine : why);
 }
 
 export function useCronJobs(): CronJobsState {
-  const [jobs, setJobs] = useState<readonly CronJobRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [reload, setReload] = useState(0);
+  const [before] = useState(() => recall('cron.list', {})?.value);
+  const [jobs, setJobs] = useState<readonly CronJobRow[]>(() => readJobs(before));
+  const [loading, setLoading] = useState(before === undefined);
+  const [readError, setReadError] = useState<string>();
+  const [stepError, setStepError] = useState<string>();
+  const feed = useRef<{ refresh: () => void }>(undefined);
 
   useEffect(() => {
-    if (!isTauri()) {
-      setLoading(false);
-      return;
-    }
-    let alive = true;
-    setLoading(true);
-    void deaconRequest('cron.list', {}).then((result) => {
-      if (!alive) return;
-      if (!result.ok) {
-        setError(result.error.message);
+    if (!isTauri()) return setLoading(false);
+    const query = watchQuery(
+      () => deaconRequestRetry('cron.list', {}),
+      (result) => {
         setLoading(false);
-        return;
-      }
-      const list = Array.isArray(result.value) ? result.value : [];
-      setJobs(list.map(toRow).filter((j): j is CronJobRow => j !== undefined));
-      setError(undefined);
-      setLoading(false);
+        setReadError(result.ok ? undefined : result.error.message);
+        if (!result.ok) return;
+        remember('cron.list', {}, result.value);
+        const read = readJobs(result.value);
+        setJobs((now) => (same(now, read) ? now : read));
+      },
+      // A chat may just have made one.
+      (refresh) => subscribe({ method: 'turn.complete' }, refresh),
+      AGENTS_REFRESH_MS,
+    );
+    feed.current = query;
+    return query.close;
+  }, []);
+
+  /** Shows the step at once, and drops a list that was read before it. */
+  const step = useCallback((method: string, params: Record<string, unknown>, show: (now: readonly CronJobRow[]) => readonly CronJobRow[]) => {
+    setStepError(undefined);
+    setJobs(show);
+    void deaconRequest(method, params).then((result) => {
+      if (!result.ok) setStepError(result.error.message);
+      feed.current?.refresh();
     });
-    return () => {
-      alive = false;
-    };
-  }, [reload]);
+    feed.current?.refresh();
+  }, []);
 
-  const refetch = useCallback(() => setReload((n) => n + 1), []);
+  const save = useCallback(async (words: JobWords, id?: string) => {
+    const result = await deaconRequest<{ updated?: boolean }>(id === undefined ? 'cron.add' : 'cron.edit', { ...words, id });
+    feed.current?.refresh();
+    if (!result.ok) return plainly(result.error.message);
+    return result.value?.updated === false ? t().cron.form.gone : undefined;
+  }, []);
 
-  const setEnabled = useCallback(
-    (id: string, enabled: boolean) => {
-      setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, enabled } : j)));
-      void deaconRequest('cron.set_enabled', { id, enabled }).then((result) => {
-        if (!result.ok) {
-          setError(result.error.message);
-          refetch();
-        }
-      });
-    },
-    [refetch],
-  );
-
-  const runNow = useCallback(
-    (id: string) => {
-      void deaconRequest('cron.run', { id }).then((result) => {
-        if (!result.ok) {
-          setError(result.error.message);
-          return;
-        }
-        refetch();
-      });
-    },
-    [refetch],
-  );
-
-  const remove = useCallback(
-    (id: string) => {
-      setJobs((prev) => prev.filter((j) => j.id !== id));
-      void deaconRequest('cron.remove', { id }).then((result) => {
-        if (!result.ok) {
-          setError(result.error.message);
-          refetch();
-        }
-      });
-    },
-    [refetch],
-  );
-
-  return { jobs, loading, error, setEnabled, runNow, remove };
+  const change = (id: string, more: Partial<CronJobRow>) => (now: readonly CronJobRow[]) => now.map((job) => (job.id === id ? { ...job, ...more } : job));
+  return {
+    jobs,
+    loading,
+    error: stepError ?? readError,
+    save,
+    setEnabled: (id, enabled) => step('cron.set_enabled', { id, enabled }, change(id, { enabled })),
+    // The engine switches a job on that is run, and picks it up within moments.
+    runNow: (id) => step('cron.run', { id }, change(id, { enabled: true, nextRunAt: Date.now() / 1000 })),
+    remove: (id) => step('cron.remove', { id }, (now) => now.filter((job) => job.id !== id)),
+  };
 }

@@ -19,14 +19,21 @@ impl SessionManager {
 
     /// Renders ONE of the two ADR-038 candidate prompt profiles for a
     /// would-be new session — `light` (minimal pinned toolset, see
-    /// `build::LIGHT_PINNED`) when `true`, or today's `full` catalog when
+    /// `tool_residency::LIGHT_PINNED`) when `true`, or today's `full` catalog when
     /// `false` — without creating a session. Same rendering path as
     /// `fixed_prefix`, so the two profiles' sizes are directly comparable.
     pub async fn fixed_prefix_for(&self, light: bool) -> Result<(String, String), DeaconError> {
         let provider = self.provider();
         let sid_cell = Arc::new(OnceLock::new());
         let (catalog, _review, ledger) = self
-            .make_catalogs_and_prompt(&provider, &sid_cell, None, None, light)
+            .make_catalogs_and_prompt(
+                &provider,
+                &sid_cell,
+                None,
+                None,
+                light,
+                super::lifecycle::SessionKind::Chat,
+            )
             .await?;
         let defs = serde_json::to_string(&catalog.definitions()).unwrap_or_default();
         Ok((ledger.render(), defs))

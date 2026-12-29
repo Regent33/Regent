@@ -2,18 +2,23 @@
 //! channel drained by a dedicated write task (avoids locking stdout).
 
 use crate::domain::contracts::OutboundTx;
+use regent_kernel::own_input;
+use tokio::fs::File;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 pub struct StdioTransport {
-    reader: BufReader<tokio::io::Stdin>,
+    reader: BufReader<File>,
 }
 
 impl StdioTransport {
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            reader: BufReader::new(tokio::io::stdin()),
-        }
+    /// Before anything else is started: from here on no program that the engine
+    /// starts gets its input.
+    ///
+    /// # Errors
+    /// When the system has no handle left for it.
+    pub fn new() -> std::io::Result<Self> {
+        let reader = BufReader::new(File::from_std(own_input::take()?));
+        Ok(Self { reader })
     }
 
     /// Returns the next non-empty line, or None on EOF/read error.
@@ -41,12 +46,6 @@ impl StdioTransport {
                 }
             }
         }
-    }
-}
-
-impl Default for StdioTransport {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

@@ -145,6 +145,7 @@ async fn budget_wrap_up_is_included_in_live_and_persisted_turn_usage() {
                     total_tokens: 28,
                     cache_read_tokens: Some(7),
                     cache_write_tokens: Some(2),
+                    cost_nanos: Some(1_500),
                 },
                 finish_reason: Some("stop".into()),
             },

@@ -19,7 +19,7 @@ async fn run_admin_command_routes_and_refuses_lifecycle() {
 
     // Not installed yet → clear refusal (no panic, no hang).
     let err = sm
-        .run_admin_command("model.get", json!({}))
+        .run_admin_command("model.get", json!({}), false)
         .await
         .unwrap_err();
     assert!(err.contains("not installed"), "got: {err}");
@@ -27,15 +27,107 @@ async fn run_admin_command_routes_and_refuses_lifecycle() {
     sm.install_admin(regent_deacon::AdminDeps::default());
 
     // Happy path: forwards to the live model.get handler.
-    let result = sm.run_admin_command("model.get", json!({})).await.unwrap();
+    let result = sm
+        .run_admin_command("model.get", json!({}), false)
+        .await
+        .unwrap();
     assert_eq!(result["model"], "scripted");
 
     // Turn/session lifecycle is off-limits to the agent.
     let err = sm
-        .run_admin_command("prompt.submit", json!({}))
+        .run_admin_command("prompt.submit", json!({}), false)
         .await
         .unwrap_err();
-    assert!(err.contains("live turn/session"), "got: {err}");
+    assert!(err.contains("owner-only"), "got: {err}");
+}
+
+// Research finding 17 (Phase 0 of the Gatekeeper plan): the agent's `regent`
+// tool reached every RPC but seven, so an injected message could run
+// `config.set tools.hook_tool_start "<cmd>"` (a shell spawned on every tool
+// call — no approval), answer an approval-channel question, write keys past
+// manage_keys' approval, or move its own jail. These are the owner's, never
+// the agent's — and an unclassified method is refused, not waved through.
+#[tokio::test]
+async fn agent_admin_cannot_reach_owner_only_surfaces() {
+    let dir = TempDir::new().unwrap();
+    let (sm, _rx) = make_session_manager(&dir, ScriptedProvider::with(vec![]));
+    sm.install_admin(regent_deacon::AdminDeps::default());
+
+    let owner_only = [
+        ("question.respond", json!({"session_id": "s", "answer": {}})),
+        (
+            "env.set",
+            json!({"name": "OPENAI_API_KEY", "value": "sk-x"}),
+        ),
+        ("workspace.set", json!({"session_id": "s", "root": "C:\\"})),
+        ("pty.write", json!({"pty_id": "pty_x", "data": "ZGly"})),
+        ("memory.approve", json!({"id": 1})),
+        ("git.push", json!({})),
+    ];
+    for (method, params) in owner_only {
+        let err = sm
+            .run_admin_command(method, params, false)
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("owner-only"),
+            "{method} must be refused: {err}"
+        );
+    }
+    let err = sm
+        .run_admin_command("some.future_method", json!({}), false)
+        .await
+        .unwrap_err();
+    assert!(err.contains("isn't a Regent method"), "{err}");
+}
+
+// The plan's floor for finding 17: a session whose messages come from outside
+// users gets no config write at all — and nothing else but reads.
+#[tokio::test]
+async fn an_untrusted_sessions_agent_may_only_read_status() {
+    let dir = TempDir::new().unwrap();
+    let (sm, _rx) = make_session_manager(&dir, ScriptedProvider::with(vec![]));
+    sm.install_admin(regent_deacon::AdminDeps::default());
+    let set = json!({"path": "model.default", "value": "x"});
+    let err = sm
+        .run_admin_command("config.set", set, true)
+        .await
+        .unwrap_err();
+    assert!(err.contains("outside users"), "got: {err}");
+    let err = sm
+        .run_admin_command(
+            "cron.add",
+            json!({"name": "x", "schedule": "30m", "prompt": "y"}),
+            true,
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("outside users"), "got: {err}");
+    let model = sm
+        .run_admin_command("model.get", json!({}), true)
+        .await
+        .unwrap();
+    assert_eq!(model["model"], "scripted");
+}
+
+// config.get hands the agent the whole config; the HTTP ingress token must not
+// ride along into its transcript. The owner's copy is untouched.
+#[tokio::test]
+async fn the_agents_config_get_masks_the_http_token() {
+    let dir = TempDir::new().unwrap();
+    let (sm, _rx) = make_session_manager(&dir, ScriptedProvider::with(vec![]));
+    let mut config = regent_deacon::DeaconConfig::default();
+    config.http.token = "hunter2-token".to_owned();
+    sm.install_admin(regent_deacon::AdminDeps {
+        config: Some(config),
+        ..Default::default()
+    });
+    let got = sm
+        .run_admin_command("config.get", json!({}), false)
+        .await
+        .unwrap();
+    assert_eq!(got["http"]["token"], "****");
+    assert!(!got.to_string().contains("hunter2-token"));
 }
 
 #[tokio::test]

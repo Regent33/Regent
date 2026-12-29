@@ -93,11 +93,14 @@ impl Dispatcher {
         }
     }
 
-    pub(super) fn session_delete(&self, req: RpcRequest) {
+    pub(super) async fn session_delete(&self, req: RpcRequest) {
         let Some(s) = req.params.get("session_id").and_then(|v| v.as_str()) else {
             self.send(err_response(req.id, -32602, "missing session_id"));
             return;
         };
+        // First out of memory: an open chat was gone over once more at the end,
+        // and remembered after it had been deleted.
+        self.sessions.forget_chats(&[s.to_owned()]).await;
         match self.sessions.delete_session(&SessionId::from_string(s)) {
             Ok(deleted) => self.send(ok_response(req.id, json!({"deleted": deleted}))),
             Err(e) => self.send(err_response(req.id, -32000, e.to_string())),

@@ -2,31 +2,32 @@
 // call sites pass variant/size, never className overrides of padding/color).
 import type { ButtonHTMLAttributes } from 'react';
 
-type Variant = 'default' | 'secondary' | 'ghost' | 'text' | 'textStrong' | 'danger';
-type Size = 'default' | 'sm' | 'icon' | 'iconSm' | 'iconTitlebar';
+type Variant = 'default' | 'jet' | 'secondary' | 'ghost' | 'text' | 'textStrong' | 'danger';
+type Size = 'default' | 'sm' | 'icon' | 'iconSm';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
   size?: Size;
 }
 
-// Text buttons are square (no radius), sized by padding; icon buttons share a
-// 4px radius — except the titlebar zone, which is flush and radius-free.
 const variants: Record<Variant, string> = {
-  default: 'bg-accent text-on-accent hover:bg-accent-hover',
-  secondary: 'bg-hover text-text-primary hover:bg-stroke-secondary',
+  // Teal pearl (app/paper.css), deep enough for white words.
+  default: 'sea',
+  // Somebody else's sign-in: black, as they ask for it.
+  jet: 'bg-jet text-on-jet hover:opacity-90',
+  secondary: 'text-text-primary shadow-[inset_0_0_0_1px_var(--stroke-secondary)] hover:bg-hover',
   ghost: 'bg-transparent text-text-secondary hover:bg-hover hover:text-text-primary',
   text: 'bg-transparent text-text-secondary hover:text-text-primary',
   textStrong: 'bg-transparent font-semibold underline underline-offset-2 text-text-primary',
-  danger: 'bg-danger text-on-accent hover:brightness-110',
+  // Paper on it, not white: the dark theme's red is a light one.
+  danger: 'bg-danger text-paper hover:brightness-110',
 };
 
 const sizes: Record<Size, string> = {
-  default: 'px-4 py-2 text-sm',
-  sm: 'px-3 py-1.5 text-xs',
-  icon: 'p-2 rounded-sm',
+  default: 'rounded-md px-3.75 py-2 text-[13px] font-[580]',
+  sm: 'rounded-md px-2.75 py-1.5 text-xs font-[550]',
+  icon: 'p-2 rounded-md',
   iconSm: 'p-1.5 rounded-sm',
-  iconTitlebar: 'w-[46px] h-full flex items-center justify-center',
 };
 
 /** Drop the size's own `rounded-*` when the caller supplies one.
@@ -54,7 +55,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex cursor-pointer select-none items-center justify-center gap-1.5 transition-colors duration-100 disabled:pointer-events-none disabled:opacity-50 ${variants[variant]} ${sizeClasses(size, className)} ${className}`}
+      className={`inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap transition-[color,background-color,opacity,scale] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 ${variants[variant]} ${sizeClasses(size, className)} ${className}`}
       {...props}
     />
   );
