@@ -7,6 +7,7 @@
 // only one on this surface that bypasses the catalog. Pure constants, so the
 // "no I/O, no framework imports" rule above still holds.
 import { COPY } from "@app/config/brand.ts";
+import { withoutPartial } from "@features/chat/domain/finalReply.ts";
 import type { Questionnaire, QuestionnaireAnswer } from "@features/chat/domain/questionnaire.ts";
 export type ChatPhase = "idle" | "busy" | "approving" | "questioning";
 
@@ -15,6 +16,9 @@ export type TranscriptEntry =
   // `final` = the authoritative end-of-turn reply (framed); mid-turn preambles
   // committed when a tool interrupts are non-final (rendered plain, not boxed).
   | { id: number; kind: "assistant"; text: string; final: boolean }
+  // What the model thought before it answered or acted: private, never part of
+  // the reply.
+  | { id: number; kind: "thought"; text: string; ms: number }
   | { id: number; kind: "tool"; tool: string }
   | { id: number; kind: "toolError"; tool: string }
   | { id: number; kind: "approvalAsk"; tool: string; action: string }
@@ -30,8 +34,18 @@ export interface ChatState {
   readonly entries: readonly TranscriptEntry[];
   readonly streaming: string;
   readonly streamingActive: boolean;
+  /** What the model is thinking right now, and for how long. */
+  readonly thinking: { readonly text: string; readonly ms: number } | null;
   readonly phase: ChatPhase;
-  readonly approval: { readonly tool: string; readonly action: string } | null;
+  readonly approval: {
+    readonly tool: string;
+    readonly action: string;
+    readonly card: string;
+  } | null;
+  /** What Regent is about to remember, to show it once it is saved. */
+  readonly toKeep?: string | undefined;
+  /** They said no to the step that ends next, so it didn't go wrong. */
+  readonly saidNo: boolean;
   /** The questionnaire in front of the human, plus the answers gathered so far
    *  — one `question.request` carries every question, so the "1 of 3" stepper
    *  lives here rather than being three separate round-trips. */
@@ -50,8 +64,10 @@ export const initialChatState: ChatState = {
   entries: [],
   streaming: "",
   streamingActive: false,
+  thinking: null,
   phase: "idle",
   approval: null,
+  saidNo: false,
   question: null,
   nextId: 0,
   contextTokens: 0,
@@ -61,13 +77,15 @@ export const initialChatState: ChatState = {
 
 export type ChatAction =
   | { type: "userMessage"; text: string }
-  | { type: "approvalResolved"; approved: boolean }
+  // `words`: what they typed instead of a plain yes or no.
+  | { type: "approvalResolved"; approved: boolean; words?: string | undefined }
   // Recorded per question as the stepper advances; the card stays open.
   | { type: "questionProgress"; answers: QuestionnaireAnswer["answers"] }
   // The whole card is done (submitted or dismissed) and the turn resumes.
   | { type: "questionResolved"; lines: readonly string[]; cancelled: boolean }
   | { type: "note"; text: string }
-  | { type: "reset" }
+  // The deacon turned the prompt down: no turn started, so none will end.
+  | { type: "refused"; text: string }
   | { type: "streamClosed" }
   | { type: "deaconEvent"; method: string; params: Record<string, unknown> };
 
@@ -85,8 +103,15 @@ function withEntry(s: ChatState, e: NewEntry): ChatState {
   return { ...s, entries: [...s.entries, entry], nextId: s.nextId + 1 };
 }
 
+// Thinking ends where the answer or a tool begins.
+function foldThought(s: ChatState): ChatState {
+  if (!s.thinking) return s;
+  return { ...withEntry(s, { kind: "thought", ...s.thinking }), thinking: null };
+}
+
 // Move the live streaming buffer into the transcript as an assistant entry.
-function commit(s: ChatState): ChatState {
+function commit(state: ChatState): ChatState {
+  const s = foldThought(state);
   if (s.streamingActive && s.streaming.length > 0) {
     const committed = withEntry(s, { kind: "assistant", text: s.streaming, final: false });
     return { ...committed, streaming: "", streamingActive: false };
@@ -97,37 +122,37 @@ function commit(s: ChatState): ChatState {
 const str = (params: Record<string, unknown>, key: string): string =>
   typeof params[key] === "string" ? (params[key] as string) : "";
 
+/** The sentence a memory step wants to keep. Its words come cut short. */
+function toRemember(params: Record<string, unknown>): string | undefined {
+  if (str(params, "tool") !== "memory") return undefined;
+  const found = /"content":"((?:[^"\\]|\\.)*)("?)/.exec(str(params, "args_summary"));
+  if (!found?.[1]) return undefined;
+  const words = found[1].replace(/\\n/g, " ").replace(/\\(.)/g, "$1");
+  return found[2] ? words : `${words}…`;
+}
+
+const isSaved = (params: Record<string, unknown>): boolean =>
+  /"(?:result":"(?:saved|replaced)|saved":true)/.test(
+    str(params, "result_summary").replace(/\s/g, ""),
+  );
+
 const num = (params: Record<string, unknown>, key: string): number =>
   typeof params[key] === "number" ? (params[key] as number) : 0;
-
-// Length of the shared leading run of two strings.
-function commonPrefixLength(a: string, b: string): number {
-  const n = Math.min(a.length, b.length);
-  let i = 0;
-  while (i < n && a[i] === b[i]) i++;
-  return i;
-}
-
-// Whether the authoritative `final` reply supersedes an earlier in-turn streamed
-// `partial`, so it's not shown twice. True for an exact prefix (streamed-then-
-// extended) OR a long shared prefix — the model revised the same answer across
-// tool rounds (e.g. added a reference), so it's not a byte-for-byte prefix.
-function supersedes(final: string, partial: string): boolean {
-  if (partial.length === 0) return false;
-  if (final.startsWith(partial)) return true;
-  return commonPrefixLength(final, partial) >= Math.max(24, Math.floor(partial.length * 0.5));
-}
 
 export function reduceChat(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case "userMessage":
       return { ...withEntry(state, { kind: "user", text: action.text }), phase: "busy" };
-    case "approvalResolved":
+    case "approvalResolved": {
+      const { approved, words } = action;
+      const said = words ? withEntry(state, { kind: "user", text: words }) : state;
       return {
-        ...withEntry(state, { kind: "approvalResolved", approved: action.approved }),
+        ...withEntry(said, { kind: "approvalResolved", approved }),
         approval: null,
+        saidNo: !approved,
         phase: "busy",
       };
+    }
     case "questionProgress":
       return state.question
         ? { ...state, question: { ...state.question, answers: action.answers } }
@@ -144,10 +169,10 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       };
     case "note":
       return withEntry(state, { kind: "note", text: action.text });
-    case "reset":
-      return initialChatState;
+    case "refused":
+      return { ...withEntry(state, { kind: "note", text: action.text }), phase: "idle" };
     case "streamClosed":
-      return withEntry(state, { kind: "note", text: "deacon stream closed" });
+      return withEntry(state, { kind: "note", text: COPY.engineGone });
     case "deaconEvent":
       return reduceEvent(state, action.method, action.params);
   }
@@ -157,19 +182,33 @@ function reduceEvent(s: ChatState, method: string, params: Record<string, unknow
   switch (method) {
     case "turn.started":
       return { ...s, phase: "busy" };
-    case "message.delta":
-      return { ...s, streaming: s.streaming + str(params, "text"), streamingActive: true };
-    case "tool.start":
-      return withEntry(commit(s), { kind: "tool", tool: str(params, "tool") });
+    case "thinking.delta": {
+      const text = (s.thinking?.text ?? "") + str(params, "text");
+      return { ...s, thinking: { text, ms: num(params, "ms") } };
+    }
+    case "message.delta": {
+      const streaming = s.streaming + str(params, "text");
+      return { ...foldThought(s), streaming, streamingActive: true };
+    }
+    case "tool.start": {
+      const tool = COPY.toolStep(str(params, "tool"), num(params, "agents"));
+      const step = withEntry(commit(s), { kind: "tool", tool });
+      return { ...step, toKeep: toRemember(params) };
+    }
     case "tool.complete":
-      return params.is_error === true
+      if (s.toKeep && str(params, "tool") === "memory" && isSaved(params)) {
+        const text = COPY.remembered(s.toKeep);
+        return { ...withEntry(s, { kind: "note", text }), toKeep: undefined };
+      }
+      return params.is_error === true && !s.saidNo
         ? withEntry(s, { kind: "toolError", tool: str(params, "tool") })
-        : s;
+        : { ...s, saidNo: false };
     case "approval.request": {
       const tool = str(params, "tool");
       const actionText = str(params, "action");
       const c = withEntry(commit(s), { kind: "approvalAsk", tool, action: actionText });
-      return { ...c, phase: "approving", approval: { tool, action: actionText } };
+      const card = str(params, "card");
+      return { ...c, phase: "approving", approval: { tool, action: actionText, card } };
     }
     // Every question of the card arrives in one notification, so the stepper
     // is local state; a second card while one is open replaces it, matching
@@ -191,7 +230,7 @@ function reduceEvent(s: ChatState, method: string, params: Record<string, unknow
       });
     case "turn.interrupted":
       return {
-        ...withEntry(commit(s), { kind: "note", text: "🛑 interrupted" }),
+        ...withEntry(commit(s), { kind: "note", text: "interrupted" }),
         phase: "idle",
         question: null,
       };
@@ -206,27 +245,23 @@ function reduceEvent(s: ChatState, method: string, params: Record<string, unknow
       const state = str(params, "state") || "finished";
       return withEntry(commit(s), { kind: "note", text: COPY.jobFinished(label, state) });
     }
+    // `/goal`: what the check between two rounds of work found.
+    case "goal.progress": {
+      const round = COPY.goalProgress(num(params, "turn"), num(params, "of"));
+      const note = str(params, "note");
+      const text = round[str(params, "state") as keyof typeof round]?.(note);
+      return text ? withEntry(commit(s), { kind: "note", text }) : s;
+    }
     case "message.complete": {
       // The deacon always sends the authoritative `reply` here (and also streams
       // it via deltas). Commit the reply once, discarding the live preview —
-      // falling back to the streamed buffer only if no reply was carried. If the
-      // model already emitted this answer mid-turn (streamed then committed
-      // before a tool call), the most recent assistant entry is a prefix of the
-      // reply: drop it so the final answer isn't shown twice.
+      // falling back to the streamed buffer only if no reply was carried.
       const text = str(params, "reply") || s.streaming;
-      if (!text) return { ...s, streaming: "", streamingActive: false };
-      let entries = s.entries;
-      for (let i = entries.length - 1; i >= 0; i--) {
-        const e = entries[i];
-        if (e?.kind === "user") break; // stay in this turn — never touch a prior one
-        if (e?.kind !== "assistant") continue; // skip tool/note entries between
-        if (supersedes(text, e.text)) {
-          entries = [...entries.slice(0, i), ...entries.slice(i + 1)];
-        }
-        break; // only the most recent assistant entry can be a partial of this
-      }
+      const c = foldThought(s);
+      if (!text) return { ...c, streaming: "", streamingActive: false };
+      const entries = withoutPartial(c.entries, text);
       return {
-        ...withEntry({ ...s, entries }, { kind: "assistant", text, final: true }),
+        ...withEntry({ ...c, entries }, { kind: "assistant", text, final: true }),
         streaming: "",
         streamingActive: false,
       };

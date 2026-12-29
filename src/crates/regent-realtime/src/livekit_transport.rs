@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 use crate::{AudioFrame, RealtimeError, TransportEnds};
 
 /// How to reach the LiveKit room. `url` is the ws(s) signaling URL; `token` is a
-/// join JWT (minted by the same `livekit-server-sdk` the web app's token route uses).
+/// join JWT (minted with your LiveKit API key).
 pub struct LiveKitConfig {
     pub url: String,
     pub token: String,

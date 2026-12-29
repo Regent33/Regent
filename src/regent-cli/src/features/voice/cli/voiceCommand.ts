@@ -1,8 +1,4 @@
-// `regent voice` — set up and inspect the voice (ASR/TTS) stack. Off by default.
-// `setup` is the one intuitive command: pick a provider, save the key, and it
-// configures BOTH the deacon (config.yaml) and the gateway (.env) at once — so
-// voice works in chat and over Telegram from a single command. `test` verifies
-// it end to end; status/models read the deacon (see voiceInspect).
+// Standard speech settings and opt-in live call routing.
 import { parseFlags } from "@app/cli/args.ts";
 import { out, printError, withClient } from "@app/cli/runtime.ts";
 import { type ReadSecret, readStdin, secretFromStdin } from "@app/cli/secretStdin.ts";
@@ -10,6 +6,8 @@ import { explainConfigFailure, setConfigKeys } from "@features/inspect/cli/deaco
 import { regentHome } from "@shared/infrastructure/deacon/locate.ts";
 import { withSpinner } from "@shared/ui/consoleSpinner.ts";
 import { style } from "@shared/ui/style.ts";
+import { callCommand } from "./callCommand.ts";
+import { liveVoice } from "./liveVoice.ts";
 import { upsertEnv } from "./voiceFiles.ts";
 import { voiceModels, voiceStatus, voiceTest } from "./voiceInspect.ts";
 import {
@@ -27,7 +25,11 @@ export async function voiceCommand(
   readSecret: ReadSecret = readStdin,
 ): Promise<number> {
   switch (args[0]) {
+    case "live":
+      return withClient(profile, (c) => liveVoice(c, args.slice(1), profile));
     case "setup":
+      if (args[1] === "live" && args.length === 2)
+        return withClient(profile, (c) => liveVoice(c, ["setup"]));
       return voiceSetup(profile, args.slice(1), readSecret);
     case "enable":
       return setEnabled(profile, true);
@@ -37,12 +39,22 @@ export async function voiceCommand(
       return voiceServe(profile);
     case "test":
       return withClient(profile, voiceTest);
+    case undefined:
     case "status":
       return withClient(profile, voiceStatus);
     case "models":
       return withClient(profile, voiceModels);
+    case "tts":
+    case "voices":
+    case "stt":
+    case "keys":
+    case "anywhere":
+    case "wake":
+      return withClient(profile, (c) => callCommand(c, args[0] ?? "", args.slice(1)));
     default:
-      printError("usage: regent voice setup | serve | test | status | models | enable | disable");
+      printError(
+        "usage: regent voice setup | live | serve | test | status | models | tts | voices | stt | keys | anywhere | wake | enable | disable",
+      );
       out(style.grey("  start here: regent voice setup   ·   local server: regent voice serve"));
       return 1;
   }
@@ -105,7 +117,7 @@ async function voiceSetup(
 
   const p = resolveProvider(str(values.provider));
   if (!p) {
-    printError(`unknown provider — choose: ${PROVIDERS.map((x) => x.id).join(", ")}`);
+    printError(`unknown provider. Choose: ${PROVIDERS.map((x) => x.id).join(", ")}`);
     return 1;
   }
 
@@ -151,7 +163,7 @@ async function voiceSetup(
   out("");
   if (enabled) await ensureModels(profile);
   out(
-    `  ${style.bold("Next:")} ${style.teal("regent voice test")} ${style.grey("— verify it works")}`,
+    `  ${style.bold("Next:")} ${style.teal("regent voice test")} ${style.grey("verify it works")}`,
   );
   out(`  ${style.grey("Then send a voice note in chat, or run the gateway for Telegram.")}`);
   return 0;
@@ -177,14 +189,15 @@ function summary(p: ProviderInfo, asr: string, tts: string, base: string, key: s
   out(`${style.pass("✓ Voice configured")} ${style.grey(`(${p.label})`)}`);
   out(`  ${style.grey("speech-to-text:")} ${asr}`);
   out(
-    `  ${style.grey("text-to-speech:")} ${tts || style.warn("none — this provider does STT only (voice in, text out)")}`,
+    `  ${style.grey("text-to-speech:")} ${tts || style.warn("none: this provider does STT only (voice in, text out)")}`,
   );
   if (p.id === "local") {
     out(`  ${style.grey("server:        ")} ${base}`);
     out(`  ${style.teal("→ start it with: regent voice serve")} ${style.grey("(one command)")}`);
+    out(style.grey("  It can't read Telegram voice notes yet; pick a cloud provider for those."));
   } else {
     out(
-      `  ${style.grey("api key:       ")} ${key ? "saved" : style.warn(`not set — re-run setup or add ${p.keyVar} to .env`)}`,
+      `  ${style.grey("api key:       ")} ${key ? "saved" : style.warn(`not set. Re-run setup or add ${p.keyVar} to .env`)}`,
     );
   }
 }
@@ -196,7 +209,7 @@ async function setEnabled(profile: string, enabled: boolean): Promise<number> {
     return 1;
   }
   out(`voice ${enabled ? style.teal("enabled") : "disabled"}`);
-  out(style.grey("(applies on the next `regent` command — the deacon reloads config each run)"));
+  out(style.grey("(from the next `regent` command on)"));
   if (enabled) await ensureModels(profile); // download-on-enable
   return 0;
 }
@@ -220,8 +233,6 @@ async function ensureModels(profile: string): Promise<void> {
     return 0;
   });
 }
-
-// --- small UI helpers ------------------------------------------------------
 
 const str = (v: string | boolean | undefined): string => (typeof v === "string" ? v : "");
 

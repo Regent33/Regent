@@ -38,12 +38,17 @@ fn xml_escape(text: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-/// `<Say>` the text, then `<Gather>` the caller's next speech (looping back to
-/// the same URL, the `<Gather>` default action).
+/// What the question's time (in milliseconds) stands behind in the address.
+const ASKED_AT: &str = "?asked=";
+
+/// `<Say>` the text, then `<Gather>` the caller's next speech, which comes back
+/// to this address with the time in it (`marks`).
 fn twiml(say: &str) -> String {
+    let now = chrono::Utc::now().timestamp_millis();
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Say>{}</Say>\
-         <Gather input=\"speech\" speechTimeout=\"auto\"/></Response>",
+         <Gather input=\"speech\" speechTimeout=\"auto\" \
+         action=\"twilio_voice{ASKED_AT}{now}\"/></Response>",
         xml_escape(say)
     )
 }
@@ -86,6 +91,7 @@ impl WebhookAdapter for TwilioVoiceAdapter {
             chat_id: call_sid.clone(),
             user_id: call_sid,
             text,
+            private: true,
         }])
     }
 
@@ -97,6 +103,23 @@ impl WebhookAdapter for TwilioVoiceAdapter {
             auth: SendAuth::None,
             body: SendBody::Json(serde_json::Value::Null),
         }
+    }
+
+    /// Nothing Twilio sends has a time in it, and somebody may say "yes" twice
+    /// in a call. The address each answer goes to is signed, so the time of the
+    /// question is in there.
+    fn marks(&self, request: &WebhookRequest<'_>) -> Vec<String> {
+        vec![super::twilio::signed_text(request)]
+    }
+
+    fn written_at(&self, request: &WebhookRequest<'_>) -> Option<u64> {
+        let (_, asked) = request.url.rsplit_once(ASKED_AT)?;
+        Some(asked.parse::<u64>().ok()? / 1000)
+    }
+
+    /// Regent's answer is spoken first, and then somebody thinks about it.
+    fn tries_for(&self) -> u64 {
+        60 * 60
     }
 
     fn signature_header(&self) -> Option<&str> {

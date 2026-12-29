@@ -66,6 +66,7 @@ impl WebhookAdapter for TwilioSmsAdapter {
             chat_id: from.clone(),
             user_id: from,
             text,
+            private: true,
         }])
     }
 
@@ -87,8 +88,16 @@ impl WebhookAdapter for TwilioSmsAdapter {
         }
     }
 
+    fn marks(&self, request: &WebhookRequest<'_>) -> Vec<String> {
+        vec![super::twilio::signed_text(request)]
+    }
+
     fn signature_header(&self) -> Option<&str> {
         Some("x-twilio-signature")
+    }
+
+    fn max_text(&self) -> usize {
+        1600
     }
 }
 

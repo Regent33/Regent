@@ -1,6 +1,6 @@
 import { COPY } from "@app/config/brand.ts";
 import { CHAT_SLASH, CLI_COMMAND_GROUPS } from "@app/config/commands.ts";
-import { useBootstrap } from "@app/presentation/useBootstrap.ts";
+import { type Opened, useBootstrap } from "@app/presentation/useBootstrap.ts";
 import { createRpcChatAdapter } from "@features/chat/data/rpcChatAdapter.ts";
 import { ChatView } from "@features/chat/presentation/ChatView.tsx";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
@@ -13,21 +13,33 @@ import { useTerminalSize } from "@shared/ui/useTerminalSize.ts";
 // `error` it shows the brand header + status; on `ready` it hands off to the
 // chat surface, which owns keyboard input from there.
 import { Box, Text, useApp, useInput, useStdin } from "ink";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 export function App({
   client,
   resumeSessionId,
   home,
+  onFail,
 }: {
   readonly client: IRpcClient;
   readonly resumeSessionId: string | undefined;
   readonly home: string;
+  /** No chat could be opened: the reason stands there, and the program ends. */
+  readonly onFail?: () => void;
 }) {
   const { exit } = useApp();
   const { isRawModeSupported } = useStdin();
   const { columns } = useTerminalSize();
-  const state = useBootstrap(client, resumeSessionId);
+  // `/resume` and `/new` open another chat in this window.
+  const [first] = useState<Opened>({ id: resumeSessionId });
+  const [opened, open] = useState(first);
+  const state = useBootstrap(client, opened);
+
+  useEffect(() => {
+    if (state.phase !== "error") return;
+    onFail?.();
+    exit();
+  }, [state.phase, onFail, exit]);
 
   // The chat surface owns input once ready; before that, q / Esc / Ctrl-C abort.
   useInput(
@@ -46,10 +58,16 @@ export function App({
   if (state.phase === "ready") {
     return (
       <ChatView
+        key={state.sessionId}
+        again={opened === first ? "" : opened.id ? COPY.welcomeAgain : COPY.newChat}
+        onResume={(id) => open({ id })}
+        onNew={() => open({ id: undefined })}
+        client={client}
         port={port}
         sessionId={state.sessionId}
         model={state.model}
         unattended={state.unattended}
+        before={state.before}
         cwd={process.cwd()}
         home={home}
         skills={state.skills}

@@ -38,6 +38,31 @@ pub trait ChatService: Send + Sync {
         let _ = conversation_key;
         self.chat(None, message).await
     }
+
+    /// Stops the turn running in `conversation_key`; false when none is.
+    async fn stop(&self, conversation_key: &str) -> bool {
+        let _ = conversation_key;
+        false
+    }
+
+    /// Whether a question about a risky action is asked and answered in that
+    /// chat; elsewhere it is a card in the App.
+    fn asks_there(&self, conversation_key: &str) -> bool {
+        let _ = conversation_key;
+        false
+    }
+
+    /// An operator's yes or no to it. False when nothing was asked.
+    fn decide(&self, conversation_key: &str, yes: bool) -> bool {
+        let _ = (conversation_key, yes);
+        false
+    }
+
+    /// The next message in `conversation_key` starts a new chat.
+    async fn start_over(&self, conversation_key: &str) -> Result<(), DeaconError> {
+        let _ = conversation_key;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

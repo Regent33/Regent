@@ -134,6 +134,7 @@ custom_home="$work/custom-home"
 offline_home_install "$custom_home"; code=$?
 ok 'REGENT_HOME install exits 0' "$code"
 installed "$custom_home/bin"; ok 'REGENT_HOME owns the default bin directory' $?
+[ -f "$custom_home/.regent-home" ]; ok 'a new folder is marked as his alone' $?
 
 printf '%s\n' 'install.sh - quoted Unicode path'
 unicode_bin="$work/Régent 漢字 dir o'brien/bin"
@@ -176,6 +177,28 @@ else
   printf '  SKIP symlinks unavailable on this filesystem\n'
 fi
 
+# `regent update` keeps newer programs in versions; they are programs, not data.
+mkdir -p "$un_home/versions/9.9.9"
+printf 'x\n' >"$un_home/versions/9.9.9/regent-cli"
+run_uninstall
+[ ! -e "$un_home/versions" ]; ok 'updated versions are removed too' $?
+
+# A folder that you named may hold files of yours. `--purge` took them along.
+mkdir -p "$un_bin" "$un_home/versions/mine"
+printf 'x\n' >"$un_bin/regent-cli"
+printf 'mine\n' >"$un_bin/backup.sh"
+printf 'mine\n' >"$un_home/thesis.docx"
+printf 'mine\n' >"$un_home/server.pid"
+if REGENT_PURGE=1 run_uninstall; then purged=0; else purged=1; fi
+[ "$purged" = 1 ]; ok 'a folder of yours is not purged, and that is not called done' $?
+[ ! -e "$un_bin/regent-cli" ]; ok 'Regent goes out of it' $?
+[ -f "$un_bin/backup.sh" ] && [ -f "$un_home/thesis.docx" ] && [ -f "$un_home/server.pid" ] && [ -d "$un_home/versions/mine" ]
+ok 'and your own files in it stay' $?
+printf 'x\n' >"$un_home/.regent-home"
+REGENT_PURGE=1 run_uninstall
+[ ! -e "$un_home" ]; ok 'one that was made for Regent alone goes whole' $?
+mkdir -p "$un_home"
+
 # Data is kept unless --purge, on every one of those runs.
 [ -d "$un_home" ]; ok 'uninstall keeps your data by default' $?
 
@@ -197,9 +220,12 @@ command -v pgrep >/dev/null 2>&1 || sleep_bin=""
 if [ -n "$sleep_bin" ]; then
   cp "$sleep_bin" "$mine_bin/regent-deacon" 2>/dev/null || true
   cp "$sleep_bin" "$theirs_bin/regent-deacon" 2>/dev/null || true
+  # Longer than the 15 letters Linux keeps of a program's name.
+  cp "$sleep_bin" "$mine_bin/regent-voice-server" 2>/dev/null || true
   if [ -x "$mine_bin/regent-deacon" ]; then
     "$mine_bin/regent-deacon" 300 >/dev/null 2>&1 & mine_pid=$!
     "$theirs_bin/regent-deacon" 300 >/dev/null 2>&1 & theirs_pid=$!
+    "$mine_bin/regent-voice-server" 300 >/dev/null 2>&1 & voice_pid=$!
     sleep 1
     kill -0 "$mine_pid" 2>/dev/null || mine_pid=""   # busybox refuses unknown applet names
   fi
@@ -211,9 +237,11 @@ if [ -n "$mine_pid" ]; then
   kill -0 "$theirs_pid" 2>/dev/null; ok "another install's process keeps running" $?
   if kill -0 "$mine_pid" 2>/dev/null; then ok "this install's process is stopped" 1
   else ok "this install's process is stopped" 0; fi
+  if kill -0 "$voice_pid" 2>/dev/null; then ok 'its voice server is stopped' 1
+  else ok 'its voice server is stopped' 0; fi
   grep -q 'belongs to another Regent install' "$work/scope.log"
   ok 'leaving the other install alone is reported' $?
-  kill "$mine_pid" "$theirs_pid" 2>/dev/null || true
+  kill "$mine_pid" "$theirs_pid" "$voice_pid" 2>/dev/null || true
 else
   printf '  SKIP no runnable stand-in binary for a named process here\n'
 fi

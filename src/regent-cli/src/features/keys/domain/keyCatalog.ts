@@ -1,3 +1,5 @@
+import { MAX_KEY_SLOTS } from "@shared/kernel/keySlots.ts";
+
 export type KeyGroup =
   | "AI models"
   | "Local models"
@@ -7,7 +9,8 @@ export type KeyGroup =
   | "Vision"
   | "Image generation"
   | "Video generation"
-  | "Integrations";
+  | "Integrations"
+  | "Gatekeeper layer";
 
 export interface ManagedKey {
   readonly env: string;
@@ -15,7 +18,7 @@ export interface ManagedKey {
   readonly group: KeyGroup;
 }
 
-export const MAX_KEY_SLOTS = 8;
+export { MAX_KEY_SLOTS };
 
 const row = (env: string, label: string, group: KeyGroup): ManagedKey => ({ env, label, group });
 
@@ -63,7 +66,6 @@ export const MANAGED_KEYS: readonly ManagedKey[] = [
     "provider (brave|tavily|serpapi|exa|google_cse|duckduckgo)",
     "Search",
   ),
-  row("REGENT_SEARCH_API_KEY", "generic key for the selected provider", "Search"),
   row("BRAVE_API_KEY", "Brave Search key", "Search"),
   row("TAVILY_API_KEY", "Tavily key", "Search"),
   row("SERPAPI_API_KEY", "SerpAPI key", "Search"),
@@ -71,7 +73,11 @@ export const MANAGED_KEYS: readonly ManagedKey[] = [
   row("GOOGLE_CSE_API_KEY", "Google CSE key", "Search"),
   row("GOOGLE_CSE_CX", "Google CSE engine id (cx)", "Search"),
   row("REGENT_TELEGRAM_TOKEN", "Telegram bot token", "Messaging"),
-  row("REGENT_TELEGRAM_ALLOWED_USERS", "Telegram allowed user ids (comma-sep)", "Messaging"),
+  row(
+    "REGENT_TELEGRAM_ALLOWED_USERS",
+    "Telegram: who may write (their numbers, with commas)",
+    "Messaging",
+  ),
   row("REGENT_DISCORD_TOKEN", "Discord bot token", "Messaging"),
   row("DISCORD_PUBLIC_KEY", "Discord interactions public key", "Messaging"),
   row("SLACK_BOT_TOKEN", "Slack bot token", "Messaging"),
@@ -118,13 +124,17 @@ export const MANAGED_KEYS: readonly ManagedKey[] = [
   row("TRELLO_TOKEN", "Trello token", "Messaging"),
   row("GCHAT_AUDIENCE", "Google Chat audience (project number)", "Messaging"),
   row("REGENT_SPEECH_PROVIDER", "provider for voice calls", "Speech"),
-  row("REGENT_SPEECH_API_KEY", "generic speech key", "Speech"),
+  row("REGENT_SPEECH_API_KEY", "Custom speech endpoint key", "Speech"),
   row("LEMONFOX_API_KEY", "Lemonfox speech key", "Speech"),
   row("AIMLAPI_API_KEY", "AI/ML API key", "Speech"),
   row("AZURE_OPENAI_API_KEY", "Azure OpenAI key", "Speech"),
   row("RUNPOD_API_KEY", "RunPod key", "Speech"),
-  row("REGENT_VISION_API_KEY", "generic image-analysis key", "Vision"),
-  row("REGENT_IMAGE_API_KEY", "generic OpenAI-compatible image key", "Image generation"),
+  row("ELEVENLABS_API_KEY", "ElevenLabs key (call voice)", "Speech"),
+  row("CARTESIA_API_KEY", "Cartesia key (call voice)", "Speech"),
+  row("FISH_API_KEY", "Fish Audio key (call voice)", "Speech"),
+  row("DEEPGRAM_API_KEY", "Deepgram key (call voice)", "Speech"),
+  row("REGENT_VISION_API_KEY", "Custom vision endpoint key", "Vision"),
+  row("REGENT_IMAGE_API_KEY", "Custom image endpoint key", "Image generation"),
   row("STABILITY_API_KEY", "Stability AI key", "Image generation"),
   row("REPLICATE_API_TOKEN", "Replicate token", "Image generation"),
   row("FAL_KEY", "fal.ai key", "Image generation"),
@@ -145,17 +155,26 @@ export const MANAGED_KEYS: readonly ManagedKey[] = [
   row("DID_API_KEY", "D-ID key (Regent slot)", "Video generation"),
   row("TAVUS_API_KEY", "Tavus key", "Video generation"),
   row("VIDU_API_KEY", "Vidu key", "Video generation"),
-  row("HIGGSFIELD_API_KEY", "Higgsfield key (Regent slot)", "Video generation"),
+  row("HIGGSFIELD_API_KEY", "Higgsfield key (ID:secret)", "Video generation"),
   row("SEEDANCE_API_KEY", "Seedance / Ark key (Regent slot)", "Video generation"),
   row(
     "REGENT_BROWSER_MCP_URL",
     "Playwright-compatible browser automation endpoint",
     "Integrations",
   ),
+  row(
+    "GATEKEEPER_OPENROUTER_API_KEY",
+    "OpenRouter key for the Gatekeeper layer (optional)",
+    "Gatekeeper layer",
+  ),
+  row("TYPESAFE_API_KEY", "TypeSafe key (Jev)", "Gatekeeper layer"),
 ];
 
 /** Exact mutation boundary for `regent keys`; runtime flags are never inferred. */
 export const SETTABLE_KEYS: ReadonlySet<string> = new Set(MANAGED_KEYS.map((row) => row.env));
+
+/** Keys Regent no longer uses: deletable so a dead secret can leave the dotenv file, never settable. */
+const RETIRED_KEYS: ReadonlySet<string> = new Set(["REGENT_SEARCH_API_KEY"]);
 
 /** Desktop and the deacon expose canonical secondary slots `_2` through `_8`. */
 /**
@@ -171,4 +190,9 @@ export function isSettableKey(name: string): boolean {
   if (match === null) return false;
   const slot = Number(match[2]);
   return slot >= 2 && slot <= MAX_KEY_SLOTS && SETTABLE_KEYS.has(match[1] ?? "");
+}
+
+/** What `regent keys rm` may delete: everything settable, plus the retired. */
+export function isRemovableKey(name: string): boolean {
+  return RETIRED_KEYS.has(name) || isSettableKey(name);
 }

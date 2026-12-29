@@ -1,7 +1,7 @@
 ---
 name: documents
 description: Read and create PDF, Word, PowerPoint, Excel files.
-version: 1.1.0
+version: 1.2.0
 created_by: bundled
 pinned: true
 tags: [documents, office, pdf]
@@ -24,11 +24,21 @@ when you need to SEE a figure rather than read its text.
 ## Creating
 Use the `create_document` tool (load it via `load_tools` if it is not in your
 catalog). It builds real PDF/DOCX/PPTX/XLSX from a structured spec — no Python.
-PDF and PowerPoint render through a designed pipeline (themed HTML→PDF via the
-installed browser; native editable PptxGenJS decks) when it is available, falling
-back to built-in writers otherwise; Word and Excel are always native.
 
-**Make it look designed, not generic.** Every document gets a palette and font
+**First choose how it is made.** You decide; both give real, editable files.
+- **Design it yourself** when its look is part of the point: a pitch deck, résumé,
+  invoice, one-pager, poster, proposal, a budget with totals. Write `html` + `css`
+  (PDF, PowerPoint, Word), or a `workbook` (Excel). Read the guide first with
+  `skill_view` (`name: "documents"`, `path: "references/design-in-html.md"` or
+  `"references/workbook.md"`).
+- **Use the template** for a plain report, minutes, notes or a data hand-over:
+  `sections`, `slides` or `sheets`, as below. It is quick and hard to get wrong.
+  A plain text report usually looks better this way than in a hurried design.
+
+A design needs Chrome or Edge on the computer. Without one the tool says so and uses
+its built-in writers, which need `sections` or `slides`.
+
+**Make the template look designed too.** Every document gets a palette and font
 pairing generated from its own content — colors, cover, headings, Word text,
 Excel header — so two documents never come out identical even if you set nothing.
 That is the floor, not the ceiling. Drive these knobs to beat it:
@@ -36,9 +46,10 @@ That is the floor, not the ceiling. Drive these knobs to beat it:
   `warm-editorial`, `mono`, `forest`, `royal`) or — better for anything meant to
   look bespoke — a custom palette object (`background`, `text`, `accent`, `muted`,
   `coverBackground`, `coverText`, `titleFont`, `bodyFont`; optional `base` to
-  inherit from). Design it for the topic: deep navy + a bright accent for tech, a
-  warm editorial palette for humanities, etc. Omitting it is safe (you get a
-  generated one), but a palette chosen for the subject always reads better.
+  inherit from). Take the colours from the subject itself, not from its trade:
+  navy for tech and cream with a serif for culture are what everyone does.
+  Omitting it is safe (you get a generated one), but a palette chosen for the
+  subject always reads better.
 - **Vary layouts — don't make every slide bullets.** A deck of 15 identical
   bullet slides is the #1 cause of "static." Open on `cover`; drop a `section`
   divider before each major part; use `split` when a slide has a photo; `grid` to
@@ -56,10 +67,11 @@ That is the floor, not the ceiling. Drive these knobs to beat it:
   that can't be resolved comes back in `image_notes` — refine the query and edit.
 
 **Check your work with your eyes — the vision QA loop.**
-1. Create with `preview: true`. The result carries a `preview` PNG path, rendered
-   in the background and fully headless (no window pops up while the user is on
-   the machine). PDFs always preview; decks need LibreOffice installed (a
-   `preview_note` tells you when it's missing — the deck itself is still created).
+1. Create with `preview: true` (already on for `html`). The result carries a
+   `preview` PNG path, rendered in the background (no window pops up while the user
+   is on the machine). PDFs and anything made from `html` always preview; a deck made
+   from `slides` needs LibreOffice installed (a `preview_note` tells you when it's
+   missing; the deck itself is still created).
 2. `vision_analyze` that preview and ask pointedly: is any text overflowing or
    clipped, is contrast readable, are slides overcrowded or empty, any typos?
 3. If it flags problems, fix with `operation: "edit"` + a `patch` (only the
@@ -97,17 +109,6 @@ Format specifics:
   color, is frozen so it stays visible while scrolling, and numbers stay numeric.
   Columns are widened to their content automatically. For a quick data hand-off,
   CSV via `write_file` is still the simplest thing Excel opens natively.
-
-### Fallback: HTML-print-to-PDF
-Reach for this only when a PDF needs layout `create_document` cannot express:
-custom CSS, precise pixel layout, or print-only decoration. Write a
-self-contained HTML file, then print it headlessly with the browser already on
-the machine:
-
-- Windows: `"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless --disable-gpu --print-to-pdf="out.pdf" "file:///C:/path/in.html"`
-- macOS/Linux: `chrome --headless --disable-gpu --print-to-pdf=out.pdf in.html`
-
-Use CSS `@page` for margins/size and `page-break-after` between sections.
 
 ## Platform traps
 

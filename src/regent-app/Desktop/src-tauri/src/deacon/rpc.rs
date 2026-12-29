@@ -18,7 +18,7 @@ use tokio::sync::{oneshot, Mutex};
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct DeaconRpc {
-    writer: Mutex<Box<dyn AsyncWrite + Send + Unpin>>,
+    writer: Mutex<Option<Box<dyn AsyncWrite + Send + Unpin>>>,
     pending: Arc<StdMutex<HashMap<i64, oneshot::Sender<Value>>>>,
     next_id: AtomicI64,
     /// Set when the deacon's stdout closes (it exited or was killed).
@@ -60,7 +60,7 @@ impl DeaconRpc {
             notify(json!({ "method": "deacon.exited", "params": {} }));
         });
         Arc::new(Self {
-            writer: Mutex::new(Box::new(writer)),
+            writer: Mutex::new(Some(Box::new(writer))),
             pending,
             next_id: AtomicI64::new(0),
             dead,
@@ -79,7 +79,8 @@ impl DeaconRpc {
 
     async fn write_line(&self, req: &Value) -> Result<(), String> {
         let line = format!("{req}\n");
-        let mut w = self.writer.lock().await;
+        let mut slot = self.writer.lock().await;
+        let w = slot.as_mut().ok_or("deacon input is closed")?;
         w.write_all(line.as_bytes())
             .await
             .map_err(|e| e.to_string())?;
@@ -90,7 +91,8 @@ impl DeaconRpc {
     /// so every method carries an explicit ceiling.
     #[cfg(test)]
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, String> {
-        self.request_with_timeout(method, params, REQUEST_TIMEOUT).await
+        self.request_with_timeout(method, params, REQUEST_TIMEOUT)
+            .await
     }
 
     /// `prompt.submit`'s response only arrives when the whole turn ends, so it
@@ -129,7 +131,12 @@ impl DeaconRpc {
     /// Signal EOF to the deacon by closing our end of its stdin — the first
     /// step of the graceful drain (it then flushes and exits).
     pub async fn close_stdin(&self) {
-        self.writer.lock().await.shutdown().await.ok();
+        // Windows ChildStdin shutdown can succeed without closing the pipe.
+        // Drop the writer even when the UI or a request still holds an Arc.
+        let writer = self.writer.lock().await.take();
+        if let Some(mut writer) = writer {
+            writer.shutdown().await.ok();
+        }
     }
 }
 
@@ -187,5 +194,44 @@ mod rpc_tests {
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0]["params"]["session_id"], json!("s1"));
+    }
+}
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::DeaconRpc;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    #[test]
+    fn wait_for_eof() {
+        if std::env::var_os("REGENT_TEST_WAIT_EOF").is_some() {
+            std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn closing_stdin_releases_a_real_child_while_the_client_is_alive() {
+        let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "deacon::rpc::shutdown_tests::wait_for_eof"])
+            .env("REGENT_TEST_WAIT_EOF", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let rpc = DeaconRpc::from_io(
+            child.stdout.take().unwrap(),
+            child.stdin.take().unwrap(),
+            |_| {},
+        );
+        rpc.close_stdin().await;
+        let status = tokio::time::timeout(Duration::from_secs(4), child.wait())
+            .await
+            .expect("child still waiting for stdin EOF")
+            .unwrap();
+        assert!(status.success());
+        rpc.close_stdin().await;
+        assert!(rpc.write_line(&serde_json::json!({})).await.is_err());
     }
 }

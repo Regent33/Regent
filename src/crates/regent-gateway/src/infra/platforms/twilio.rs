@@ -19,19 +19,20 @@ pub(crate) fn verify_signature(auth_token: &str, request: &WebhookRequest<'_>) -
     let Ok(expected) = STANDARD.decode(signature) else {
         return false;
     };
-    let mut params: Vec<(String, String)> = form_urlencoded::parse(request.body)
-        .map(|(k, v)| (k.into_owned(), v.into_owned()))
-        .collect();
-    params.sort_by(|a, b| a.0.cmp(&b.0));
     let Ok(mut mac) = HmacSha1::new_from_slice(auth_token.as_bytes()) else {
         return false;
     };
-    mac.update(request.url.as_bytes());
-    for (key, value) in &params {
-        mac.update(key.as_bytes());
-        mac.update(value.as_bytes());
-    }
+    mac.update(signed_text(request).as_bytes());
     mac.verify_slice(&expected).is_ok() // constant-time
+}
+
+/// What Twilio signs. A recorded message is known by all of it: where a field
+/// ends isn't signed, so its number alone could be read out of it differently.
+pub(crate) fn signed_text(request: &WebhookRequest<'_>) -> String {
+    let mut params: Vec<_> = form_urlencoded::parse(request.body).collect();
+    params.sort_by(|a, b| a.0.cmp(&b.0));
+    let fields = params.iter().flat_map(|(key, value)| [&**key, &**value]);
+    std::iter::once(request.url).chain(fields).collect()
 }
 
 #[cfg(test)]

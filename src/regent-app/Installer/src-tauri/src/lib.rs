@@ -17,6 +17,7 @@ mod elevate;
 mod flow;
 mod install;
 mod ipc;
+mod launch;
 mod setup;
 mod stages;
 mod uninstall;
@@ -72,6 +73,17 @@ fn check_location(dir: String) -> Result<(), String> {
     let path = std::path::Path::new(dir.trim());
     if path.is_relative() {
         return Err("Choose a full path, like C:\\Users\\you\\Regent.".into());
+    }
+    // Uninstalling removes this folder whole. One he is already in may be updated.
+    let engine = path
+        .join("bin")
+        .join(format!("regent-deacon{}", std::env::consts::EXE_SUFFIX));
+    let theirs = uninstall::holds_other_files(path) || uninstall::holds_their_folders(path);
+    if !engine.exists() && theirs {
+        return Err(format!(
+            "There are other files in {dir}. Give Regent a folder of his own, like {}.",
+            path.join("Regent").display()
+        ));
     }
 
     // Remember the part that already existed, so only OUR directories go.
@@ -144,52 +156,6 @@ async fn start_uninstall(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens the app we just installed, then quits the installer.
-#[tauri::command]
-fn launch_app(app: AppHandle, install_dir: String) -> Result<(), String> {
-    let exe = std::path::Path::new(&install_dir)
-        .join("app")
-        .join(if cfg!(windows) {
-            "Regent.exe"
-        } else {
-            "Regent"
-        });
-
-    // On Windows the installer runs elevated (elevate.rs), and a direct child
-    // would inherit the admin token — an app that browses, downloads, and runs
-    // a deacon has no business starting life as administrator, and UIPI blocks
-    // drag-and-drop into elevated windows besides. Explorer launches it with
-    // the normal desktop token instead. The deacon pin still arrives:
-    // pin_deacon's SetEnvironmentVariable broadcast WM_SETTINGCHANGE, which
-    // Explorer honours, so its children see the fresh user environment.
-    //
-    // If Explorer itself cannot be spawned, fall back to a direct (elevated)
-    // launch with the pin passed explicitly — a child inherits OUR stale
-    // pre-pin environment. An elevated first run beats a dead Launch button.
-    #[cfg(windows)]
-    let spawned = std::process::Command::new("explorer.exe")
-        .arg(&exe)
-        .spawn()
-        .map(|_| ())
-        .or_else(|_| {
-            std::process::Command::new(&exe)
-                .current_dir(exe.parent().unwrap_or(std::path::Path::new(".")))
-                .env("REGENT_DEACON_PATH", wire::deacon_path(&install_dir))
-                .spawn()
-                .map(|_| ())
-        });
-    #[cfg(not(windows))]
-    let spawned = std::process::Command::new(&exe)
-        .current_dir(exe.parent().unwrap_or(std::path::Path::new(".")))
-        .env("REGENT_DEACON_PATH", wire::deacon_path(&install_dir))
-        .spawn()
-        .map(|_| ());
-
-    spawned.map_err(|e| format!("cannot start {}: {e}", exe.display()))?;
-    app.exit(0);
-    Ok(())
-}
-
 /// Closes the uninstaller once the detached cleanup has been scheduled — it
 /// cannot delete our directory while we still hold this .exe open.
 #[tauri::command]
@@ -217,7 +183,7 @@ pub fn run() {
             check_location,
             start_install,
             start_uninstall,
-            launch_app,
+            launch::launch_app,
             quit
         ])
         .setup(move |app| {
@@ -254,6 +220,29 @@ mod tests {
         std::fs::create_dir_all(&base).unwrap();
         assert!(check_location(base.display().to_string()).is_ok());
         assert!(base.exists(), "pre-existing target must survive the probe");
-        let _ = std::fs::remove_dir(&base);
+
+        // One with somebody's files in it is never his: removing him removes it.
+        std::fs::write(base.join("thesis.docx"), "").unwrap();
+        let refused = check_location(base.display().to_string()).unwrap_err();
+        assert!(refused.contains("other files"), "{refused}");
+        // An install that already sits in such a folder can still be updated.
+        let bin = base.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let engine = format!("regent-deacon{}", std::env::consts::EXE_SUFFIX);
+        std::fs::write(bin.join(engine), "").unwrap();
+        assert!(check_location(base.display().to_string()).is_ok());
+        assert!(uninstall::holds_other_files(&base));
+        std::fs::remove_dir_all(&bin).unwrap();
+        std::fs::remove_file(base.join("thesis.docx")).unwrap();
+        assert!(!uninstall::holds_other_files(&base));
+
+        // A `bin` of programs that aren't his is somebody's own folder too.
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("my-tool.exe"), "").unwrap();
+        assert!(check_location(base.display().to_string()).is_err());
+        // One that a setup left half done isn't.
+        std::fs::write(bin.join("Regent-cli.exe"), "").unwrap();
+        assert!(check_location(base.display().to_string()).is_ok());
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

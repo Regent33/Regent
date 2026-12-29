@@ -1,7 +1,6 @@
-// Pure-logic tests for content-window classification and the dedupe-by-id
-// insert rule (zero I/O). Style of ../domain/presentation.test.ts.
+// Pure-logic tests for what opens in the media card and what it keeps. Style of ../domain/presentation.test.ts.
 import { describe, expect, test } from 'bun:test';
-import { classifyLinkCard, openContentWindow, splitLinks } from './content';
+import { type ContentItem, classifyLinkCard, showItem, splitLinks } from './content';
 import type { LinkCard } from './phase';
 
 const image: LinkCard = { url: 'https://x.test/pic.png', title: 'Pic', host: 'x.test', isImage: true };
@@ -65,26 +64,21 @@ describe('splitLinks', () => {
   });
 });
 
-describe('openContentWindow', () => {
-  test('adds a new window on top, staggered where asked', () => {
-    const windows = openContentWindow([], classifyLinkCard(image)!, { x: 48, y: 96 });
-    expect(windows).toHaveLength(1);
-    expect(windows[0]).toMatchObject({ x: 48, y: 96, z: 1 });
+describe('showItem', () => {
+  const [a, b] = [classifyLinkCard(image)!, classifyLinkCard(video)!];
+
+  test('the newest is on show and the earlier ones are kept behind it', () => {
+    expect(showItem(showItem([], a), b)).toEqual([a, b]);
   });
 
-  test('handing the same content twice focuses the existing window instead of duplicating', () => {
-    const item = classifyLinkCard(image)!;
-    const w1 = openContentWindow([], item, { x: 48, y: 96 });
-    const w2 = openContentWindow(w1, classifyLinkCard(video)!, { x: 72, y: 128 });
-    const w3 = openContentWindow(w2, item, { x: 999, y: 999 }); // stagger ignored — dedupe by id
-    expect(w3).toHaveLength(2);
-    expect(w3.find((w) => w.item.id === item.id)).toMatchObject({ x: 48, y: 96, z: 3 });
+  test('showing one again brings it back instead of doubling it', () => {
+    expect(showItem([a, b], a)).toEqual([b, a]);
+    const same = [b, a];
+    expect(showItem(same, a)).toBe(same);
   });
 
-  test('is a no-op (same array reference) when the window is already on top', () => {
-    const item = classifyLinkCard(image)!;
-    const w1 = openContentWindow([], item, { x: 48, y: 96 });
-    const w2 = openContentWindow(w1, item, { x: 999, y: 999 });
-    expect(w2).toBe(w1);
+  test('keeps the last five', () => {
+    const many = Array.from({ length: 8 }, (_, n) => ({ ...a, id: `${n}` }));
+    expect(many.reduce(showItem, [] as readonly ContentItem[]).map((k) => k.id)).toEqual(['3', '4', '5', '6', '7']);
   });
 });
