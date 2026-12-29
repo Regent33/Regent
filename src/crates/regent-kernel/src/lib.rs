@@ -22,7 +22,7 @@ pub mod threat_patterns;
 pub mod types;
 
 pub use contracts::embedding::EmbeddingProvider;
-pub use contracts::key_hosts::key_var_for_host;
+pub use contracts::key_hosts::{introduction, key_var_for_host};
 pub use contracts::questionnaire::{
     Answer, Question, QuestionKind, QuestionOption, Questionnaire, QuestionnaireAnswer,
 };

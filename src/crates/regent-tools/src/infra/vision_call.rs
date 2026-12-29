@@ -141,7 +141,6 @@ async fn request(
     mut body: Value,
     timed: &mut Timed<'_>,
 ) -> Result<String, String> {
-    let url = format!("{}/chat/completions", base.trim_end_matches('/'));
     // Fast mode (`model.fast`) counts for a look at the screen too. OpenRouter
     // uses the model's normal hosts when it has no fast one.
     if base.contains("openrouter.ai") && std::env::var(FAST_ENV).as_deref() == Ok("1") {
@@ -152,14 +151,7 @@ async fn request(
         .timeout(Duration::from_secs(VISION_TIMEOUT_SECS))
         .build()
         .map_err(|e| e.to_string())?;
-    let request = client.post(&url);
-    // No key: a keyless (local) provider on a route of its own.
-    let request = if key.is_empty() {
-        request
-    } else {
-        request.bearer_auth(key)
-    };
-    let resp = request
+    let resp = super::vision_route::asked(&client, base, key)
         .json(&body)
         .send()
         .await

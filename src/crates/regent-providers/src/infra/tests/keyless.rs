@@ -110,3 +110,31 @@ async fn a_key_when_set_still_goes_as_the_bearer() {
         );
     }
 }
+
+/// OpenCode's plan refuses a request that doesn't say which chat it is from.
+#[test]
+fn a_request_to_opencode_names_the_chat() {
+    let post = |base: &str, chat: Option<&str>| {
+        let config = crate::OpenAiCompatChatConfig::new(base, "k", "glm-5.4");
+        let request = ChatRequest {
+            chat: chat.map(str::to_owned),
+            ..request()
+        };
+        let sent = config.post(&reqwest::Client::new(), &request).build();
+        let sent = sent.unwrap();
+        let session = sent.headers().get("x-opencode-session").cloned();
+        (sent.url().to_string(), session)
+    };
+    let go = ProviderKind::OpenCodeGo.openai_base_path().0;
+    let (url, session) = post(go, Some("sess_1"));
+    assert_eq!(
+        url,
+        "https://opencode.ai/inference/go/openai/v1/chat/completions"
+    );
+    assert!(session.is_some());
+    assert!(
+        post(go, None).1.is_some(),
+        "a question outside any chat too"
+    );
+    assert_eq!(post("https://api.stepfun.ai/step_plan", Some("a")).1, None);
+}

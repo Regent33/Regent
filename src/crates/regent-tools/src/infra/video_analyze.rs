@@ -165,7 +165,6 @@ async fn call_video(
     question: &str,
     data_url: &str,
 ) -> Result<String, String> {
-    let url = format!("{}/chat/completions", base.trim_end_matches('/'));
     let body = json!({
         "model": model,
         "max_tokens": 4000,
@@ -184,9 +183,7 @@ async fn call_video(
         .timeout(Duration::from_secs(ANALYZE_TIMEOUT_SECS))
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client
-        .post(&url)
-        .bearer_auth(key)
+    let resp = crate::infra::vision_route::asked(&client, base, key)
         .json(&body)
         .send()
         .await

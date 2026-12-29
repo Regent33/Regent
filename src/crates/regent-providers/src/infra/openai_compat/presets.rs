@@ -1,6 +1,9 @@
 //! Where an OpenAI-compatible endpoint is, and the named presets.
 
 use crate::ProviderKind;
+use crate::domain::entities::ChatRequest;
+use regent_kernel::introduction;
+use reqwest::{Client, RequestBuilder};
 use std::time::Duration;
 
 #[derive(Clone)]
@@ -33,6 +36,17 @@ impl OpenAiCompatChatConfig {
 }
 
 impl OpenAiCompatChatConfig {
+    /// A POST to this endpoint with its key, and with what else its host wants
+    /// to hear. A request of no chat goes under this program's number.
+    pub(crate) fn post(&self, client: &Client, request: &ChatRequest) -> RequestBuilder {
+        let url = format!("{}{}", self.base_url.trim_end_matches('/'), self.api_path);
+        let asked = crate::infra::http::bearer(client.post(url), &self.api_key);
+        let chat = (request.chat.clone()).unwrap_or_else(|| std::process::id().to_string());
+        introduction(&self.base_url, &chat)
+            .into_iter()
+            .fold(asked, |asked, (name, value)| asked.header(name, value))
+    }
+
     /// OpenAI (`api.openai.com`).
     #[must_use]
     pub fn openai(api_key: impl Into<String>, model: impl Into<String>) -> Self {

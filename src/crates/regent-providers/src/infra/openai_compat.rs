@@ -113,19 +113,13 @@ impl OpenAiCompatChat {
     }
 
     async fn call_once(&self, request: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-        let url = format!(
-            "{}{}",
-            self.config.base_url.trim_end_matches('/'),
-            self.config.api_path
-        );
         let payload = payload_for(&self.config, request);
-        let http_response =
-            crate::infra::http::bearer(self.client.post(&url), &self.config.api_key)
-                .timeout(self.config.timeout)
-                .json(&payload)
-                .send()
-                .await
-                .map_err(|e| network_error(&e))?;
+        let http_response = (self.config.post(&self.client, request))
+            .timeout(self.config.timeout)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| network_error(&e))?;
         let status = http_response.status().as_u16();
         let retry_after_ms = crate::infra::http::retry_after_ms(http_response.headers());
         let body_text = http_response.text().await.map_err(|e| network_error(&e))?;

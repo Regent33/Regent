@@ -4,13 +4,28 @@
 
 use super::vision_analyze::VISION;
 use super::vision_plan::PLAN;
-use regent_kernel::key_var_for_host;
+use regent_kernel::{introduction, key_var_for_host};
 
 const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
 /// Reads pictures, documents and videos when nothing else is chosen. One the
 /// live list has (2026-12-30: 2.5 Flash was gone, so every call failed), at
 /// that one's price.
 pub(crate) const DEFAULT_MODEL: &str = "google/gemini-3.5-flash-lite";
+
+/// A chat-completions POST to `base` with its key (a local server may have
+/// none), and with what else its host wants to hear.
+pub(crate) fn asked(client: &reqwest::Client, base: &str, key: &str) -> reqwest::RequestBuilder {
+    let request = client.post(format!("{}/chat/completions", base.trim_end_matches('/')));
+    let request = match key {
+        "" => request,
+        key => request.bearer_auth(key),
+    };
+    introduction(base, &std::process::id().to_string())
+        .into_iter()
+        .fold(request, |request, (name, value)| {
+            request.header(name, value)
+        })
+}
 
 /// Endpoint, model and key for `route`, from `env`. A route without its own
 /// settings borrows the vision route's. One with its own endpoint never

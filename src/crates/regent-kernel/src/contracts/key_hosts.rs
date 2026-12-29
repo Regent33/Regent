@@ -4,6 +4,8 @@
 //! nothing else. Mirrors `ProviderKind::openai_base_path` / `key_env_var` in
 //! the deacon; a deacon test pins the two tables together.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 /// `(host, key var)` for every hosted provider. Exact host match only, so
 /// `openrouter.ai.evil.example` never reads the OpenRouter key.
 const HOSTS: &[(&str, &str)] = &[
@@ -50,12 +52,34 @@ const HOSTS: &[(&str, &str)] = &[
 /// carry their own key or none.
 #[must_use]
 pub fn key_var_for_host(base_url: &str) -> Option<&'static str> {
-    // The `url` crate is what reqwest connects with (`reqwest::Url`), so this
-    // sees the same host the request does: a backslash ends it, userinfo and
-    // port are dropped, and the host comes back lowercase.
-    let url = url::Url::parse(base_url.trim()).ok()?;
-    let host = url.host_str()?.trim_end_matches('.');
+    let host = host_of(base_url)?;
     HOSTS.iter().find(|(h, _)| *h == host).map(|(_, var)| *var)
+}
+
+/// The `url` crate is what reqwest connects with (`reqwest::Url`), so this
+/// sees the same host the request does: a backslash ends it, userinfo and
+/// port are dropped, and the host comes back lowercase.
+fn host_of(base_url: &str) -> Option<String> {
+    let url = url::Url::parse(base_url.trim()).ok()?;
+    Some(url.host_str()?.trim_end_matches('.').to_owned())
+}
+
+/// What a host wants to hear beside the key, as headers. OpenCode's plan takes
+/// other agents that say their own name and which conversation a request is
+/// from (<https://opencode.ai/docs/console/go/>). `chat` goes as a number made
+/// from it: in a chat app its name may hold a phone number.
+#[must_use]
+pub fn introduction(base_url: &str, chat: &str) -> Vec<(&'static str, String)> {
+    if host_of(base_url).as_deref() != Some("opencode.ai") {
+        return Vec::new();
+    }
+    let mut id = DefaultHasher::new();
+    chat.hash(&mut id);
+    let name = concat!("regent/", env!("CARGO_PKG_VERSION"));
+    vec![
+        ("user-agent", name.to_owned()),
+        ("x-opencode-session", format!("regent-{:016x}", id.finish())),
+    ]
 }
 
 #[cfg(test)]

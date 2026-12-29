@@ -27,15 +27,10 @@ pub(super) async fn stream_once(
     on_delta: DeltaSink<'_>,
     begun: &AtomicBool,
 ) -> Result<ChatResponse, ProviderError> {
-    let url = format!(
-        "{}{}",
-        config.base_url.trim_end_matches('/'),
-        config.api_path
-    );
     let mut payload = payload_for(config, request);
     payload["stream"] = Value::Bool(true);
     payload["stream_options"] = serde_json::json!({"include_usage": true});
-    let asked = crate::infra::http::bearer(client.post(&url), &config.api_key)
+    let asked = (config.post(client, request))
         .timeout(config.timeout)
         .json(&payload);
     let response = crate::infra::http::send(asked).await?;

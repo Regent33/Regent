@@ -58,14 +58,11 @@ pub(super) async fn model_reads_pdf(path: &Path) -> Result<String, String> {
             ]
         }]
     });
-    let url = format!("{}/chat/completions", base.trim_end_matches('/'));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(TIMEOUT_SECS))
         .build()
         .map_err(|e| format!("http client: {e}"))?;
-    let resp = client
-        .post(&url)
-        .bearer_auth(&key)
+    let resp = crate::infra::vision_route::asked(&client, &base, &key)
         .json(&body)
         .send()
         .await
