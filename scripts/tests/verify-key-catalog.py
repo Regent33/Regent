@@ -26,6 +26,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUST = ROOT / "src/crates/regent-tools/src/infra/key_tool/catalog.rs"
+# `key_group` lives beside the catalog since the file-size split.
+GROUPS = RUST.with_name("groups.rs")
 TS = ROOT / "src/regent-cli/src/features/keys/domain/keyCatalog.ts"
 
 # TypeScript spells groups for humans; the deacon emits the short tokens the
@@ -40,6 +42,7 @@ TS_TO_RUST_GROUP = {
     "Image generation": "image",
     "Video generation": "video",
     "Integrations": "integrations",
+    "Faster tools (Jev)": "gatekeeper",
 }
 
 
@@ -119,7 +122,7 @@ def desktop_rendered_groups(source: str) -> set[str]:
 
 
 def main() -> int:
-    rust = rust_catalog(RUST.read_text(encoding="utf-8"))
+    rust = rust_catalog(RUST.read_text(encoding="utf-8") + GROUPS.read_text(encoding="utf-8"))
     ts = ts_catalog(TS.read_text(encoding="utf-8"))
     rendered = desktop_rendered_groups(DESKTOP.read_text(encoding="utf-8"))
 

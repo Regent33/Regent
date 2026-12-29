@@ -1,6 +1,7 @@
 //! `web_fetch` — bounded page fetch. Split from `web_search.rs`
 //! (file-size rule).
 
+use super::page_text::html_to_text;
 use super::*;
 
 #[must_use]
@@ -67,31 +68,4 @@ async fn guarded_fetch(url_str: &str) -> Result<(u16, String), String> {
     let (status, bytes) =
         net::guarded_get_bytes(url_str, FETCH_MAX_BYTES, HTTP_TIMEOUT_SECS).await?;
     Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
-}
-
-/// Strip `<script>`/`<style>` blocks and all tags, decode a few common
-/// entities, and collapse whitespace. Good enough for feeding text to the model.
-pub(super) fn html_to_text(html: &str) -> String {
-    static SCRIPT: OnceLock<Regex> = OnceLock::new();
-    static TAGS: OnceLock<Regex> = OnceLock::new();
-    static WS: OnceLock<Regex> = OnceLock::new();
-    // No backreference (the `regex` crate lacks them); matching any of the three
-    // closing tags is fine for stripping these blocks.
-    let script = SCRIPT.get_or_init(|| {
-        Regex::new(r"(?is)<(?:script|style|noscript)\b[^>]*>.*?</(?:script|style|noscript)>")
-            .unwrap()
-    });
-    let tags = TAGS.get_or_init(|| Regex::new(r"(?s)<[^>]+>").unwrap());
-    let ws = WS.get_or_init(|| Regex::new(r"\s+").unwrap());
-
-    let no_script = script.replace_all(html, " ");
-    let no_tags = tags.replace_all(&no_script, " ");
-    let decoded = no_tags
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ");
-    ws.replace_all(&decoded, " ").trim().to_owned()
 }

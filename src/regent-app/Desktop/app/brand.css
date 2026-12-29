@@ -1,0 +1,191 @@
+/* Regent's character in motion: the shades (shared/ui/shades), the glare
+   that sweeps across them, the startup screen's peek (app/presentation/
+   BootSplash) and the loader's shimmer (shared/ui/Loader). One light, one
+   band of glare, everywhere; the home wordmark's is in app/paper.css.
+   Everything here holds still under reduced motion (bottom of the file). */
+
+/* ---- The shades: a slow bob and a degree of tilt; a hairline rim so black
+   glass reads on a dark background; a shadow that grows with their size. */
+.shades-float {
+  animation: shades-float 3.2s ease-in-out infinite;
+}
+@keyframes shades-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(1deg);
+  }
+}
+.shades-glass {
+  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.22))
+    drop-shadow(0 var(--shades-px) calc(var(--shades-px) * 1.6) rgb(0 0 0 / 0.55));
+}
+
+/* The glare: a skewed band of light crossing the glass (clipped to it). It
+   rests off to the left, so a still band is an invisible one. */
+.shades-sweep {
+  transform: skewX(-25deg);
+}
+.shades-sweep-once {
+  animation: shades-sweep 0.9s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+.shades-sweep-fast {
+  animation: shades-sweep-fast 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.shades-sweep-idle {
+  animation: shades-sweep-idle 6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes shades-sweep {
+  from {
+    transform: skewX(-25deg) translateX(0);
+  }
+  to {
+    transform: skewX(-25deg) translateX(var(--sweep-to));
+  }
+}
+@keyframes shades-sweep-fast {
+  0% {
+    transform: skewX(-25deg) translateX(0);
+  }
+  35%,
+  100% {
+    transform: skewX(-25deg) translateX(var(--sweep-to));
+  }
+}
+@keyframes shades-sweep-idle {
+  0% {
+    transform: skewX(-25deg) translateX(0);
+  }
+  18%,
+  100% {
+    transform: skewX(-25deg) translateX(var(--sweep-to));
+  }
+}
+
+/* ---- The chat box's shades (ComposerShades), standing behind its edge. When
+   a conversation starts: a crouch, a hop with a tilt, then a drop behind the
+   box (34px clears their 24px under its edge). For a new chat: up to a peek
+   over the edge, a glance each way, then a pop with a squash as they land. */
+.shades-dive {
+  animation: shades-dive 640ms both;
+}
+@keyframes shades-dive {
+  0% { transform: translateY(0); animation-timing-function: cubic-bezier(0.3, 0, 0.7, 1); }
+  18% { transform: translateY(2px) scale(1.1, 0.85); animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); }
+  45% { transform: translateY(-16px) rotate(-8deg) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.45); }
+  88% { opacity: 1; }
+  100% { transform: translateY(34px) rotate(6deg); opacity: 0; }
+}
+.shades-rise {
+  animation: shades-rise 1100ms both;
+}
+@keyframes shades-rise {
+  0% { transform: translateY(34px); animation-timing-function: var(--ease-glide); }
+  28% { transform: translateY(13px); }
+  40% { transform: translateY(13px) rotate(-5deg); }
+  54% { transform: translateY(13px) rotate(5deg); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); }
+  78% { transform: translateY(-7px) scale(0.95, 1.07); }
+  90% { transform: translateY(1px) scale(1.06, 0.94); }
+  100% { transform: translateY(0); }
+}
+
+/* ---- The startup screen's peek. Sizes are the shades' at 5px a pixel:
+   sliding 30px (six of their pixels) clears the eyes behind the frame. The
+   bounce plays once; the slide, look and blink loop together, and BootSplash
+   quickens them the longer Regent takes. */
+.peek-bounce {
+  transform-origin: 50% 100%;
+  animation: peek-bounce 0.9s cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+@keyframes peek-bounce {
+  0% { transform: translateY(-70px); opacity: 0; }
+  8% { opacity: 1; }
+  30% { transform: translateY(0) scale(1.14, 0.82); }
+  48% { transform: translateY(-22px) scale(0.96, 1.05); }
+  66% { transform: translateY(0) scale(1.08, 0.9); }
+  80% { transform: translateY(-5px) scale(1, 1); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+.peek-shadow {
+  animation: peek-shadow 0.9s cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+@keyframes peek-shadow {
+  0% { transform: scaleX(0.3); opacity: 0; }
+  30%, 66%, 100% { transform: scaleX(1); opacity: 0.9; }
+  48% { transform: scaleX(0.7); opacity: 0.6; }
+}
+.peek-slide {
+  animation: peek-slide 2.4s cubic-bezier(0.5, 0, 0.3, 1) 0.9s infinite;
+}
+@keyframes peek-slide {
+  0%, 22% { transform: translateY(0); }
+  32%, 78% { transform: translateY(30px) rotate(-2deg); }
+  90%, 100% { transform: translateY(0); }
+}
+.peek-blink {
+  animation: peek-blink 2.4s steps(1) 0.9s infinite;
+}
+@keyframes peek-blink {
+  0%, 69% { transform: scaleY(1); }
+  70% { transform: scaleY(0.25); }
+  73%, 100% { transform: scaleY(1); }
+}
+.peek-look {
+  animation: peek-look 2.4s steps(1) 0.9s infinite;
+}
+@keyframes peek-look {
+  0%, 40% { transform: translateX(0); }
+  41%, 54% { transform: translateX(-10px); }
+  55%, 66% { transform: translateX(10px); }
+  67%, 100% { transform: translateX(0); }
+}
+/* Regent answered: a squash, then up and out as the App fades in. */
+.peek-out {
+  animation: peek-out 320ms cubic-bezier(0.3, 0, 0.8, 0.4) forwards;
+}
+@keyframes peek-out {
+  30% { transform: translateY(4px) scale(1.06, 0.92); }
+  100% { transform: translateY(-40px); opacity: 0; }
+}
+
+/* ---- The loader: "Working" with the glare running through it, in the
+   colour of whatever it sits in (a muted row, a button's label). */
+.shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, currentColor 75%, transparent) 38%,
+    currentColor 50%,
+    color-mix(in srgb, currentColor 75%, transparent) 62%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 1.8s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shades-float,
+  .shades-sweep,
+  .shades-dive,
+  .shades-rise,
+  .peek-bounce,
+  .peek-shadow,
+  .peek-slide,
+  .peek-blink,
+  .peek-look,
+  .peek-out {
+    animation: none;
+  }
+  .shimmer-text {
+    animation: none;
+    background: none;
+    -webkit-text-fill-color: color-mix(in srgb, currentColor 75%, transparent);
+  }
+}

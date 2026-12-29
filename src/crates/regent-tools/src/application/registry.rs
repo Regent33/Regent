@@ -6,7 +6,7 @@ use crate::domain::contracts::TerminalBackend;
 use crate::infra::backends::{LocalBackend, terminal_backend_from_env};
 use crate::infra::{
     apply_patch, camera, computer_use, control_app, create_document, everyday, file_edit, files,
-    glob, image_generation, ls, open_url, play, read_document, search, terminal, time_tool,
+    glob, ls, open_url, play, read_document, search, show_media, terminal, time_tool,
     video_analyze, vision_analyze, web_search,
 };
 use regent_kernel::RegentError;
@@ -93,12 +93,10 @@ pub fn core_catalog_with_terminal(backend: Arc<dyn TerminalBackend>) -> ToolCata
         )
         .expect("core tool 'vision_analyze' registers once");
     camera::register_camera_tool(&mut catalog).expect("core tool 'camera_capture' registers once");
-    catalog
-        .register(
-            image_generation::definition(),
-            Arc::new(image_generation::ImageGenerationTool),
-        )
-        .expect("core tool 'image_generation' registers once");
+    crate::infra::screen::register_point_tool(&mut catalog)
+        .expect("core tool 'point_at' registers once");
+    crate::infra::generation::register_generation_tools(&mut catalog)
+        .expect("the generation tools register once");
     catalog
         .register(
             video_analyze::definition(),
@@ -113,6 +111,7 @@ pub fn core_catalog_with_terminal(backend: Arc<dyn TerminalBackend>) -> ToolCata
                 computer_use::definition(),
                 Arc::new(computer_use::ComputerUseTool::new(
                     computer_use::default_backend(),
+                    Arc::new(crate::infra::screen::DesktopEyes),
                 )),
             )
             .expect("core tool 'computer_use' registers once");
@@ -127,6 +126,12 @@ pub fn core_catalog_with_terminal(backend: Arc<dyn TerminalBackend>) -> ToolCata
         .register(play::definition(), Arc::new(play::PlayTool))
         .expect("core tool 'play' registers once");
     catalog
+        .register(
+            show_media::definition(),
+            Arc::new(show_media::ShowMediaTool),
+        )
+        .expect("core tool 'show_media' registers once");
+    catalog
         .register(open_url::definition(), Arc::new(open_url::OpenUrlTool))
         .expect("core tool 'open_url' registers once");
     // Document generation + the everyday toolset. Both ship in the deacon's
@@ -135,5 +140,13 @@ pub fn core_catalog_with_terminal(backend: Arc<dyn TerminalBackend>) -> ToolCata
     create_document::register_create_document_tool(&mut catalog)
         .expect("tool 'create_document' registers once");
     everyday::register_everyday_tools(&mut catalog).expect("everyday tools register once");
+    // Approval-gated install of the REA CLI; deferred in the deacon like the
+    // rest of the rarely-used tools.
+    crate::infra::rea_setup::register_rea_setup_tool(&mut catalog)
+        .expect("tool 'setup_rea' registers once");
+    // Render and edit video through regent-media; deferred in the deacon.
+    crate::infra::video::register_video_tools(&mut catalog).expect("video tools register once");
+    // Make and export Regent Create projects; deferred in the deacon too.
+    crate::infra::create::register_create_tools(&mut catalog).expect("create tools register once");
     catalog
 }

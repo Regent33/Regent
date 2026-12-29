@@ -2,6 +2,7 @@
 //! (file-size rule).
 
 use super::*;
+use crate::infra::send::{accepted, at};
 
 /// Feishu file send is two calls: upload the bytes to `im/v1/files` (returns a
 /// `file_key`), then send a `file` message referencing it. Needs the tenant
@@ -34,16 +35,12 @@ impl WebhookFileSender for FeishuAdapter {
             .text("file_name", filename)
             .part("file", part);
         let resp = client
-            .post("https://open.feishu.cn/open-apis/im/v1/files")
+            .post(at("https://open.feishu.cn/open-apis/im/v1/files"))
             .bearer_auth(token)
             .multipart(form)
             .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        let parsed: Value = resp
-            .json()
-            .await
-            .map_err(|e| GatewayError::Parse(e.to_string()))?;
+            .await?;
+        let parsed = accepted(resp).await?;
         let file_key = parsed
             .get("data")
             .and_then(|d| d.get("file_key"))
@@ -58,16 +55,16 @@ impl WebhookFileSender for FeishuAdapter {
             "msg_type": "file",
             "content": json!({ "file_key": file_key }).to_string(),
         });
-        client
-            .post(SEND_URL)
+        let resp = client
+            .post(at(SEND_URL))
             .bearer_auth(token)
             .json(&body)
             .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
+            .await?;
+        accepted(resp).await?;
         if !caption.is_empty() {
             let _ = client
-                .post(SEND_URL)
+                .post(at(SEND_URL))
                 .bearer_auth(token)
                 .json(&json!({
                     "receive_id": chat_id,

@@ -9,14 +9,14 @@
 //! come back through `wrap_prompt`, which the dispatcher calls on every real
 //! `prompt.submit`.
 
-use super::background_task_run::{run_to_completion, take_slot};
+use super::background_task_run::{Task, run_to_completion, take_slot};
 use crate::application::session_manager::SessionManager;
 use async_trait::async_trait;
-use regent_jobs::{JobLedger, JobLimits};
+use regent_jobs::{JobLedger, JobLimits, JobOrigin};
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use regent_tools::{ToolContext, ToolExecutor};
 use serde_json::{Value, json};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 /// A background job that has produced nothing for this long is stopped and
 /// recorded as `TimedOut` — enforced by the deadline arm in
@@ -47,6 +47,9 @@ pub const MAX_CONCURRENT_JOBS: usize = 3;
 #[must_use]
 pub fn wrap_prompt(ledger: &JobLedger, text: &str) -> (String, Vec<String>) {
     let (note, pending) = ledger.pending_updates();
+    // Its own "]" and an empty line are where the user's words begin
+    // (promptDecorations.ts takes the note off again).
+    let note = note.replace("]\n\n", "]\n");
     if note.is_empty() {
         return (text.to_owned(), pending);
     }
@@ -69,9 +72,10 @@ pub fn definition() -> ToolDefinition {
              or presentations — anything needing more than a minute or two of work. A separate \
              agent with your full toolset runs it to completion; its result is delivered to you \
              automatically in a later turn, and you relay it to the user then. After calling \
-             this, tell the user the job has started and that you'll have the result the next \
-             time you speak — do NOT wait or poll, and do NOT promise to interrupt them. Not \
-             for quick lookups or questions you can answer in this turn."
+             this, tell the user the job has started and that you'll say when it is over — do \
+             NOT wait or poll. Not \
+             for quick lookups or questions you can answer in this turn, and never for \
+             something on the user's screen or in their apps: do that yourself, now."
             .into(),
         parameters: json!({
             "type": "object",
@@ -92,6 +96,9 @@ pub struct BackgroundTaskTool {
     ledger: Arc<JobLedger>,
     /// Shared across sessions — see [`MAX_CONCURRENT_JOBS`].
     slots: Arc<tokio::sync::Semaphore>,
+    /// The session this catalog belongs to (filled once it exists). Read at
+    /// call time, not build time: the user can open another folder mid-chat.
+    parent: Arc<OnceLock<String>>,
 }
 
 impl BackgroundTaskTool {
@@ -100,18 +107,37 @@ impl BackgroundTaskTool {
         sessions: Weak<SessionManager>,
         ledger: Arc<JobLedger>,
         slots: Arc<tokio::sync::Semaphore>,
+        parent: Arc<OnceLock<String>>,
     ) -> Self {
         Self {
             sessions,
             ledger,
             slots,
+            parent,
         }
+    }
+
+    /// The folder the calling session has open, which its worker inherits.
+    async fn parent_workspace(&self, sessions: &SessionManager) -> Option<std::path::PathBuf> {
+        let parent = regent_kernel::SessionId::from_string(self.parent.get()?);
+        sessions.opened_workspace(&parent).await
     }
 }
 
 #[async_trait]
 impl ToolExecutor for BackgroundTaskTool {
-    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, RegentError> {
+    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
+        // A background job is a fresh local agent with the user's own trust
+        // (and shell). A session whose messages come from outside users must
+        // not be able to start one — ADR-042's "no local shell" would be one
+        // tool call deep.
+        if ctx.is_untrusted() {
+            return Ok(tool_error_json(
+                "background_task is unavailable in this externally-triggered session: the \
+                 turn came from outside the user, and a background job runs as a local agent \
+                 with the user's own trust. Do the work in this turn with your own tools.",
+            ));
+        }
         let Some(task) = args.get("task").and_then(Value::as_str) else {
             return Ok(tool_error_json("missing required parameter: task"));
         };
@@ -135,8 +161,29 @@ impl ToolExecutor for BackgroundTaskTool {
             max_attempts: 1,
             timeout_secs: Some(DEFAULT_TIMEOUT_SECS),
         };
-        let (id, created) = match self.ledger.claim("background", &label, task, limits) {
+        let workspace = self.parent_workspace(&sessions).await;
+        let origin = JobOrigin {
+            parent_session: self.parent.get().cloned(),
+            workspace: workspace.as_ref().map(|w| w.display().to_string()),
+        };
+        let claimed = self
+            .ledger
+            .claim_from("background", &label, task, limits, &origin);
+        let (id, created) = match claimed {
             Ok(claimed) => claimed,
+            // One live job per folder (T6), refused like a duplicate label.
+            Err(regent_store::StoreError::FolderBusy(running)) => {
+                return Ok(json!({
+                    "started": false,
+                    "job_id": running,
+                    "note": format!(
+                        "{running} is already working in this folder, so this job was NOT \
+                         started. Tell the user; offer to wait for it (job.get) or stop it \
+                         (job.cancel) first."
+                    ),
+                })
+                .to_string());
+            }
             Err(error) => return Ok(tool_error_json(format!("could not record job: {error}"))),
         };
         if !created {
@@ -155,13 +202,29 @@ impl ToolExecutor for BackgroundTaskTool {
         let Some(attempt) = self.ledger.start(&id, None) else {
             return Ok(tool_error_json("job could not be started"));
         };
+        if let Some(parent) = &origin.parent_session {
+            sessions.card_to_job(parent, &id);
+        }
+        // The card in the parent chat appears now, not when the job ends.
+        sessions.emit_event(
+            "job.started",
+            json!({ "job_id": id, "label": label, "parent_session_id": origin.parent_session }),
+        );
 
         let ledger = Arc::clone(&self.ledger);
-        let task = task.to_owned();
+        // A page may have asked for this job: the job is told so.
+        let task = Task {
+            text: task.to_owned(),
+            from: ctx.outside().asked_by(task),
+            parent: self.parent.get().cloned(),
+        };
         let job_id = id.clone();
         let job_label = label.clone();
         tokio::spawn(async move {
-            run_to_completion(sessions, ledger, job_id, attempt, task, job_label).await;
+            run_to_completion(
+                sessions, ledger, job_id, attempt, task, job_label, workspace,
+            )
+            .await;
             // Held for exactly as long as the job runs; every exit from
             // `run_to_completion` (finished, failed, timed out, cancelled)
             // passes through here.

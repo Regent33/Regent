@@ -45,6 +45,7 @@ function toFileRow(slug: string, value: unknown): ArtifactFileRow | undefined {
   const name = typeof v.name === 'string' ? v.name : undefined;
   const rel = typeof v.rel === 'string' ? v.rel : undefined;
   if (name === undefined || rel === undefined) return undefined;
+  if (name.endsWith('.regent.json')) return undefined; // Regent's own notes on a document
   return { slug, name, rel, bytes: typeof v.bytes === 'number' ? v.bytes : 0, kind: toKind(v.kind) };
 }
 

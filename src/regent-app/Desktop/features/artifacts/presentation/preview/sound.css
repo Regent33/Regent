@@ -1,0 +1,9 @@
+/* Chromium draws its sound player white in every theme; WebKit follows by itself. */
+.sound-player::-webkit-media-controls-enclosure {
+  background: var(--well);
+}
+@container style(--scheme: dark) {
+  .sound-player::-webkit-media-controls-panel {
+    filter: invert(1);
+  }
+}

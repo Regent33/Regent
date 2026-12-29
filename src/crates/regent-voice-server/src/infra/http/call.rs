@@ -1,7 +1,9 @@
 //! Token-gated call endpoints: the streamed agent turn + camera frames.
 
 use super::{AppState, ensure_agent, err};
+use crate::application::turn::early::ears;
 use crate::application::turn::{TurnDeps, run_text_turn, run_turn};
+use crate::infra::deacon::DeaconRpc;
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
@@ -12,20 +14,16 @@ use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
-/// A questionnaire answer is a handful of short ids — anything larger is not
-/// one, and this endpoint resumes a turn, so it is bounded like every other.
-const MAX_ANSWER_BYTES: usize = 64 * 1024;
-const MAX_FRAME_BYTES: usize = 5 * 1024 * 1024;
 const MAX_TEXT_CHARS: usize = 8_000;
 
-fn valid_token(state: &AppState, headers: &HeaderMap) -> bool {
-    headers
-        .get("x-call-token")
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|presented| presented == state.token)
+pub(super) fn valid_token(state: &AppState, headers: &HeaderMap) -> bool {
+    let words = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    // A client that was made for OpenAI's address sends it their way.
+    let bearer = words("authorization").and_then(|value| value.strip_prefix("Bearer "));
+    [words("x-call-token"), bearer].contains(&Some(state.token.as_str()))
 }
 
-async fn synced_agent(
+pub(super) async fn synced_agent(
     state: &Arc<AppState>,
 ) -> Result<Option<Arc<crate::infra::deacon::DeaconRpc>>, Response> {
     let Some(agent) = ensure_agent(state).await else {
@@ -41,11 +39,42 @@ async fn synced_agent(
 
 #[derive(Deserialize)]
 pub(super) struct TurnQuery {
-    language: Option<String>,
+    pub(super) language: Option<String>,
+    /// Regent anywhere: where the caller is (see `turn::note`).
+    pub(super) note: Option<String>,
+    /// `1`: the caller went on before Regent answered; join these words to
+    /// the ones before (see `domain::continuation`).
+    continues: Option<String>,
+    spoken: Option<String>,
+}
+
+/// The caller's own session, from `x-call-session`: `Ok(None)` when it names
+/// none (the latest is used), `Err` when it names one this server didn't
+/// start, so a caller can never reach another conversation.
+pub(super) async fn named_session(
+    deacon: Option<&Arc<DeaconRpc>>,
+    headers: &HeaderMap,
+) -> Result<Option<String>, Response> {
+    let named = match headers.get("x-call-session") {
+        None => None,
+        Some(raw) => match raw.to_str().ok().filter(|id| !id.trim().is_empty()) {
+            Some(id) => Some(id),
+            None => return Err(err(StatusCode::BAD_REQUEST, "invalid call session")),
+        },
+    };
+    match (named, deacon) {
+        (Some(sid), Some(rpc)) => match rpc.caller_session(Some(sid)).await {
+            Some(own) => Ok(Some(own)),
+            None => Err(err(StatusCode::NOT_FOUND, "unknown call session")),
+        },
+        (Some(_), None) => Err(err(StatusCode::NOT_FOUND, "unknown call session")),
+        (None, _) => Ok(None),
+    }
 }
 
 /// The streamed call turn — token-gated (see module docs).
 pub(super) async fn call_turn(
+    uri: axum::http::Uri,
     State(state): State<Arc<AppState>>,
     Query(q): Query<TurnQuery>,
     headers: HeaderMap,
@@ -58,14 +87,30 @@ pub(super) async fn call_turn(
         Ok(agent) => agent,
         Err(response) => return response,
     };
+    let session = match named_session(deacon.as_ref(), &headers).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
     let deps = TurnDeps {
-        engines: state.engines.read().await.clone(),
+        engines: state.speech().await,
         deacon,
         agent_note: state.agent_note.read().await.clone(),
+        note: q.note.clone(),
+        session,
+        continues: q.continues.as_deref() == Some("1"),
+        last_heard: Arc::clone(&state.last_heard),
+        cards: Arc::clone(&state.cards),
+        ready: Arc::clone(&state.ready),
     };
     let language = q.language.filter(|l| !l.is_empty());
     let (tx, rx) = mpsc::channel::<String>(64);
-    tokio::spawn(run_turn(deps, body.to_vec(), language, tx));
+    let early = deps.session.as_deref().and_then(|sid| {
+        let local = ears(deps.engines.asr.as_deref()?)?;
+        state.early.take(sid, language.as_deref(), &local, &body)
+    });
+    let verify_only = uri.path() != "/call/turn";
+    let audio = body.to_vec();
+    tokio::spawn(run_turn(deps, audio, language, tx, early, verify_only));
     let stream = futures::stream::unfold(rx, |mut rx| async {
         rx.recv().await.map(|line| {
             (
@@ -86,6 +131,7 @@ pub(super) async fn call_turn(
 /// turns.
 pub(super) async fn call_text(
     State(state): State<Arc<AppState>>,
+    Query(q): Query<TurnQuery>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -106,13 +152,29 @@ pub(super) async fn call_text(
         Ok(agent) => agent,
         Err(response) => return response,
     };
+    let session = match named_session(deacon.as_ref(), &headers).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
     let deps = TurnDeps {
-        engines: state.engines.read().await.clone(),
+        engines: state.speech().await,
         deacon,
         agent_note: state.agent_note.read().await.clone(),
+        // Regent anywhere's typed questions carry the same note (W1 step 3).
+        note: q.note,
+        session,
+        continues: q.continues.as_deref() == Some("1"),
+        last_heard: Arc::clone(&state.last_heard),
+        cards: Arc::clone(&state.cards),
+        ready: Arc::clone(&state.ready),
     };
     let (tx, rx) = mpsc::channel::<String>(64);
-    tokio::spawn(run_text_turn(deps, text.to_owned(), tx));
+    tokio::spawn(run_text_turn(
+        deps,
+        text.to_owned(),
+        tx,
+        q.spoken.as_deref() == Some("1"),
+    ));
     let stream = futures::stream::unfold(rx, |mut rx| async {
         rx.recv().await.map(|line| {
             (
@@ -147,71 +209,15 @@ pub(super) async fn call_session(
         }
         Err(response) => return response,
     };
+    state.engines.read().await.warm();
     match agent.begin_session().await {
-        Some(session_id) => Json(json!({"session_id": session_id})).into_response(),
+        Some(session_id) => {
+            Json(json!({"session_id": session_id, "live_model": super::live::selected()}))
+                .into_response()
+        }
         None => err(
             StatusCode::BAD_GATEWAY,
             "Butler could not create a conversation session",
         ),
     }
-}
-
-/// Camera frame from the call UI (sent every couple of seconds while the
-/// caller shares camera). Token-gated like /call/turn; JPEG magic checked;
-/// written to `$REGENT_HOME/voice/camera-frame.jpg` where the agent's
-/// `camera_capture` tool picks it up while it is fresh.
-pub(super) async fn call_frame(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if !valid_token(&state, &headers) {
-        return err(StatusCode::UNAUTHORIZED, "missing or wrong call token");
-    }
-    if body.len() > MAX_FRAME_BYTES {
-        return err(StatusCode::PAYLOAD_TOO_LARGE, "frame too large");
-    }
-    if !body.starts_with(&[0xff, 0xd8, 0xff]) {
-        return err(StatusCode::BAD_REQUEST, "not a JPEG frame");
-    }
-    let dir = crate::infra::spawn::regent_home().join("voice");
-    let write = tokio::task::spawn_blocking(move || {
-        std::fs::create_dir_all(&dir)?;
-        // Temp + rename so the camera tool never reads a torn frame.
-        let tmp = dir.join("camera-frame.jpg.tmp");
-        std::fs::write(&tmp, &body)?;
-        std::fs::rename(&tmp, dir.join("camera-frame.jpg"))
-    })
-    .await;
-    match write {
-        Ok(Ok(())) => Json(json!({"ok": true})).into_response(),
-        Ok(Err(e)) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
-    }
-}
-
-/// `POST /call/answer` — the caller tapped an option on a question card, so
-/// hand the typed answer to the paused turn. Token-gated exactly like
-/// `/call/turn`: this resumes an agent turn, so a drive-by page must not reach
-/// it. `{"resolved": false}` means nothing was waiting (the question already
-/// timed out, or a second tap raced the first), which the client shows rather
-/// than silently swallowing.
-pub(super) async fn call_answer(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if !valid_token(&state, &headers) {
-        return err(StatusCode::UNAUTHORIZED, "missing or wrong call token");
-    }
-    if body.len() > MAX_ANSWER_BYTES {
-        return err(StatusCode::PAYLOAD_TOO_LARGE, "answer too large");
-    }
-    let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&body) else {
-        return err(StatusCode::BAD_REQUEST, "answer is not JSON");
-    };
-    let Some(rpc) = state.deacon.read().await.clone() else {
-        return err(StatusCode::SERVICE_UNAVAILABLE, "no agent connected");
-    };
-    Json(json!({"resolved": rpc.answer_question(answer).await})).into_response()
 }

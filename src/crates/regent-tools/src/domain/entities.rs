@@ -1,8 +1,14 @@
+pub use super::paths::Seal;
+use super::paths::{contained, default_regent_home, network_refusal};
 use crate::domain::contracts::{ApprovalHandler, PermissionRule};
 use regent_kernel::RegentError;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
+
+/// The folder under `$REGENT_HOME/artifacts` that chat-platform sessions
+/// write in: their own area, never where the owner's work lives (critic I1).
+pub const CHAT_ARTIFACTS: &str = "chat";
 
 /// Per-dispatch execution context handed to every executor.
 #[derive(Clone)]
@@ -50,6 +56,13 @@ pub struct ToolContext {
     /// a deck went to `black-panther-wakanda-forever-presentation/` while its
     /// companion PDF stayed loose in the artifacts root.
     doc_folder: Arc<std::sync::Mutex<Option<String>>>,
+    /// Whose settings, keys and state `resolve` refuses (critic round 2):
+    /// `$REGENT_HOME`, else `~/.regent`, read once when the context is built.
+    regent_home: Option<PathBuf>,
+    /// Set while an answer's screen actions run, one after another.
+    pub(super) steps: Option<super::steps::Steps>,
+    /// What this conversation read, and what its owner said (`outside`).
+    pub(super) outside: Arc<super::outside::Outside>,
 }
 
 impl ToolContext {
@@ -65,6 +78,9 @@ impl ToolContext {
             untrusted: false,
             cancel: None,
             doc_folder: Arc::new(std::sync::Mutex::new(None)),
+            regent_home: default_regent_home(),
+            steps: None,
+            outside: Arc::default(),
         }
     }
 
@@ -75,15 +91,8 @@ impl ToolContext {
     #[must_use]
     pub fn new_sandboxed(cwd: PathBuf, root: PathBuf, approval: Arc<dyn ApprovalHandler>) -> Self {
         Self {
-            cwd,
-            approval,
             sandbox: Some(vec![root]),
-            scratch_dir: None,
-            artifacts_dir: None,
-            permission_rules: Arc::from(Vec::new()),
-            untrusted: false,
-            cancel: None,
-            doc_folder: Arc::new(std::sync::Mutex::new(None)),
+            ..Self::new(cwd, approval)
         }
     }
 
@@ -176,14 +185,21 @@ impl ToolContext {
     /// sandbox jail when one is set. Returns an error if the path escapes the
     /// sandbox root.
     pub fn resolve(&self, path: &str) -> Result<PathBuf, RegentError> {
+        // Before anything canonicalizes it: that alone dials the server (M9).
+        let jailed = self.is_sandboxed() || self.untrusted;
+        if let Some(message) = network_refusal(path).filter(|_| jailed) {
+            let tool = "sandbox".into();
+            return Err(RegentError::Tool { tool, message });
+        }
         let candidate = Path::new(path);
-        let joined = if candidate.is_absolute() {
-            candidate.to_path_buf()
-        } else {
-            self.cwd.join(candidate)
+        let joined = match candidate {
+            c if c.is_absolute() => c.to_path_buf(),
+            // A walk's default root: the cwd as spelled, not `cwd/.`.
+            c if c == Path::new(".") => self.cwd.clone(),
+            c => self.cwd.join(c),
         };
-        match &self.sandbox {
-            None => Ok(joined),
+        let resolved = match &self.sandbox {
+            None => joined,
             Some(roots) => roots
                 .iter()
                 .find_map(|root| contained(root, &joined))
@@ -199,37 +215,34 @@ impl ToolContext {
                          the desktop app, or start the CLI inside it). Ask the user first — do not \
                          try to reach it another way."
                     ),
-                }),
+                })?,
+        };
+        // An untrusted session's own artifacts area is the only part of the
+        // artifacts it may use (critic I1).
+        if let Some(message) = self.seal().and_then(|seal| seal.refusal(&resolved, path)) {
+            return Err(RegentError::Tool {
+                tool: "sandbox".into(),
+                message,
+            });
         }
+        Ok(resolved)
     }
-}
 
-/// Returns the canonical form of `candidate` iff it stays within `root`, else
-/// `None`. `..` traversal is rejected outright (so it can't slip past via a
-/// not-yet-existing tail); the longest existing prefix is canonicalized so
-/// symlink escapes within it are caught, and the not-yet-created remainder is
-/// re-appended (a write to a new file is still contained).
-fn contained(root: &Path, candidate: &Path) -> Option<PathBuf> {
-    if candidate.components().any(|c| c == Component::ParentDir) {
-        return None;
+    /// The Regent home this context resolved (`$REGENT_HOME`, else `~/.regent`):
+    /// where a tool may keep its own installs, such as `tools/rea`.
+    #[must_use]
+    pub fn regent_home(&self) -> Option<&Path> {
+        self.regent_home.as_deref()
     }
-    let canon_root = root.canonicalize().ok()?;
-    let mut prefix = candidate.to_path_buf();
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    let canon_prefix = loop {
-        if let Ok(canon) = prefix.canonicalize() {
-            break canon;
-        }
-        tail.push(prefix.file_name()?.to_os_string());
-        if !prefix.pop() {
-            return None;
-        }
-    };
-    let mut full = canon_prefix;
-    for name in tail.iter().rev() {
-        full.push(name);
+
+    /// Points the sealed files at another Regent home. Every context already
+    /// seals `$REGENT_HOME` (else `~/.regent`); this is for a composition
+    /// root that knows better, and for tests that must not touch the env.
+    #[must_use]
+    pub fn with_regent_home(mut self, home: PathBuf) -> Self {
+        self.regent_home = Some(home);
+        self
     }
-    full.starts_with(&canon_root).then_some(full)
 }
 
 #[cfg(test)]

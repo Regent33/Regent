@@ -1,4 +1,5 @@
-//! Read/write git operations for a workspace: status, diff, commit, push.
+//! Read/write git operations for a workspace: status, diff and commit (push is
+//! in `git_push.rs`).
 //! Stateless free functions (unlike `GitCheckpoint`, which carries snapshot
 //! state), each rooted at a caller-supplied directory.
 //!
@@ -8,10 +9,14 @@
 //!
 //! Failures carry git's OWN stderr verbatim. "no upstream configured" tells
 //! the user exactly which command fixes it; paraphrasing would hide that.
+//!
+//! Given the session's sandbox, status, diff and commit run inside it, so a
+//! program a sandboxed command planted runs sandboxed (sandbox critic r2
+//! CR3).
 
 use regent_kernel::RegentError;
+use regent_sandbox::{CommandOutput, Wrap};
 use std::path::Path;
-use tokio::process::Command;
 
 /// One changed path in a working tree.
 pub struct GitStatusEntry {
@@ -24,6 +29,7 @@ pub struct GitStatusEntry {
 
 /// A working tree's state: whether it is a repo at all, where it points, and
 /// what has changed.
+#[derive(Default)]
 pub struct GitStatus {
     pub is_repo: bool,
     pub branch: Option<String>,
@@ -41,7 +47,7 @@ impl GitStatus {
     }
 }
 
-fn git_err(message: impl Into<String>) -> RegentError {
+pub(super) fn git_err(message: impl Into<String>) -> RegentError {
     RegentError::Tool {
         tool: "git".into(),
         message: message.into(),
@@ -56,14 +62,18 @@ fn git_err(message: impl Into<String>) -> RegentError {
 /// `trim_end`, never `trim`: `status --porcelain` encodes index/worktree state
 /// in columns 0-1, so a modified-unstaged file starts with a SPACE (" M a.txt").
 /// Trimming the front eats it and shifts every parsed path by one character.
-async fn git(cwd: &Path, args: &[&str]) -> Result<String, RegentError> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .output()
-        .await
-        .map_err(|e| git_err(format!("git {}: {e}", args.join(" "))))?;
-    if !output.status.success() {
+pub(super) async fn git(
+    cwd: &Path,
+    args: &[&str],
+    sb: Option<&dyn Wrap>,
+) -> Result<String, RegentError> {
+    let output = super::host_git::run(cwd, args, sb).await.map_err(git_err)?;
+    said(args, &output)
+}
+
+/// What git answered, or its own complaint.
+pub(super) fn said(args: &[&str], output: &CommandOutput) -> Result<String, RegentError> {
+    if output.code != Some(0) {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         let detail = if stderr.is_empty() {
             String::from_utf8_lossy(&output.stdout).trim().to_owned()
@@ -77,11 +87,10 @@ async fn git(cwd: &Path, args: &[&str]) -> Result<String, RegentError> {
         .to_owned())
 }
 
-async fn is_repo(cwd: &Path) -> bool {
-    git(cwd, &["rev-parse", "--is-inside-work-tree"])
-        .await
-        .map(|out| out == "true")
-        .unwrap_or(false)
+/// Whether `cwd` lies in a repo. Looked up on disk, because git's own no reads
+/// the same as "git isn't installed" or a sandbox that could not run it.
+fn in_repo(cwd: &Path) -> bool {
+    cwd.ancestors().any(|dir| dir.join(".git").exists())
 }
 
 /// Parse `git status --porcelain` (v1). Columns 0/1 are index/worktree state,
@@ -103,43 +112,52 @@ fn parse_porcelain(out: &str) -> Vec<GitStatusEntry> {
         .collect()
 }
 
-/// Ahead/behind counts from `rev-list --left-right --count @{u}...HEAD`, whose
-/// output is "<behind>\t<ahead>". Absent upstream → (0, 0).
-fn parse_ahead_behind(out: &str) -> (u32, u32) {
-    let mut parts = out.split_whitespace();
-    let behind = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-    let ahead = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-    (ahead, behind)
+/// The `## ` line of `status --branch`, such as `main...origin/main [ahead 1,
+/// behind 2]`: branch, upstream, ahead, behind. No branch on a loose HEAD, and
+/// an upstream that is gone is none.
+fn parse_head(line: &str) -> (Option<String>, Option<String>, u32, u32) {
+    let line = line.strip_prefix("No commits yet on ").unwrap_or(line);
+    if line.starts_with("HEAD (") {
+        return (None, None, 0, 0);
+    }
+    let (names, distance) = line.split_once(" [").unwrap_or((line, ""));
+    let distance = distance.trim_end_matches(']');
+    let (branch, upstream) = match names.split_once("...") {
+        Some((branch, upstream)) => (branch, Some(upstream)),
+        None => (names, None),
+    };
+    let count = |word: &str| {
+        let mut parts = distance.split(", ");
+        parts
+            .find_map(|part| part.strip_prefix(word)?.trim().parse().ok())
+            .unwrap_or(0)
+    };
+    let upstream = upstream.filter(|_| distance != "gone").map(str::to_owned);
+    (
+        Some(branch.to_owned()),
+        upstream,
+        count("ahead"),
+        count("behind"),
+    )
 }
 
 /// The working tree's state. A non-repo is reported as `is_repo: false` rather
 /// than an error — "this folder isn't a repo yet" is a normal thing for the
 /// panel to display, not a failure.
-pub async fn git_status(cwd: &Path) -> Result<GitStatus, RegentError> {
-    if !is_repo(cwd).await {
-        return Ok(GitStatus {
-            is_repo: false,
-            branch: None,
-            upstream: None,
-            ahead: 0,
-            behind: 0,
-            entries: Vec::new(),
-        });
-    }
-    let branch = git(cwd, &["branch", "--show-current"])
-        .await
-        .ok()
-        .filter(|b| !b.is_empty());
-    // No upstream is normal (a fresh branch), so a failure here is None, not Err.
-    let upstream = git(cwd, &["rev-parse", "--abbrev-ref", "@{u}"]).await.ok();
-    let (ahead, behind) = match upstream {
-        Some(_) => git(cwd, &["rev-list", "--left-right", "--count", "@{u}...HEAD"])
-            .await
-            .map(|out| parse_ahead_behind(&out))
-            .unwrap_or((0, 0)),
-        None => (0, 0),
+///
+/// One git run says it all: the panel asks every few seconds, and each run in
+/// a sandbox takes a good part of a second.
+pub async fn git_status(cwd: &Path, sb: Option<&dyn Wrap>) -> Result<GitStatus, RegentError> {
+    let ask = "status --porcelain --branch --ignore-submodules=all";
+    let ask: Vec<&str> = ask.split(' ').collect();
+    let out = match git(cwd, &ask, sb).await {
+        Ok(out) => out,
+        Err(_) if !in_repo(cwd) => return Ok(GitStatus::default()),
+        Err(why) => return Err(why),
     };
-    let entries = parse_porcelain(&git(cwd, &["status", "--porcelain"]).await?);
+    let (head, rest) = out.split_once('\n').unwrap_or((&out, ""));
+    let (branch, upstream, ahead, behind) = parse_head(head.trim_start_matches("## "));
+    let entries = parse_porcelain(rest);
     Ok(GitStatus {
         is_repo: true,
         branch,
@@ -150,20 +168,44 @@ pub async fn git_status(cwd: &Path) -> Result<GitStatus, RegentError> {
     })
 }
 
-/// Stage everything and commit. Returns the new short sha. A clean tree, a
-/// missing identity, and a non-repo all surface git's own wording.
-pub async fn git_commit(cwd: &Path, message: &str) -> Result<String, RegentError> {
-    git(cwd, &["add", "-A"]).await?;
-    git(cwd, &["commit", "-m", message]).await?;
-    git(cwd, &["rev-parse", "--short", "HEAD"]).await
+/// Stage everything but submodules and commit. Returns the new short sha. A
+/// clean tree, a missing identity, and a non-repo all surface git's own
+/// wording.
+///
+/// `add -A` asks every submodule whether it is dirty, which runs that repo's
+/// own filters (sandbox critic r2 CR3 probe D), and no setting stops it: so
+/// submodules are left out, as status leaves them out. The pathspecs and
+/// the message reach git in files, never on a sandbox's cmd.exe line.
+pub async fn git_commit(
+    cwd: &Path,
+    message: &str,
+    sb: Option<&dyn Wrap>,
+) -> Result<String, RegentError> {
+    let index = ["ls-files", "--stage", "-z", "--full-name", ":/"];
+    let index = git(cwd, &index, sb).await?;
+    let mut specs = String::from(":/\0");
+    for entry in index.split('\0') {
+        if let Some((_, path)) = entry
+            .strip_prefix("160000 ")
+            .and_then(|e| e.split_once('\t'))
+        {
+            specs += &format!(":(exclude,literal,top){path}\0");
+        }
+    }
+    let (specs, message) = (scratch(&specs)?, scratch(message)?);
+    let from = format!("--pathspec-from-file={}", specs.display());
+    git(cwd, &["add", "-A", &from, "--pathspec-file-nul"], sb).await?;
+    git(cwd, &["commit", "-F", &message.display().to_string()], sb).await?;
+    git(cwd, &["rev-parse", "--short", "HEAD"], sb).await
 }
 
-/// Push the current branch to its configured upstream. No implicit
-/// `--set-upstream`: on a branch without one, git's error names the exact
-/// command to run, and silently inventing a remote/branch pairing is the kind
-/// of guess that pushes work somewhere the user didn't intend.
-pub async fn git_push(cwd: &Path) -> Result<String, RegentError> {
-    git(cwd, &["push"]).await
+/// `text` in a new file in the system temp folder, deleted on drop. A
+/// sandbox can read it there and never write it.
+fn scratch(text: &str) -> Result<tempfile::TempPath, RegentError> {
+    let fail = |e: std::io::Error| git_err(format!("couldn't write a temp file for git: {e}"));
+    let mut file = tempfile::NamedTempFile::new().map_err(fail)?;
+    std::io::Write::write_all(&mut file, text.as_bytes()).map_err(fail)?;
+    Ok(file.into_temp_path())
 }
 
 /// The working tree's diff against HEAD (staged + unstaged), capped so a huge
@@ -171,9 +213,9 @@ pub async fn git_push(cwd: &Path) -> Result<String, RegentError> {
 /// isn't a repo.
 // ponytail: untracked files don't show in `git diff HEAD` — reviews cover
 // edits; add `--intent-to-add` plumbing if new-file review ever matters.
-pub async fn git_diff(cwd: &Path) -> Option<String> {
+pub async fn git_diff(cwd: &Path, sb: Option<&dyn Wrap>) -> Option<String> {
     const DIFF_CAP_CHARS: usize = 60_000;
-    let mut diff = git(cwd, &["diff", "HEAD"]).await.ok()?;
+    let mut diff = git(cwd, super::host_git::DIFF_HEAD, sb).await.ok()?;
     if diff.chars().count() > DIFF_CAP_CHARS {
         diff = diff.chars().take(DIFF_CAP_CHARS).collect();
         diff.push_str("\n[diff truncated for review]");

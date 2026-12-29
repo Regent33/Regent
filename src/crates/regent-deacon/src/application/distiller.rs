@@ -3,14 +3,17 @@
 //! writers from ever hitting that wall. Any persona row past 80% of its budget
 //! gets ONE consolidation model call (merge duplicates, compress phrasing,
 //! lose nothing semantic) whose result is staged as a PENDING WRITE — **always
-//! human-gated, for every store including soul and constitution**: a
-//! background model call must never rewrite the agent's identity unreviewed.
+//! human-gated, for every store including soul**: a background model call must
+//! never rewrite the agent's identity unreviewed. The constitution isn't here:
+//! no model rewrites it.
 //! Approval (see `SessionManager::approve_memory_write`) first backs the old
 //! content up to a non-rendering `backup.<key>` persona row — a bulk rewrite
 //! is a relocation, never a loss — then applies through the budgeted
 //! `set_persona`. Fail-open everywhere: a failed call or an over-budget
 //! rewrite just skips that row until next pass.
 
+use crate::application::session_manager::SessionManager;
+use regent_agent::used;
 use regent_kernel::ChatMessage;
 use regent_providers::{ChatProvider, ChatRequest};
 use regent_store::{ABOUT_SECTIONS, PendingWriteRow, Store, now_epoch, persona_budget};
@@ -41,11 +44,7 @@ const DISTILL_SYSTEM: &str = "You are a careful editor consolidating a personal-
 
 /// Every budgeted persona row the watcher checks.
 fn watched_keys() -> Vec<String> {
-    let mut keys = vec![
-        "constitution".to_owned(),
-        "soul".to_owned(),
-        "about".to_owned(),
-    ];
+    let mut keys = vec!["soul".to_owned(), "about".to_owned()];
     keys.extend(
         ABOUT_SECTIONS
             .iter()
@@ -88,11 +87,7 @@ pub async fn distill_once(store: &Store, provider: &dyn ChatProvider) -> usize {
             }
         };
         let usage = &response.usage;
-        if let Err(error) = store.record_unscoped_usage(
-            i64::from(usage.prompt_tokens),
-            i64::from(usage.completion_tokens),
-            usage.prompt_tokens > 0,
-        ) {
+        if let Err(error) = store.record_unscoped_usage(&used(provider.model(), "distill", usage)) {
             tracing::warn!(%error, key, "recording distiller usage failed");
         }
         let rewritten = response.message.content.unwrap_or_default();
@@ -129,11 +124,11 @@ pub async fn distill_once(store: &Store, provider: &dyn ChatProvider) -> usize {
 
 /// The boot-spawned watcher loop. First pass waits one interval, so short
 /// sessions never spend a consolidation model call.
-pub fn spawn_distiller(store: Arc<Store>, provider: Arc<dyn ChatProvider>) {
+pub fn spawn_distiller(store: Arc<Store>, sessions: Arc<SessionManager>) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(DISTILL_INTERVAL_SECS)).await;
-            let n = distill_once(&store, provider.as_ref()).await;
+            let n = distill_once(&store, sessions.provider().as_ref()).await;
             if n > 0 {
                 tracing::info!(proposals = n, "distiller pass staged persona rewrites");
             }

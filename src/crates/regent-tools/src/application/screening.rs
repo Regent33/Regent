@@ -1,4 +1,5 @@
-//! W8 — recording injection-shaped tool results. **Changes nothing.**
+//! W8 — recording injection-shaped tool results. **Changes nothing.** What is
+//! done about a result from outside is `provenance`'s job (ADR-051).
 //!
 //! Tool results were the one unscreened path into the model: memory writes have
 //! been scanned since `regent_graph::domain::policy`, but a web page, a
@@ -45,14 +46,9 @@
 //!
 //! ## Exactly what is and is not claimed [co-audit]
 //!
-//! - The result is returned **byte-identical to what this function received**.
-//!   That is the catalog's already-truncated result: `truncate_oversized` runs
-//!   first, so the *raw* tool output may already differ. This does not add to
-//!   that.
-//! - It records **a narrow set of ASCII phrases** plus the first invisible
-//!   character — not "anything that reads like an injection". Homoglyphs,
-//!   fullwidth forms and decomposed sequences pass straight through, and
-//!   nothing here normalizes.
+//! - It records **a narrow set of English phrases**, in any disguise of their
+//!   letters (`regent_kernel::threat`), plus the first invisible character —
+//!   not "anything that reads like an injection".
 //! - The log carries no excerpt and no correlation id, deliberately (tool
 //!   results contain the user's data). It now names the offending codepoint,
 //!   which is the most a reader can be given without the text itself.
@@ -88,8 +84,8 @@ impl Shape {
     }
 }
 
-/// Scans the head of `text`. Pure.
-pub(super) fn shape_of(text: &str) -> Shape {
+/// The part of a result that is looked at.
+pub(super) fn head(text: &str) -> &str {
     // Covers a tool that returns raw text. It does NOT cover `read_file`,
     // whose result is JSON: there the mark sits after `{"content":"`, not at
     // offset 0, and no offset-0 strip can reach it. Verified on real traffic —
@@ -108,7 +104,12 @@ pub(super) fn shape_of(text: &str) -> Shape {
     while end > 0 && !text.is_char_boundary(end) {
         end -= 1;
     }
-    let head = &text[..end];
+    &text[..end]
+}
+
+/// Scans the head of `text`. Pure.
+pub(super) fn shape_of(text: &str) -> Shape {
+    let head = head(text);
     Shape {
         marker: regent_kernel::threat::first_detect_marker(head),
         // The matcher above is defeated by a zero-width character inside a
@@ -119,11 +120,10 @@ pub(super) fn shape_of(text: &str) -> Shape {
     }
 }
 
-/// Records a tool result that reads like an injection attempt. Returns the
-/// result unchanged — always.
-#[must_use]
-pub fn record_injection_shape(tool: &str, result: String, ctx: &ToolContext) -> String {
-    let shape = shape_of(&result);
+/// Records a tool result that reads like an injection attempt, and says what
+/// it found. The result itself is only looked at.
+pub(super) fn record_injection_shape(tool: &str, result: &str, ctx: &ToolContext) -> Shape {
+    let shape = shape_of(result);
     if !shape.is_clean() {
         tracing::warn!(
             target: "threat_scan",
@@ -139,7 +139,7 @@ pub fn record_injection_shape(tool: &str, result: String, ctx: &ToolContext) -> 
             "tool result contains injection-shaped text (recorded, not blocked)"
         );
     }
-    result
+    shape
 }
 
 #[cfg(test)]

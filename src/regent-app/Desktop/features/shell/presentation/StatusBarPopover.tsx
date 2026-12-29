@@ -4,6 +4,7 @@
 // click or Esc. Positioning/dismiss/token styling lifted from
 // StatusBarModelMenu — the original of this pattern — so every status-bar
 // item's popover behaves identically.
+import { usePresence } from '@/shared/ui/usePresence';
 import { useEffect, useRef, type ReactNode } from 'react';
 
 export interface StatusBarPopoverProps {
@@ -29,6 +30,8 @@ export function StatusBarPopover({
   widthClassName = 'w-56',
 }: StatusBarPopoverProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  // Stays up while its exit plays (app/popups.css).
+  const { shown, closing } = usePresence(open);
 
   useEffect(() => {
     if (!open) return;
@@ -51,17 +54,17 @@ export function StatusBarPopover({
       <button
         type="button"
         aria-label={label}
-        className="cursor-pointer hover:text-text-secondary"
+        className="cursor-pointer hover:text-text-primary"
         onClick={onToggle}
       >
         {triggerContent}
       </button>
-      {open && (
+      {shown && (
         <div
           role="dialog"
           aria-label={label}
-          className={`absolute bottom-full z-10 mb-1.5 ${align === 'left' ? 'left-0' : 'right-0'} ${widthClassName} rounded-md border border-stroke-secondary bg-surface px-3 py-2 motion-safe:animate-[fadeIn_100ms_ease-out]`}
-          style={{ boxShadow: 'var(--shadow-elev)' }}
+          data-closing={closing || undefined}
+          className={`pop-spring absolute bottom-full z-10 mb-1.5 ${align === 'left' ? 'left-0 origin-bottom-left' : 'right-0 origin-bottom-right'} ${widthClassName} pop-sheet rounded-2xl px-3.5 py-3 whitespace-normal`}
         >
           {children}
         </div>

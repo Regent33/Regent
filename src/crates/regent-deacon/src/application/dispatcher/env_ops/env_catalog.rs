@@ -10,6 +10,9 @@ use crate::domain::config::DeaconConfig;
 use crate::domain::config::ProviderKind;
 use serde_json::{Value, json};
 
+/// The generic model key: a custom endpoint's, never a named provider's.
+const GENERIC_KEY: &str = "REGENT_API_KEY";
+
 /// If `name` is a numbered key variant (`<BASE>_2`, `<BASE>_3`, …) return its
 /// base. Slot 1 is the unsuffixed base, so only `_2` and up count; `_1`/`_0` and
 /// non-numeric tails (e.g. `_2X`) are not numbered variants and yield `None`.
@@ -17,6 +20,15 @@ pub(super) fn numbered_base(name: &str) -> Option<&str> {
     let (base, suffix) = name.rsplit_once('_')?;
     let n: u32 = suffix.parse().ok()?;
     (suffix == n.to_string() && (2..=MAX_KEY_SLOTS as u32).contains(&n)).then_some(base)
+}
+
+/// Names that were managed keys and are retired: no longer listed or settable,
+/// but a value left in the env file may still be deleted.
+const RETIRED: [&str; 1] = ["REGENT_SEARCH_API_KEY"];
+
+/// What `env.unset` may remove: anything settable, plus the retired names.
+pub(super) fn is_removable(name: &str) -> bool {
+    RETIRED.contains(&name) || is_settable(name)
 }
 
 /// A name is settable only when its base is in the catalog rendered by
@@ -39,14 +51,17 @@ pub(super) fn is_settable(name: &str) -> bool {
     if BLOCKED.contains(&base) {
         return false;
     }
-    llm_keys().iter().any(|(k, _)| *k == base)
+    // The generic key is not a listed row, but a custom endpoint bound to it
+    // must stay writable (Settings lists it once config binds a provider).
+    base == GENERIC_KEY
+        || llm_keys().iter().any(|(k, _)| *k == base)
         || MANAGED.iter().any(|(key, _)| *key == base)
         || regent_speech::SPEECH_PROVIDERS
             .iter()
             .any(|provider| provider.key_var == Some(base))
 }
 
-/// A just-saved key is invisible in Settings → Model until a `providers:`
+/// A just-saved key is invisible in Settings, Model until a `providers:`
 /// entry exists (the picker lists only `config.providers`) — so when the var
 /// is the conventional key of a known provider kind and config has no provider
 /// of that kind (nor any entry reading this var), return the `(dotted path,
@@ -59,8 +74,14 @@ pub(super) fn auto_provider(cfg: &DeaconConfig, saved: &str) -> Option<(String, 
     // round-trip check below rejects lookalikes (TAVILY_…, REGENT_API_KEY).
     let kind_name = base.strip_suffix("_API_KEY")?.to_ascii_lowercase();
     let kind = ProviderKind::parse(&kind_name)?;
+    // Local and hosted Ollama share OLLAMA_API_KEY; only the hosted one needs it.
+    let kind = ProviderKind::ALL
+        .into_iter()
+        .find(|k| k.needs_key() && k.key_env_var() == base)
+        .unwrap_or(kind);
+    let kind_name = kind.name();
     if kind.key_env_var() != base
-        || cfg.providers.contains_key(&kind_name)
+        || cfg.providers.contains_key(kind_name)
         || cfg
             .providers
             .values()
@@ -100,22 +121,78 @@ fn speech_key_rows() -> Vec<(&'static str, String)> {
 /// and the UI `group` (for example "llm", "local", "speech", or "vision").
 pub(super) fn key_row(name: &str, label: &str, group: &str) -> Value {
     let (set, masked) = env_var_status(name);
-    json!({ "name": name, "label": label, "set": set, "masked": masked, "group": group })
+    let hint = super::key_hint(name);
+    json!({ "name": name, "label": label, "set": set, "masked": masked, "group": group, "hint": hint })
 }
 
-/// The full managed key set for `env.list`: the LLM provider keys (incl. the
-/// generic REGENT_API_KEY fallback), then the messaging/search/speech keys from
-/// the shared `MANAGED` table (its LLM entries are already covered by LLM_KEYS).
-/// Numbered multi-key slots (`<BASE>_2`…) are listed only when actually set,
-/// right after their base row.
-pub(super) fn env_key_rows() -> Vec<Value> {
-    let mut triples: Vec<(&str, String, &str)> = llm_keys()
-        .into_iter()
-        .map(|(name, label)| (name, label.to_owned(), key_group(name)))
+/// A provider's config name, as a label ("custom" -> "Custom").
+fn title(name: &str) -> String {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// The providers whose `api_key_env` is the generic key, as one label
+/// ("Custom key", "Alpha / Beta key"). `None` when nothing is bound to it.
+fn generic_key_label(cfg: Option<&DeaconConfig>) -> Option<String> {
+    let mut names: Vec<&str> = cfg?
+        .providers
+        .iter()
+        .filter(|(_, spec)| spec.api_key_env.trim() == GENERIC_KEY)
+        .map(|(name, _)| name.as_str())
         .collect();
+    names.sort_unstable();
+    let names: Vec<String> = names.into_iter().map(title).collect();
+    (!names.is_empty()).then(|| format!("{} key", names.join(" / ")))
+}
+
+/// Routing writes `REGENT_VISION_API_KEY` for the provider it routed to, so it
+/// is internal; it and `REGENT_IMAGE_API_KEY` are a person's to set only for a
+/// custom endpoint (a base URL they set), or a key left set (it must stay
+/// visible and removable); `REGENT_VISION_AUTO` lists the vars routing wrote.
+fn listed(name: &str, cfg: Option<&DeaconConfig>, env: &impl Fn(&str) -> Option<String>) -> bool {
+    let set = |var: &str| env(var).is_some_and(|v| !v.trim().is_empty());
+    match name {
+        "REGENT_VISION_API_KEY" => {
+            let routed = env("REGENT_VISION_AUTO").unwrap_or_default();
+            let wrote = |var: &str| routed.split(',').any(|v| v == var);
+            (set("REGENT_VISION_BASE_URL") && !wrote("REGENT_VISION_BASE_URL"))
+                || (set(name) && !wrote(name))
+        }
+        // Nothing routes the image key, so one that is set is always a person's.
+        "REGENT_IMAGE_API_KEY" => {
+            // A server on their own computer takes none.
+            let image = cfg.map(|c| &c.generation.image);
+            let own = image.is_some_and(|i| !i.base_url.is_empty() && !i.provider.is_offline());
+            own || set("REGENT_IMAGE_BASE_URL") || set(name)
+        }
+        _ => true,
+    }
+}
+
+/// The full managed key set for `env.list`: the LLM provider keys, then the
+/// messaging/search/speech keys from the shared `MANAGED` table (its LLM
+/// entries are already covered by LLM_KEYS). `REGENT_API_KEY` appears only
+/// when `cfg` binds a provider to it. Numbered multi-key slots (`<BASE>_2`...)
+/// are listed only when actually set, right after their base row.
+pub(super) fn env_key_rows_with(
+    cfg: Option<&DeaconConfig>,
+    env: impl Fn(&str) -> Option<String>,
+) -> Vec<Value> {
+    let mut triples: Vec<(&str, String, &str)> = generic_key_label(cfg)
+        .map(|label| (GENERIC_KEY, label, "llm"))
+        .into_iter()
+        .collect();
+    triples.extend(
+        llm_keys()
+            .into_iter()
+            .map(|(name, label)| (name, label.to_owned(), key_group(name))),
+    );
     for (name, label) in MANAGED {
         let group = key_group(name);
         if group != "llm"
+            && listed(name, cfg, &env)
             && !triples
                 .iter()
                 .any(|(existing, _, existing_group)| existing == name && *existing_group == group)
@@ -137,12 +214,9 @@ pub(super) fn env_key_rows() -> Vec<Value> {
     triples.extend(speech);
     // A key may serve several real product groups; extra_key_groups keeps that
     // additive without duplicating env storage.
-    //
-    // Deduplicated on (name, group), because a key can ALREADY appear in
-    // `triples` more than once: OPENAI_API_KEY is both an LLM row and a speech
-    // row, so a plain flat_map emitted its image and video rows twice each and
-    // the page drew "OpenAI" twice under Image generation. Also skips an extra
-    // group that is simply the key's primary one.
+    // Deduplicated on (name, group): OPENAI_API_KEY is both an LLM row and a
+    // speech row, so its image and video rows came out twice each. Also skips
+    // an extra group that is simply the key's primary one.
     let mut extras: Vec<(&str, String, &str)> = Vec::new();
     for (name, label, _) in &triples {
         for group in extra_key_groups(name) {

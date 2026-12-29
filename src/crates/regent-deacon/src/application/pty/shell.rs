@@ -11,6 +11,9 @@
 //! different question, and the owner's answer was PowerShell (2026-07-30),
 //! matching the editor people arrive from.
 
+use regent_kernel::helper::{find, full};
+use std::path::PathBuf;
+
 /// Env var that overrides everything — an escape hatch for anyone whose shell
 /// is not on the list, and the seam the tests drive.
 pub const SHELL_OVERRIDE_ENV: &str = "REGENT_PTY_SHELL";
@@ -62,64 +65,19 @@ pub fn choose(
     "sh".to_owned()
 }
 
-/// [`choose`] against the real environment and PATH.
+/// [`choose`] against the real environment and PATH, by its full path. A bare
+/// name would be looked for in the folder the terminal opens in, where a
+/// command may have left a `pwsh.cmd` (blind review, 2026-12-28).
 #[must_use]
-pub fn resolve() -> String {
+pub fn resolve() -> PathBuf {
     let over = std::env::var(SHELL_OVERRIDE_ENV).ok();
     let platform = std::env::var(if cfg!(windows) { "COMSPEC" } else { "SHELL" }).ok();
-    let selected = choose(
+    full(choose(
         over.as_deref(),
         platform.as_deref(),
         cfg!(windows),
-        &on_path,
-    );
-    resolve_windows_program(selected, cfg!(windows), &find_on_path)
-}
-
-/// ConPTY's process launcher does not reliably resolve a bare program name
-/// through PATH (portable-pty can hand `CreateProcessW` a literal `pwsh\0`).
-/// Resolve it before building the command. Explicit paths remain untouched, so
-/// `REGENT_PTY_SHELL=C:\\tools\\nu.exe` still means exactly what the user wrote.
-fn resolve_windows_program(
-    selected: String,
-    windows: bool,
-    find: &dyn Fn(&str) -> Option<String>,
-) -> String {
-    // Windows path semantics, decided WITHOUT `std::path`: `Path` follows the
-    // HOST's rules, so on Linux `C:\tools\nu.exe` parsed as ONE component and
-    // an explicit path was sent to the PATH search anyway. The `windows` flag
-    // exists so this stays testable off-Windows — it has to actually mean it,
-    // or the test passes on the developer's machine and fails in CI (it did).
-    let looks_like_a_path = selected.contains('\\')
-        || selected.contains('/')
-        || selected.as_bytes().get(1) == Some(&b':');
-    if !windows || looks_like_a_path {
-        return selected;
-    }
-    find(&selected).unwrap_or(selected)
-}
-
-/// Whether `program` is runnable. `which`/`where` rather than a PATH walk: they
-/// already know about PATHEXT on Windows and about shell builtins' locations.
-fn on_path(program: &str) -> bool {
-    find_on_path(program).is_some()
-}
-
-fn find_on_path(program: &str) -> Option<String> {
-    let finder = if cfg!(windows) { "where" } else { "which" };
-    let output = std::process::Command::new(finder)
-        .arg(program)
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(str::to_owned)
+        &|program| find(program).is_some(),
+    ))
 }
 
 #[cfg(test)]

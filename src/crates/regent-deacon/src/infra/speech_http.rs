@@ -23,8 +23,11 @@ impl ReqwestExecutor {
     #[allow(clippy::new_without_default)]
     #[must_use]
     pub fn new() -> Self {
+        // Somebody's voice and the key go to the service they are for, and to
+        // nobody it points to.
+        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
         Self {
-            client: reqwest::Client::new(),
+            client: client.build().expect("a client without any setup"),
             handle: Handle::current(),
         }
     }
@@ -76,7 +79,7 @@ impl HttpExecutor for ReqwestExecutor {
 
 /// A bearer credential may only ride HTTPS (or loopback http for a local
 /// server) — anything else risks leaking the key to a plaintext/external host.
-fn key_safe_url(url: &str) -> bool {
+pub(crate) fn key_safe_url(url: &str) -> bool {
     match reqwest::Url::parse(url) {
         Ok(u) => match u.scheme() {
             "https" => true,
@@ -89,7 +92,36 @@ fn key_safe_url(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::key_safe_url;
+    use super::{ReqwestExecutor, key_safe_url};
+    use regent_speech::{HttpBody, HttpExecutor, SpeechHttpRequest};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_voice_does_not_go_on_to_another_address() {
+        use axum::{Router, response::Redirect, routing::any};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static HEARD: AtomicBool = AtomicBool::new(false);
+        async fn open(routes: Router) -> String {
+            let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let at = format!("http://{}/", door.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(door, routes).await });
+            at
+        }
+        let hears = any(|| async { HEARD.store(true, Ordering::SeqCst) });
+        let other = open(Router::new().route("/", hears)).await;
+        let points = any(move || async move { Redirect::temporary(&other) });
+        let request = SpeechHttpRequest {
+            url: open(Router::new().route("/", points)).await,
+            api_key: "made-up".into(),
+            body: HttpBody::Multipart {
+                fields: vec![],
+                file: ("file".into(), "a.wav".into(), vec![1; 64]),
+            },
+        };
+        let sends = ReqwestExecutor::new();
+        let said = tokio::task::spawn_blocking(move || sends.execute(request)).await;
+        assert!(said.unwrap().unwrap_err().contains("307"));
+        assert!(!HEARD.load(Ordering::SeqCst), "the voice went on");
+    }
 
     #[test]
     fn api_key_only_rides_https_or_loopback() {

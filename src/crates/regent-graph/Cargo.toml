@@ -9,6 +9,8 @@ version.workspace = true
 [dependencies]
 regent-kernel = { path = "../regent-kernel" }
 regent-store = { path = "../regent-store" }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true

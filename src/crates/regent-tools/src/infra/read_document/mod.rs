@@ -13,6 +13,7 @@ mod direct;
 mod extractors;
 mod media;
 mod ocr;
+pub mod pdf_child;
 mod pdf_images;
 
 use crate::ToolCatalog;
@@ -108,6 +109,18 @@ impl ToolExecutor for ReadDocumentTool {
             },
         })
     }
+}
+
+/// A document's text, read on this PC alone: no model and no download, unlike
+/// the tool above. For the Library, whose owner says yes to a cost first.
+pub(super) async fn local_text(path: &Path, ext: &str) -> Result<String, String> {
+    let (path, ext) = (path.to_owned(), ext.to_owned());
+    let read = tokio::task::spawn_blocking(move || extractors::extract(&path, &ext, None));
+    // The PDF reader panics on some broken files.
+    let value = read
+        .await
+        .map_err(|_| "it can't be read: the file may be damaged".to_owned())??;
+    Ok(value["text"].as_str().unwrap_or_default().to_owned())
 }
 
 /// OCR rung: fires only when extracted text is near-empty. Reads the OOXML

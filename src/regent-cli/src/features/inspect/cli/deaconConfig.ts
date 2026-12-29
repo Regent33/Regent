@@ -17,7 +17,7 @@ export interface DeaconConfigResult {
 
 const NO_BINARY: DeaconConfigResult = {
   status: null,
-  detail: "no regent-deacon binary found (set REGENT_DEACON_PATH or build it)",
+  detail: "Regent's engine isn't here. Install Regent again",
   json: null,
 };
 
@@ -31,8 +31,11 @@ export function runDeaconConfig(profile: string, args: string[]): DeaconConfigRe
  * pinned path is a normal state on a half-upgraded install and the next
  * candidate usually works.
  */
-export function runDeaconConfigIn(home: string, args: string[]): DeaconConfigResult {
-  const candidates = deaconCandidates();
+export function runDeaconConfigIn(
+  home: string,
+  args: string[],
+  candidates: readonly string[] = deaconCandidates(),
+): DeaconConfigResult {
   if (candidates.length === 0) return NO_BINARY;
   let last = NO_BINARY;
   for (const exe of candidates) {
@@ -57,7 +60,7 @@ export function runDeaconConfigIn(home: string, args: string[]): DeaconConfigRes
     } catch {
       last = {
         status: null,
-        detail: `unreadable deacon output: ${stdout.slice(0, 200)}`,
+        detail: `the engine's answer can't be read: ${stdout.slice(0, 200)}`,
         json: null,
       };
     }

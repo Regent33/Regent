@@ -1,125 +1,247 @@
-// Canvas 2D painter for the galaxy: dark space, thin low-alpha edges, then
-// dots (colour by kind, radius by degree × zoom), and labels that fade in only
-// once zoomed past a threshold so the far view stays a clean starfield. Pure
-// drawing given a camera + the live layout array — no React, no DOM queries.
-import type { Camera } from './camera';
-import { worldToScreen } from './camera';
+// Paints the memory graph in dots: links as rows of them, then each memory as
+// a ball, then the names that fit. The page behind is dotted paper, so the
+// canvas stays clear where nothing is drawn. Drawing only, given a camera, the
+// live layout and how bright each memory is right now. It says whether anything
+// is still fading in, so the stage draws again.
+import type { GraphEdge } from '@/features/graph/domain/memory';
+import { kindColor, kindGlyph } from '@/features/graph/domain/kinds';
 import type { LayoutNode } from '@/features/graph/viewmodels/useForceLayout';
-import type { GraphEdge } from '@/features/graph/viewmodels/useGraphData';
+import type { Camera } from './camera';
+import { LabelGrid, LINE_H, wrapName } from './labels';
+import { ballPath, dotted } from './dotted';
 
-// Two fields, one galaxy: near-black space in dark mode, bone daylight in
-// light mode. Dot hues are mid-saturation and read on both.
-const DARK = { bg: '#0a0b12', edge: 'rgba(150,165,210,', label: 'rgba(226,232,255,', ring: '#ffffff' };
-const LIGHT = { bg: '#f2f0ea', edge: 'rgba(70,80,110,', label: 'rgba(35,40,60,', ring: '#1a1c26' };
-const EDGE_BASE = 0.22; // resting edge alpha — thin but unmistakably present
-const LABEL_K0 = 1.1; // below this: dots only
-const LABEL_K1 = 1.9; // at/above this: labels fully in
-const HOVER_GROW = 0.45; // extra radius fraction a fully-hovered node grows by
-// Canvas `font` can't resolve CSS vars, so name the family concretely.
-const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-
-// Hex → rgb, mixed toward a target channel value (255 = lighten, 0 = darken).
-// Small palette + ~40 nodes, so parsing per frame is free; no memo needed.
-function shade(hex: string, t: number, toward: number): string {
-  const h = hex.replace('#', '');
-  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
-  const n = Number.parseInt(full, 16);
-  const mix = (c: number): number => Math.round(c + (toward - c) * t);
-  return `rgb(${mix((n >> 16) & 255)},${mix((n >> 8) & 255)},${mix(n & 255)})`;
+/** The App's own colours, read off the page (canvas cannot use CSS variables). */
+export interface Theme {
+  readonly dark: boolean;
+  readonly page: string;
+  readonly ink: string;
+  readonly muted: string;
+  readonly accent: string;
 }
 
-export interface DrawParams {
+export interface Scene {
   readonly ctx: CanvasRenderingContext2D;
-  readonly width: number; // CSS px
-  readonly height: number; // CSS px
+  readonly width: number;
+  readonly height: number;
   readonly dpr: number;
   readonly cam: Camera;
-  readonly layout: readonly LayoutNode[];
+  readonly theme: Theme;
+  readonly nodes: readonly LayoutNode[];
   readonly edges: readonly GraphEdge[];
-  readonly selectedId?: string;
-  readonly dark: boolean;
-  readonly colorOf: (kind: string) => string;
-  readonly glyphOf: (kind: string) => string;
-  /** Per-node hover progress (0→1), for the smooth grow-on-hover. Absent id = 0. */
-  readonly hoverScales?: ReadonlyMap<string, number>;
+  readonly index: ReadonlyMap<string, number>;
+  /** Nodes by how well connected they are, the order names are offered in. */
+  readonly ranked: readonly number[];
+  /** Per node, 0 (faded back) to 1. */
+  readonly bright: Float32Array;
+  /** Per node, how far its name has faded in; moved along here. */
+  readonly named: Float32Array;
+  /** Per node, how much it has grown under the pointer, 0 to 1. */
+  readonly grown: Float32Array;
+  /** The memory everything lit up belongs to: its links are drawn in teal. */
+  readonly center: number;
+  readonly selected: number;
+  /** How far the rest has faded back, 0 to 1. */
+  readonly spot: number;
+  /** How far a fade moves this frame, 0 to 1. */
+  readonly ease: number;
 }
 
-const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+const FONT = '"Archivo", "Segoe UI", system-ui, sans-serif';
+const NAME = `500 12px ${FONT}`;
+const NAME_W = 132;
+const GROW_MS = 760;
 
-export function drawScene(p: DrawParams): void {
-  const { ctx, width, height, dpr, cam, layout } = p;
-  const theme = p.dark ? DARK : LIGHT;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = theme.bg;
-  ctx.fillRect(0, 0, width, height);
+/** When each graph was first drawn: its dots grow out of the paper, from the
+ * middle outwards, as the pictures behind the other pages do. */
+const born = new WeakMap<readonly LayoutNode[], number>();
+let grow = 1;
+const risen = (s: Scene, x: number, y: number): number => {
+  if (grow === 1) return 1;
+  const wait = Math.min(1, Math.hypot(x - s.width / 2, y - s.height / 2) / (Math.hypot(s.width, s.height) / 2));
+  return 1 - (1 - Math.min(1, Math.max(0, (grow - wait * 0.55) / 0.45))) ** 3;
+};
 
-  const byId = new Map<string, LayoutNode>();
-  for (const n of layout) byId.set(n.id, n);
+/** Dots grow slower than the space between them, so zooming in makes room for
+ * names. Hit-testing uses the same size. */
+export const dotRadius = (radius: number, k: number): number => Math.max(3.5, radius * (k < 1 ? k : Math.sqrt(k)));
 
-  // Edges under the dots — thin but present, a touch heavier when zoomed in.
-  ctx.lineWidth = Math.max(1, Math.min(2.5, cam.k));
-  for (const e of p.edges) {
-    const a = byId.get(e.src);
-    const b = byId.get(e.dst);
-    if (!a || !b || a.x == null || a.y == null || b.x == null || b.y == null) continue;
-    const s1 = worldToScreen(cam, a.x, a.y);
-    const s2 = worldToScreen(cam, b.x, b.y);
-    ctx.strokeStyle = `${theme.edge}${(EDGE_BASE + Math.min(0.25, (e.weight ?? 1) * 0.05)).toFixed(3)})`;
+const wrapped = new Map<string, string[]>();
+const widths = new Map<string, number>();
+/** Names measured before the App's font arrived are measured again. */
+export const forgetNames = (): void => {
+  wrapped.clear();
+  widths.clear();
+};
+
+function linesOf(ctx: CanvasRenderingContext2D, name: string, lines: number): string[] {
+  const key = `${lines} ${name}`;
+  let out = wrapped.get(key);
+  if (out === undefined) {
+    out = wrapName(name, NAME_W, lines, (text) => ctx.measureText(text).width);
+    for (const line of out) widths.set(line, ctx.measureText(line).width);
+    wrapped.set(key, out);
+  }
+  return out;
+}
+
+function links(s: Scene): void {
+  const { ctx, cam, edges, index, nodes, theme } = s;
+  const line = (from: string, to: string) => {
+    const a = nodes[index.get(from)!];
+    const b = nodes[index.get(to)!];
+    ctx.moveTo(a.x * cam.k + cam.x, a.y * cam.k + cam.y);
+    ctx.lineTo(b.x * cam.k + cam.x, b.y * cam.k + cam.y);
+  };
+  const mine = s.center < 0 ? undefined : nodes[s.center].id;
+  dotted(ctx, 2.1, 5);
+  ctx.strokeStyle = theme.muted;
+  // The more links there are, the quieter each one: they are the background.
+  ctx.globalAlpha = Math.min(0.8, Math.max(0.34, 0.9 - edges.length / 1600)) * (1 - 0.62 * s.spot) * grow;
+  ctx.beginPath();
+  for (const e of edges) line(e.src, e.dst);
+  ctx.stroke();
+  if (mine !== undefined) {
+    // Its own links light up from the memory outwards.
+    dotted(ctx, 2.8, 6.5);
+    ctx.lineDashOffset = -20 * s.spot;
+    ctx.strokeStyle = theme.accent;
+    ctx.globalAlpha = s.spot;
     ctx.beginPath();
-    ctx.moveTo(s1.x, s1.y);
-    ctx.lineTo(s2.x, s2.y);
+    for (const e of edges) if (e.src === mine || e.dst === mine) line(mine, e.src === mine ? e.dst : e.src);
     ctx.stroke();
   }
+  ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
+}
 
-  const labelAlpha = clamp01((cam.k - LABEL_K0) / (LABEL_K1 - LABEL_K0));
-
-  for (const n of layout) {
-    if (n.x == null || n.y == null) continue;
-    const s = worldToScreen(cam, n.x, n.y);
-    // Screen-space floor: dots stay legible (≥6px) however far the galaxy is
-    // zoomed out, so a wide graph never collapses into invisible specks.
-    const hov = p.hoverScales?.get(n.id) ?? 0;
-    const r = Math.max(6, n.radius * cam.k) * (1 + hov * HOVER_GROW);
-    // Gradient in the node's OWN hue — a round disc with a soft centred sheen
-    // (lighter core → base → a hair darker at the rim), NOT an offset 3D ball,
-    // so it reads as a clean circle. Hovering brightens it so the grow reads as
-    // "lifting toward you".
-    const base = p.colorOf(n.kind);
-    const grad = ctx.createRadialGradient(s.x, s.y, r * 0.05, s.x, s.y, r);
-    grad.addColorStop(0, shade(base, 0.42 + hov * 0.22, 255));
-    grad.addColorStop(0.6, base);
-    grad.addColorStop(1, shade(base, 0.12, 0));
-    ctx.fillStyle = grad;
+function dot(s: Scene, i: number): void {
+  const { ctx, cam, theme } = s;
+  const n = s.nodes[i];
+  const x = n.x * cam.k + cam.x;
+  const y = n.y * cam.k + cam.y;
+  const r = dotRadius(n.radius, cam.k) * (1 + 0.16 * s.grown[i]) * risen(s, x, y);
+  if (r < 0.5 || x < -r - 9 || y < -r - 9 || x > s.width + r + 9 || y > s.height + r + 9) return;
+  // The paper stays clear around a ball, and so do its links and neighbours.
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = theme.page;
+  ctx.beginPath();
+  ctx.arc(x, y, r + (i === s.selected ? 9 : 2), 0, Math.PI * 2);
+  ctx.fill();
+  if (i === s.selected) {
+    const ring = r + 6;
+    dotted(ctx, 3, (2 * Math.PI * ring) / Math.round((2 * Math.PI * ring) / 6.4));
+    ctx.strokeStyle = theme.ink;
     ctx.beginPath();
-    ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(x, y, ring, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // What fades back gets smaller dots, the way print makes a lighter grey.
+  const { [i]: bright } = s.bright;
+  ctx.globalAlpha = 0.34 + 0.66 * bright;
+  ctx.fillStyle = kindColor(n.kind, theme.dark);
+  ctx.translate(x, y);
+  ctx.fill(ballPath(r, 0.42 + 0.58 * bright));
+  if (r >= 7.5 && bright > 0.02) {
+    ctx.globalAlpha = bright;
+    ctx.fillStyle = theme.page;
+    ctx.font = `600 ${Math.round(r * 0.92)}px ${FONT}`;
+    ctx.fillText(kindGlyph(n.kind), r * 0.13, r * 0.18);
+  }
+  ctx.translate(-x, -y);
+}
 
-    if (n.id === p.selectedId) {
-      ctx.strokeStyle = theme.ring;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, r + 3, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+/** How many of the best connected memories are named whatever is around them,
+ * so even a crowded graph says what each part of it is about. */
+const landmarks = (count: number): number => Math.min(14, Math.ceil(Math.sqrt(count) / 1.4));
 
-    if (labelAlpha > 0.02) {
-      // Type glyph inside larger dots; the name label to the right.
-      if (r >= 6) {
-        ctx.fillStyle = `rgba(10,11,18,${labelAlpha.toFixed(3)})`;
-        ctx.font = `${Math.round(r).toString()}px ${FONT}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(p.glyphOf(n.kind), s.x, s.y + 0.5);
-      }
-      ctx.fillStyle = `${theme.label}${labelAlpha.toFixed(3)})`;
-      ctx.font = `11px ${FONT}`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(truncate(n.name), s.x + r + 4, s.y);
-    }
+/** The title, the key and the cards lie over the graph. A name under one of
+ * them would be cut off, so their room is taken from the start. */
+function takeCovered(canvas: HTMLCanvasElement, grids: readonly LabelGrid[]): void {
+  const from = canvas.getBoundingClientRect();
+  for (const el of canvas.parentElement!.querySelectorAll('[data-over-graph]')) {
+    const box = el.getBoundingClientRect();
+    for (const grid of grids) grid.fill(-2, box.x - from.x, box.y - from.y, box.width, box.height);
   }
 }
 
-function truncate(name: string): string {
-  return name.length > 28 ? `${name.slice(0, 27)}…` : name;
+function names(s: Scene, grid: LabelGrid): boolean {
+  const { ctx, cam, nodes, theme } = s;
+  ctx.font = NAME;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = theme.page;
+  let fading = false;
+  // Around one memory every name matters alike, so there are no landmarks.
+  let left = s.center < 0 ? landmarks(nodes.length) : 0;
+  const placed = new LabelGrid(s.width, s.height);
+  takeCovered(ctx.canvas, [grid, placed]);
+  const first = new Set([s.selected, s.center].filter((i) => i >= 0));
+  // A set, so the selected memory comes first and only once.
+  for (const i of new Set([...first, ...s.ranked])) {
+    const main = first.has(i);
+    const n = nodes[i];
+    const x = n.x * cam.k + cam.x;
+    const y = n.y * cam.k + cam.y;
+    const lines = linesOf(ctx, n.name, main ? 3 : 2);
+    const tall = lines.length * LINE_H;
+    let top = y + dotRadius(n.radius, cam.k) * (1 + 0.16 * s.grown[i]) + (i === s.selected ? 9 : 4);
+    let mark = false;
+    let show = false;
+    if ((s.bright[i] > 0.5 || main) && x > 0 && x < s.width && y > 0 && y < s.height) {
+      const wide = Math.max(...lines.map((line) => widths.get(line) ?? 0)) + 6;
+      // A landmark keeps well clear of every other name, but may cover a dot.
+      mark = main || (left > 0 && placed.claim(i, x - wide / 2 - 40, top - 24, wide + 80, tall + 48));
+      show = mark || grid.claim(i, x - wide / 2, top, wide, tall);
+      const above = 2 * y - top - tall;
+      if (!show && grid.claim(i, x - wide / 2, above, wide, tall)) {
+        show = true;
+        top = above;
+      }
+      if (mark) {
+        left -= 1;
+        grid.fill(i, x - wide / 2, top, wide, tall);
+      }
+      if (show) placed.fill(i, x - wide / 2, top, wide, tall);
+    }
+    const to = show ? 1 : 0;
+    s.named[i] += (to - s.named[i]) * s.ease;
+    if (Math.abs(to - s.named[i]) < 0.02) s.named[i] = to;
+    else fading = true;
+    if (s.named[i] === 0) continue;
+    ctx.globalAlpha = s.named[i] * risen(s, x, y);
+    ctx.fillStyle = mark ? theme.ink : theme.muted;
+    lines.forEach((line, row) => {
+      ctx.strokeText(line, x, top + LINE_H * (row + 0.5));
+      ctx.fillText(line, x, top + LINE_H * (row + 0.5));
+    });
+  }
+  return fading;
+}
+
+/** Draws one picture; true while a name is still fading in or out. */
+export function drawScene(s: Scene): boolean {
+  const { ctx, cam, nodes } = s;
+  ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+  ctx.clearRect(0, 0, s.width, s.height);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const start = born.get(nodes) ?? performance.now();
+  born.set(nodes, start);
+  // An ease of 1 is reduced motion: everything is simply there.
+  grow = s.ease === 1 ? 1 : Math.min(1, (performance.now() - start) / GROW_MS);
+  links(s);
+  const grid = new LabelGrid(s.width, s.height);
+  // Faded ones first, so what is lit is never underneath, and names may cross
+  // them.
+  for (const lit of [false, true])
+    nodes.forEach((n, i) => {
+      if (s.bright[i] > 0.5 !== lit) return;
+      dot(s, i);
+      const r = dotRadius(n.radius, cam.k);
+      if (lit) grid.fill(i, n.x * cam.k + cam.x - r, n.y * cam.k + cam.y - r, 2 * r, 2 * r);
+    });
+  const fading = names(s, grid);
+  ctx.globalAlpha = 1;
+  return fading || grow < 1;
 }

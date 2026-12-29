@@ -10,7 +10,12 @@ import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { type GeoHit, validBbox } from '@/features/butler/data/geocode';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { type GeoHit, streetZoom, validBbox } from '@/features/butler/data/geocode';
+
+// MapLibre looks for its worker beside its own file, by a name Vite can't see,
+// so a build left it out and every map logged "Worker failed to load".
+maplibregl.setWorkerUrl(workerUrl);
 
 // Tokenless ArcGIS raster services: realistic imagery underneath transparent
 // transportation and place labels. The reference services are intentionally
@@ -24,7 +29,7 @@ const STYLE: StyleSpecification = {
       tiles: ['https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
       tileSize: 256,
       maxzoom: 19,
-      attribution: '© Esri — Sources: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+      attribution: '© Esri. Sources: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
     },
     transportation: {
       type: 'raster',
@@ -76,7 +81,7 @@ const STYLE: StyleSpecification = {
   ],
 };
 
-const STREET_ZOOM = 15; // building/street scale — where roads + place labels show
+const STREET_ZOOM = 16.5; // building/street scale — where roads + place labels show
 
 export function StreetMap({ hit }: { hit: GeoHit }) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -109,7 +114,7 @@ export function StreetMap({ hit }: { hit: GeoHit }) {
       container: mount,
       style: STYLE,
       center,
-      zoom: reduced ? STREET_ZOOM : 12.5,
+      zoom: STREET_ZOOM, // aimed below, before anything is drawn
       attributionControl: { compact: true },
       dragRotate: false,
       maxZoom: 19,
@@ -121,31 +126,29 @@ export function StreetMap({ hit }: { hit: GeoHit }) {
     // ONE mechanism for that: it is persistent, so fitBounds, flyTo AND the
     // caller's own zooming all keep the place in the VISIBLE centre. (The Map
     // constructor has no `offset` — that is a camera option, not a map option,
-    // and was silently accepted then ignored.) Applied on load, when the mount
-    // has been laid out and clientHeight is real; clamped so the reserved band
+    // and was silently accepted then ignored.) Clamped so the reserved band
     // can never swallow the frame and leave nothing to zoom into.
     const reserveObscuredBand = () => {
       const height = mount.clientHeight || 0;
       const bottom = Math.max(0, Math.min(Math.round(height * 0.26), height - 160));
       if (bottom > 0) map.setPadding({ top: 0, left: 0, right: 0, bottom });
     };
+    // The bbox decides the SCALE; the PIN decides the centre. Fitting the box
+    // alone centred the box — and Nominatim's label point is not the box
+    // centre, so asking for a specific place inside a country landed the
+    // place off to one side (worst for a big, irregular bbox). Deriving the
+    // zoom from the box and then centring on the marker keeps the thing you
+    // actually asked for in the middle at the right scale.
+    reserveObscuredBand();
+    const fit = bounds && map.cameraForBounds(bounds, { padding: 48, maxZoom: 17 })?.zoom;
+    const { from, to } = streetZoom(fit ?? STREET_ZOOM, hit.kind);
     // Cinematic settle-in: appear a touch wide (continuing the globe's fly),
-    // then ease the last stretch — POIs sink to zoom 17, cities/countries
-    // just tighten their fit. Reduced motion starts at the final frame instead.
-    map.once('load', () => {
-      reserveObscuredBand();
-      // The bbox decides the SCALE; the PIN decides the centre. Fitting the box
-      // alone centred the box — and Nominatim's label point is not the box
-      // centre, so asking for a specific place inside a country landed the
-      // place off to one side (worst for a big, irregular bbox). Deriving the
-      // zoom from the box and then centring on the marker keeps the thing you
-      // actually asked for in the middle at the right scale.
-      const zoom = bounds
-        ? (map.cameraForBounds(bounds, { padding: 48, maxZoom: 17 })?.zoom ?? STREET_ZOOM)
-        : STREET_ZOOM + 1.5;
-      if (reduced) map.jumpTo({ center, zoom });
-      else map.flyTo({ center, zoom, duration: 2400 });
-    });
+    // then ease the last stretch in, whatever the place's size (streetZoom).
+    // Started now, not on `load`: that waits for the first tiles, and on a
+    // slow connection the map sat at the wrong zoom for seconds.
+    // Reduced motion starts at the final frame instead.
+    map.jumpTo({ center, zoom: reduced ? to : from });
+    if (!reduced) map.easeTo({ center, zoom: to, duration: 2400 });
     new maplibregl.Marker({ color: '#ffb42a' })
       .setLngLat([hit.lon, hit.lat])
       .setPopup(new maplibregl.Popup({ offset: 24, closeButton: false }).setText(hit.label.split(',')[0]))
@@ -160,11 +163,9 @@ export function StreetMap({ hit }: { hit: GeoHit }) {
   }, [hit]);
 
   return (
-    // MapLibre's popup rule sets `background:#fff` but NO color, so the label
-    // inherited the app's dark-theme text colour and rendered white on white —
-    // an invisible marker label. Pin the colour to the popup's own white
-    // background (the tip is white too, so nothing else needs restyling).
-    <div className="absolute inset-0 motion-safe:animate-[fadeIn_700ms_ease-out] [&_.maplibregl-popup-content]:font-medium [&_.maplibregl-popup-content]:text-[#0b1220]">
+    // The marker's label is styled in app/call.css: MapLibre's own rule sets a
+    // white ground and no colour, which was white on white in the dark theme.
+    <div className="absolute inset-0 motion-safe:animate-[fadeIn_700ms_var(--ease-pop)]">
       {/* MapLibre adds `.maplibregl-map { position: relative }` to this same
           node, which can override Tailwind's `absolute` rule and collapse an
           otherwise empty mount to 0px. Inline layout wins that cascade. */}

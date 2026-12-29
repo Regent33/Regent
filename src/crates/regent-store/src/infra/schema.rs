@@ -2,7 +2,7 @@
 //! adds are declarative via `IF NOT EXISTS`/reconcile, data/FTS changes go
 //! through the numbered chain).
 
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 12;
 
 /// v8 → v9: retro-stamp the agent's own `background_task` children.
 ///
@@ -67,6 +67,9 @@ pub const RECONCILE_COLUMNS: &[(&str, &str, &str)] = &[
     // the deacon's own cwd, which is every CLI/platform/background session and
     // was the only behavior before this column existed.
     ("sessions", "workspace", "TEXT"),
+    // What wrote part of what this session was asked ("a web page"), when it
+    // wasn't the owner. NULL = they wrote it all, as far as is known.
+    ("sessions", "outside", "TEXT"),
     // Cross-process ownership of one learning review. Two deacons share one
     // Regent home (the CLI spawns one per command beside the voice server's
     // long-lived one), so an in-memory mutex fences nothing: both processes
@@ -88,6 +91,8 @@ pub const RECONCILE_COLUMNS: &[(&str, &str, &str)] = &[
     // NULL = written before this column existed: treated as expired, which is
     // exactly the old behavior for old rows.
     ("job_attempts", "heartbeat_at", "REAL"),
+    // How long the model thought before this message. NULL = nobody listened.
+    ("messages", "reasoning_ms", "INTEGER"),
 ];
 
 pub const SCHEMA_SQL: &str = r#"
@@ -124,6 +129,22 @@ CREATE TABLE IF NOT EXISTS usage_totals (
     legacy_unverified INTEGER NOT NULL DEFAULT 0
 );
 INSERT OR IGNORE INTO usage_totals (id) VALUES (1);
+
+-- One line per day, chat, model and kind of work (`usage_days.rs`). It
+-- stays when the chat is deleted: the tokens were used.
+CREATE TABLE IF NOT EXISTS usage_days (
+    day TEXT NOT NULL,
+    session TEXT NOT NULL,
+    model TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    calls INTEGER NOT NULL,
+    input INTEGER NOT NULL,
+    cached INTEGER NOT NULL,
+    output INTEGER NOT NULL,
+    priced INTEGER NOT NULL,
+    cost_nanos INTEGER NOT NULL,
+    PRIMARY KEY (day, session, model, kind)
+);
 
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
