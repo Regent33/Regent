@@ -66,40 +66,10 @@ fn unix_uses_the_login_shell_before_guessing() {
     assert_eq!(choose(None, None, false, &none), "sh");
 }
 
-/// Whatever this machine is, the real resolver must name something non-empty —
-/// an empty program string is a spawn error, not a fallback.
+/// Whatever this machine is, the real resolver must name a shell that is there,
+/// by its full path.
 #[test]
 fn resolve_names_a_shell_on_this_machine() {
     let shell = resolve();
-    assert!(!shell.trim().is_empty(), "resolved an empty shell");
-}
-
-#[test]
-fn windows_turns_a_bare_shell_name_into_the_executable_where_found() {
-    let found = |program: &str| Some(format!("C:\\Tools\\{program}.exe"));
-    assert_eq!(
-        resolve_windows_program("pwsh".into(), true, &found),
-        "C:\\Tools\\pwsh.exe"
-    );
-
-    // An explicit path is returned untouched — and "explicit" must be decided
-    // by WINDOWS rules, not the host's. `std::path::Path` reported one
-    // component for this on Linux, so CI searched a path the user had spelled
-    // out. Every spelling a person actually types is covered here.
-    for explicit in [
-        "C:\\Portable\\nu.exe",
-        "C:/Portable/nu.exe",
-        ".\\nu.exe",
-        "\\\\server\\share\\nu.exe",
-        "C:nu.exe",
-    ] {
-        assert_eq!(
-            resolve_windows_program(explicit.into(), true, &|_| panic!("must not search")),
-            explicit
-        );
-    }
-    assert_eq!(
-        resolve_windows_program("bash".into(), false, &|_| panic!("must not search")),
-        "bash"
-    );
+    assert!(shell.is_absolute() && shell.exists(), "{shell:?}");
 }

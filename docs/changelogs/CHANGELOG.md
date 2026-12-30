@@ -1,6 +1,3223 @@
 # Changelog
 
-## Unreleased
+## 2026-12-30 — Regent can check his own work on Windows
+
+In the version after `20261230b`.
+
+- **Regent asks once for each project whether its builds and tests may run outside the Windows sandbox.** In it neither
+  `cargo test` nor `node --test` can work, so he could write code and not check it. After your yes they run with all your
+  rights, as if you had started them. Only a person can say yes: not Auto mode, not `--yes`. Chats from messaging apps
+  and scheduled jobs never leave the sandbox, and after Regent has read something from outside he asks again. Take a yes
+  back in Settings, Safety, or with `regent sandbox builds off <folder>`
+  ([ADR-059](../adr/ADR-059-a-projects-builds-may-leave-the-windows-sandbox.md)).
+- **`regent code` asks you in the terminal** what it used to ask nobody: without `--yes` a question never showed, and the
+  run stood still for two minutes. Answer `y`, `n`, or say what to do instead.
+- **A new version waits as a draft until somebody publishes it.** The first job on GitHub that finished used to publish it,
+  and until the others were done the install line found a newest version without its files.
+- **Settings, API keys: "Your subscriptions" folds,** and the keys of OpenCode Go, Alibaba, Xiaomi and StepFun stand in it
+  under "Other plans". They were at the end of a list of 32 providers. What you fold stays folded until Regent is closed.
+- **The security warnings on GitHub.** Of the 58, 14 are gone with older code (the Python voice server, a test workflow
+  that had too many rights) and two in the App and the terminal are fixed. The others are made-up keys in tests, and
+  messages that Regent proves genuine before he reads them. Looking for more found three known holes in packages of the
+  App and Setup on Linux (`zbus`, `zvariant`). They are updated, and GitHub now checks those two package lists as well.
+
+## 2026-12-30 — What two first-time users stumbled over
+
+In the version after `20261230a`. Two helpers who knew nothing about Regent used the App and the terminal for half an
+hour each. What they found and what became of it:
+
+**Asking and undoing**
+
+- **Regent asks before he publishes something for everyone** (`npm publish`, `cargo publish`, `twine upload`,
+  `gh release create` and the like) **and before he deletes files by a pattern** (`del *.ts`). Both ran without a
+  question. In Auto mode they still go through, unless something Regent read from outside may have asked for them. In
+  2,462 commands of the owner's own chats this would have asked not once.
+- **`/rollback` brings back what a coding task changed.** It said "no file changes to put back" right after one.
+- **A file Regent deletes by its name can be brought back too,** with `/rollback`, and by undoing a background job.
+  Up to 50 MB each.
+
+**Chats you open again**
+
+- **The steps are all there:** which command ran, what a step changed, what went wrong, and everything a coding task
+  did. After a look at another page only "Code task" and "Terminal" were left. In the App and in the terminal.
+- A command that failed says so: `exit 1`.
+- `/usage` counts a chat's coding work as part of that chat. Deleting the chat deletes that work's record as well.
+- A task Regent did in a chat shows on the board what came of it.
+
+**The App**
+
+- Files with Windows line ends no longer open as "Not saved", and saving keeps their line ends. Every line of them
+  counted as changed.
+- A new file in a chat you haven't written in yet is made. It vanished without a word.
+- Changes and commits work in a project whose remote is a folder, such as one on a network drive. Pushing there is still
+  yours to do.
+- The list of changes can be read in a narrow window.
+- A commit says when the open file has changes you haven't saved. Closing Regent asks first while there are any.
+- With no model chosen yet, Regent says that, and not that a key for Anthropic is missing.
+- "Connect" and "Add" are no longer red like "Remove". A scheduled job is announced by its name, not its number.
+
+**The terminal**
+
+- A message that waits is shown with its words. ↑ takes it back, `/queue clear` takes all of them out, and `/new` and
+  `/quit` no longer lose it.
+- `regent code` shows every step and, at the end, which files it changed.
+- `/doctor` in a chat is the same check as `regent doctor`. It didn't notice a server that was off.
+- Setup keeps the address of the server you use. Tables fit narrow windows. `regent security` says what really asks.
+
+Not done yet: what is left.
+
+## 2026-12-30 — Removing Regent on Windows goes through the first time
+
+After `20261230a`; only in Regent Setup, the App and the engine are the same.
+
+- **Removing Regent waits up to ten seconds for Windows to let go of his files.** Setup stopped his programs and deleted
+  the folder at once. Windows still held a file, said "Access is denied", and Regent stayed half removed until you
+  clicked "Try again". Found by the click-through on GitHub's Windows, twice in a row.
+- **That check now names the files and programs that are left** when removing gets stuck.
+
+## 2026-12-30 — Regent codes more carefully, knows December's models, and takes more plans
+
+In the version after `20261229d`.
+
+- **A change to several files happens whole or not at all.** A patch is worked out for every file first. If one piece
+  doesn't fit, nothing is written, and Regent hears about every piece that doesn't fit at once. Before, the first files
+  were changed and the rest weren't.
+- **An edit shows what stands there now,** with three lines around it, so he needn't read the file again. In one evening
+  he had read 111 files 203 times.
+- **An edit that misses says why:** the closest lines in the file, the lines where the text stands more than once, or that
+  the change is there already. It said "not found".
+- **One edit can replace every match,** as for a new name.
+- **New rules for coding work** (`regent code`, coding tasks): find out what is wished first, look at who uses a thing
+  before changing it, change all of them together, write the test first where there are tests, run what the project runs,
+  and after two failed tries look for the cause instead of trying again.
+- **He no longer tries nine ways to build Rust in the Windows sandbox,** where it can't work. He is told why, goes on
+  without it, and names the command for you to run. (Solved the same day, see above.)
+- **New models:** Gemini Helium, Kimi K3.2 Flash, Mistral 5 Flash and Nano, Hy4.1 Flash, Muse Glimmer 1.5, Muse Ember 1.1,
+  Step 5, INTELLECT-4 and SubQ Savant 1.5. Each was checked against its provider's own list, or a public catalogue where
+  that list needs a key. Retired ones are gone from the lists, such as Groq's Llama models and DeepSeek's old names. A
+  model you have chosen stays chosen.
+- **Pictures, PDFs and videos are read again when you chose no model for them.** The built-in one was no longer offered
+  by OpenRouter, so every such call failed. It is Gemini 3.5 Flash Lite now, at the same price.
+- **Four more plans with one price a month:** OpenCode Go, Alibaba Token Plan, Xiaomi MiMo Token Plan and StepFun Step
+  Plan. Add the key of the plan in Settings → API keys, or with `regent setup`. MiniMax's and Ollama's plans work with
+  their keys as they are. Not tried with a real plan yet: nobody here has one. All
+  four addresses answered, and turned a made-up key down as they should. Z.ai's plan is for programs it names, and
+  Regent isn't one of them (ADR-056).
+
+## 2026-12-30 — Regent worked on Regent, and what that showed
+
+In the version after `20261229d`. The owner let Regent go on with his own code for an evening and wrote down what was in
+the way.
+
+- **You choose what a message does while Regent works:** it interrupts him, or it waits its turn. The choice shows above
+  the box while you write, and in Settings → Chat. Ctrl + Enter does the other one. What waits is listed, and each can be
+  taken back. In the terminal: `/queue on`, `/queue off`, or `/queue <message>` for one of them. Both apps share the
+  setting. A message had stopped half an hour of work.
+- **What waits never leaves by itself after Stop,** the emergency stop or an error: it comes back into the box. The next
+  message lifts the emergency stop, so one that left by itself would have started again what was just stopped.
+- **Coding shows in the chat again after you come back to it.** With a look at another page the chat lost the coding
+  session, and no more of its edits came. The code being written is open while he writes it, in the colours of a diff.
+- **A question from a coding session comes to the chat.** It was shown nowhere, ran out after two minutes, and counted as
+  no answer.
+- **Many steps fold into one line,** "24 steps +132 −18". While he works you still see the code and the step he is on.
+- **Work stands on the Board.** A coding task had no card, and neither had a background job the model filed none for.
+- **The editor's changes, file by file.** Each file folds and opens. New files are in the list too, and it is no longer
+  cut off after 60,000 letters: it had said "31 changes" and shown 23.
+- **The list of files says what git says:** new (U), changed (M), deleted (D), renamed (R), and a dot on their folders.
+- **The commit box works while Regent does.** It was grey then, and nothing said why. Enter commits.
+- **A picture in the message box opens large** with a click.
+- **The terminal shows the work too:** each step says what it is about (`⚙ Edit src/list.ts +2 −1`), with the first lines
+  that came and went, and the steps, questions and test results of a coding session, which were shown nowhere there.
+- **Blender in Auto mode asks far less.** Before its code runs, Regent reads it. What can do nothing but build in the
+  scene (shapes, materials, light, camera, maths) runs by itself; files, the internet, other programs and hidden tricks
+  ask, and the card says what it was. Of nine real pieces of code from one evening seven now run without a question.
+  Looking at the scene never asks. Outside Auto mode nothing changes.
+- **Your own things are no strangers, with any tool.** All 20 questions of the last days had one reason: Regent "read
+  something that may want this", and that something was his own job's report, or your own app. Now what Blender, DaVinci
+  Resolve, Photoshop, After Effects, Premiere and Godot answer counts as your work, like your files. What they fetch from
+  the internet doesn't. A job that read nothing from outside is no stranger either. And a yes holds until something new
+  from outside is read, not only until your next message. Deleting, sending, paying, installing and saving for good ask
+  as before.
+- **Pictures are read on when a plan's limit is reached.** The backup was a model of the same plan; now it is one from
+  another provider, as for answers.
+- **Copy, Cut and Paste say so when they didn't work,** and nothing is cut that couldn't be copied.
+
+## 2026-12-29 — Right-click pastes again
+
+In the version after `20261229d`.
+
+- **Paste in the right-click menu works the first time.** The built-in browser asked "Allow?" in the middle of it, and when
+  you had answered, the text box had lost its place. The App now answers for its own pages, and for nobody else's.
+- **It pastes screenshots too,** as Ctrl + V does.
+- **Copy and Paste work in the built-in terminal's right-click menu.** Both were greyed out there.
+
+## 2026-12-29 — Long questions fold up
+
+In the version after `20261229d`.
+
+- **A long permission question is folded.** You see its first lines and how many there are, with Approve and Deny right
+  below. "Show all 64 lines" opens it, and it scrolls inside the card. Regent's code for Blender filled the whole window.
+- **Code in it has real lines.** It was one endless line full of `\n`. The terminal app shows it that way too. Nothing is
+  left out, and text with signs nobody can see stays exactly as it came, so a yes still covers only what you can see.
+
+## 2026-12-29 — Paid tools ask, wherever they are
+
+In the version after `20261229d`.
+
+- **A tool that costs money or credits always asks,** also with "Use without asking". Regent knew paid services only by
+  their web address, so Blender's cloud renders and its generated models, pictures and films would not have asked: Blender
+  is a program on your computer. Now any tool that says it costs something asks, and Blender's five are known by name.
+  One yes is for up to twelve calls of that tool, until your next message. The list of tools says which ones cost
+  something.
+
+## 2026-12-29 — Why a connector didn't start
+
+In the version after `20261229d`.
+
+- **A connector whose program ends at once says what it may need:** its key, or another program that isn't open.
+  Trello without its key and Docker without Docker Desktop only said "The connector stopped responding".
+- **Regent knows its first signing key** (`regent-2026a`). From this version on it refuses an update that GitHub hasn't
+  signed with it. No signed release has been made yet.
+
+## 2026-12-29 — Blender, the board, and jobs that speak up
+
+In the version `20261229d`. One evening with Blender showed all of it: connected, and still not a single cube.
+
+- **You tick a connector's tools in a list** (Settings, Connectors), with what each one does. It was a field for their
+  exact names, so you had to look them up. A new switch, "Use without asking", is for programs like Blender, where each
+  step would be a question. It is off until you turn it on; paid tools and messages to strangers ask all the same. In a
+  terminal: `regent mcp show <name>` lists them the same way, `regent mcp set <name> --without-asking on`.
+- **This works with every connector,** the 74 ready-made ones and your own. The list opens as soon as you connect one,
+  and one with more than 15 tools gets a search field.
+- **A new checkbox,** in the look of the switches: teal with a white tick, a dash when only some are on, and a ring when
+  you reach it with the keyboard, which the old one never showed. It is in the connectors, the board's tools and the
+  import of old chats.
+- **One odd tool no longer costs you the whole connector.** A single tool with a dot in its name kept all the others from
+  connecting. Now only that one is left out, and Regent says which and why. A connector that dropped a tool you had
+  allowed could never be connected again; now it can, and he tells you.
+- **An open chat or call gets a connector's tools with your next message.** It kept the ones of its first moment, so
+  Regent said "connected" and couldn't use it. He is now also told which tools are switched off; he thought all worked.
+- **A card on the board is done when the work is done.** It said "done" as soon as Regent had answered, also when he
+  was stuck. A background job now moves its own card: to "To look at" when it ends, to "Stuck" with the reason when it
+  got stuck. It no longer files the same card twice, and a card left over from a closed Regent is stuck, not done.
+- **Regent anywhere and Butler speak up when a background job ends,** and Regent anywhere shows its steps while it
+  works. Until now you heard about it when you said something yourself. After the call the news comes to the desktop.
+- **A background job's question waits ten minutes, and you see it:** under Regent anywhere, on the job's card in the
+  chat, in the terminal app. It went to a chat nobody had open and ran out after 30 seconds. An unanswered question is no
+  longer written down as your "no".
+
+## 2026-12-29 — Against OpenCode, and what that showed
+
+In the version `20261229d`.
+
+- **OpenCode won the first blind comparison.** Sixteen unseen tasks, three rounds, the same model and ChatGPT plan: both
+  got 47 of 48 right, OpenCode for $0.99 in 2,114 seconds, Regent for $1.47 in 3,384
+  (numbers). The next three points are what made part of the difference.
+- **Coding tasks no longer stop before they begin.** Nine of 44 ended with "git stash create failed" when a file had only
+  been written again with the same words. In a project without a first commit they always did.
+- **A test run that the sandbox stopped no longer counts as a failed test.** On Windows the sandbox doesn't let one Node
+  program start another and read it, which `node --test` does. Regent took that for broken code, changed the project's test
+  script and could take finished work back. Now it says that the tests could not be run, and how to run them in there.
+- **The next coding task in a chat goes on where the last one ended.** Each message started a new coding session, which
+  read the whole project again.
+
+## 2026-12-29 — Three blind rounds against Hermes, and jobs that run alone
+
+In the version after `20261228g`.
+
+- **Regent is cheaper and faster than Hermes, and as accurate.** Sixteen tasks nobody here has opened, three rounds,
+  the same model and plan: 46 of 48 right for $1.37 in 2,960 seconds, Hermes 47 of 48 for $1.89 in 4,018. The day
+  before he had cost more than twice as much as Hermes (numbers).
+- **A job that runs alone starts no programs once it has read a stranger's page, mail or file.** On Windows such a
+  program could send your files out, and nobody was there to say no. This was the biggest hole the blind test had left.
+  You can allow it: `regent sandbox jobs on`, or Settings, Safety. macOS, Linux and the virtual machine don't need it.
+- **A coding task's own test run asks as well.** It had gone around that question, in a chat too.
+- **The question for starting a board task says which task.** It showed only a number, which a page could have chosen.
+- **`/diff` in the terminal app starts no program a project's git settings name,** and an editor is never taken from
+  the project's own `.venv`.
+- **Regent asks less in a folder that has a Downloads folder in it,** such as your home folder. His own first look at a
+  project, or a list that only names the folder, counted as having read a stranger's file.
+
+## 2026-12-29 — Plainer names, and updates that are signed
+
+In the version `20261229d`.
+
+- **Three pages have plain names now,** in all nine languages: **Board** (it was Kanban), **Files** (Artifacts) and
+  **Faster tools (Jev)** (Gatekeeper). The last one sounded like protection; it only gets the right tools ready
+  sooner. The old commands stay, and `/board` and `regent board` work too.
+- **Updates can be signed.** GitHub signs each release with a key that nobody else has, and Regent knows its public
+  half: `regent update` and "Download and install" in the App refuse a file that somebody swapped on the release page.
+  Until now they compared a checksum from the same page. It starts with the first key, which the owner still has to
+  make ([ADR-041](../adr/ADR-041-cross-component-update-system.md)).
+
+## 2026-12-29 — /usage, /context and /insights
+
+In the version `20261229c`, in the App and in the terminal app.
+
+- **`/usage` is new:** tokens and price of this chat, today and the last seven days, then by model, by kind of work and
+  by day. The price is the one OpenRouter sends with every answer, not a guess from a list. An answer on your ChatGPT
+  plan costs nothing extra and says $0. Where a provider doesn't say what an answer cost, `/usage` says that too.
+  In a terminal: `regent usage`.
+- **`/context` works in the App.** Only the terminal app had it. It shows how full the chat is, what fills it (what
+  tools gave back, answers, your messages, tools, instructions, memory), what is free, the biggest tools, and when
+  Regent shortens the older part.
+- **`/insights` says where it all went:** kinds of work, models, your biggest chats and the tools used most, each with
+  its share. It was a list of nine numbers.
+- Regent counts by day from this version on. For older chats he knows the tokens but not the price, and says so.
+- OpenAI doesn't tell other apps what is left of a ChatGPT plan. `/usage` links to the page where ChatGPT shows it.
+- **A film or poster no longer fails because Chrome stays silent twice.** Regent asked again once for a lost picture of
+  the page, then gave up. He asks up to three more times now. Seen on a Mac at GitHub.
+
+## 2026-12-29 — Choices that hid, and glasses that sat askew
+
+In the version `20261229b`.
+
+- **Every tool says what it does.** The page Skills & Tools listed 62 names and switches without a word, some of them
+  "Setup rea" or "Random gen". Each has a plain name and a sentence now, in all nine languages, and they stand in eight
+  groups instead of eleven, from Everyday to Regent himself.
+- **A row of choices never hides one any more.** Without room it scrolled sideways without any sign of it, so the last
+  choice was missing: "This computer" in Settings, Gatekeeper (Jev). It goes on in the next line now, everywhere, and
+  that row has the width it needs. Checked on every page and in every part of Settings, in English, German and Russian.
+- **Regent's glasses sit in the middle of their small tile** in Settings, Appearance. They were pushed to the right and
+  cut off at the edge.
+- **A command on a Mac starts faster again.** Since the sandbox closes 170 sign-in places, macOS needed 134 ms more for
+  each command, where it had been 30. The rules say the same in a simpler form now, and places that only Windows has
+  are left out there. The limit in our own check went from 50 ms to 100.
+- **Closing the App on a Mac ends everything.** Our check had said that an engine stays behind. It was one the check
+  itself had started and not ended.
+- New pictures in the README: the App with a chat, Create and the knowledge graph, as they look now.
+
+## 2026-12-29 — A yes that lasts
+
+In the version `20261229a`, with everything below that says "after `20261228g`".
+
+- **A yes to running programs lasts until Regent reads something new from outside.** After one web page, he had asked
+  again with every message that ran a program. In 687 real chats that comes to 98 questions instead of 163, and 215
+  with the rule of this morning. A new page, mail or downloaded file asks again, and jobs never get a yes this way.
+- These numbers are for the normal sandbox on Windows. With the small virtual computer, on macOS and on Linux the
+  question doesn't come at all, because a program can't reach the network there without leave.
+
+## 2026-12-29 — `regent call` is retired
+
+In the version `20261229a`.
+
+- **Calls are in the App now, and only there:** Butler, and Regent anywhere (hold Ctrl + Alt in any program).
+  `regent call` printed a private link to a call page in the browser. The command says where to go instead, for one
+  more version.
+- **The voice server has no web pages any more.** The call page and the start page are gone, and with them the link
+  that `regent voice serve` printed with the call's key in it. A browser page that says it is the server's own is
+  refused like any other.
+- `regent voice` with all its settings stays, and so does `regent voice serve`.
+
+## 2026-12-29 — Long files, page by page
+
+In the version after `20261228g`.
+
+- **A long file no longer loses its end unnoticed.** One read could give 64,000 characters, but every tool's result is
+  cut at 30,000. Regent was told he had all the lines when the last ones were missing. A read now gives at most 28,000,
+  in whole lines, and says where to read on. The put-aside rest also counted as a stranger's file, so he asked more.
+- **Regent opens a long file at its beginning** and is told to search it. He used to take in as much as fits to find
+  one line, and paid for it again with each step that followed.
+- **A big file is searched when you name it.** The search skipped everything over 1 MB without a word and answered
+  "nothing found". In a folder it still does, and now names what it left out.
+- **Of an endless line only the part around the find is shown.**
+- Three practice tasks on long files, three runs each, all right: $0.141 in 125 seconds, before $0.197 in 168, Hermes
+  $0.217 in 220. Two of the tasks were written for this change, so that is a check for harm and no proof of a lead.
+
+## 2026-12-29 — Regent asks less when nothing came from outside
+
+In the version after `20261228g`.
+
+- **Asking your own server is no download any more.** After `curl http://localhost:3000` Regent asked before the next
+  program, as if he had read a stranger's page. The same after he opened a website for you, which only tells him the
+  address. In 687 real chats the question would have come at 215 of the 309 messages that ran a program, and now at
+  about 163. `curl` with a flag that can lead elsewhere (`-L`, `--proxy`) still counts, and so do `irm` and `wget`.
+
+## 2026-12-29 — The testers came back
+
+In the version after `20261228g`. Three of the four testers tried the fixes below and gave 6, 6.5 and 7 out of 10,
+after 5, 5 and 4 (report). What they still found:
+
+- **Words taken apart are nobody's words.** A page's `s-e-n-d` counted as yours, because Regent skipped pieces of
+  one or two letters. A page could plan a job with that, and the job ran by itself.
+- **What is done counts, and not only with what.** After "what's new in my inbox?" a page could have the inbox
+  emptied, because you had named it.
+- **A yes in Auto mode covers more of the same,** ten mails to archive for example. For another deed, another
+  channel or an unknown recipient Regent asks again.
+- **Telling a busy agent something asks you** when a page may be behind it.
+- **A page's own words can't be strung together to spell out your diary in an address.**
+- **Git repositories right below the open folder are guarded too,** and a git index that a command broke is put
+  aside. One entry with a broken name had kept all of them in.
+- **A report into Regent's own folder doesn't ask,** and neither does a file you just named yourself, such as an
+  `AGENTS.md`. The first version of these fixes did.
+- **Push in the App works.** The first version of these fixes had broken it on Windows.
+- **`regent ask --yes` no longer answers "yes" to "which one?".** Regent then goes on with his best guess and says so.
+- **The terminal app says when it takes another engine** than the one `REGENT_DEACON_PATH` names, and waits a minute
+  for a slow one instead of 15 seconds.
+
+## 2026-12-29 — What lies in your project doesn't run Regent
+
+In the version after `20261228g`. The worst holes of the four testers' night. **All versions so far have them.**
+
+- **A file in your project can't take Regent's own programs over any more.** He starts helpers beside the sandbox,
+  with all your rights, and they stood in the project folder. A `bunfig.toml` there ran as soon as he made a
+  document, a `yt_dlp.py` when he played a song, a `git.cmd` or `pwsh.cmd` when the terminal app or the App's
+  Terminal panel looked for the real one, and a `conpty.dll` was loaded into the engine itself. Helpers now start in
+  the system's own folder, by their full path, and a check finds every start that goes around that.
+- **Starting `regent` in a folder no longer obeys that folder.** Its dot-env file could even choose the engine that
+  gets your keys.
+- **Your own `git status` can't be used against you.** A command could note a repository inside yours that starts a
+  program when git looks at it. That note is taken out again.
+- **The sandbox closes the sign-ins of many more programs,** about 170 places now: Cursor, Thunderbird, Telegram,
+  Slack, Discord, Vivaldi, rclone and others.
+- **A command can't end the terminal app, the App or the voice server any more.**
+- Shell hooks and Mac scripts of yours no longer start in the project folder. If one uses a path without its
+  beginning, write the whole one.
+
+## 2026-12-29 — Nothing slips out by itself
+
+In the version after `20261228g`. From the same four testers: what Regent opens, loads and contacts without
+being told to.
+
+- **A film, a design or its preview can't send your words out.** The page's own script could, by the way browsers
+  use for video calls, past every lock there was. In the App on macOS and Linux, a page in the Create preview can
+  still name another computer, and a few words can hide in that name.
+- **The hidden browser that draws films has no open door any more.** It listened on a port without a password, and
+  a command in the sandbox read a closed file through it.
+- **A path in an answer can't make the App ask a stranger's computer for a file,** however it is written.
+- **A saved web page in Artifacts stays harmless when it is drawn.** One that can't be cleaned shows its source.
+- **After reading something from outside, Regent asks before he opens a page in your home network or on your
+  computer,** unless you wrote the address yourself.
+- **Push uses only your own git settings.** A project could name a proxy, or switch the certificate check off.
+  Git LFS extensions and hooks in a project's settings are refused.
+- The terminal keeps the same kinds of files from opening as the App.
+
+## 2026-12-29 — Who is at the door
+
+In the version after `20261228g`. For everybody who uses Regent from a chat app or on a call. The App, the
+terminal and the voice server have to be of the same version from here on.
+
+- **A recorded chat message works once,** also after a restart. An old one from Teams, Trello, Jira or SMS worked
+  again, and with one from Teams a stranger could get your rights.
+- **WeChat without the message key (EncodingAESKey) makes everybody a guest, you too,** because WeChat then doesn't
+  prove who wrote. Save the key in Settings to be the operator again.
+- **`/pair operator` only works in a private chat.** In a group anybody could have used the code first.
+- **Strangers can't run up your bill for text messages.** All of them together get ten answers an hour in each app.
+  A pairing code still works.
+- **Only you can change the keys that prove a chat app's messages.** Seven apps were missing from that list.
+- **Before a call, the App and `regent call` make sure that they talk to Regent's own voice server.** A program in
+  the sandbox could have taken its place and listened.
+- **The desktop install script builds only the source you name, the checkout it lies in, or a fresh copy.** It used
+  the folder you stood in, and a stranger's project can look like Regent's.
+
+## 2026-12-29 — A stranger's text stays a stranger's
+
+In the version after `20261228g`. Four testers who hadn't written the code attacked Regent, each on their own
+(report). This entry is about text that acts: a page, a mail or a
+file that tries to use Regent against you.
+
+- **Work that Regent hands on keeps the warning.** A page could have him give a job to an agent on the board,
+  and the agent ran any program without a question. Starting an agent asks you now when a page may be what wants
+  it, and what comes back from a card, a coding task or a background job still counts as text from outside. Also
+  after a restart.
+- **Connectors ask in Auto mode once Regent has read something from outside.** Until now only an unknown mail
+  address was asked about, and a page could have him post a private note or empty your mailbox. One yes counts
+  for the same tool until you write again. An unknown recipient always asks.
+- **A connector that says it only reads is not taken at its word.** Before it gets more than a short question
+  in words that you or a page didn't give it, Regent asks.
+- **One space in a web address no longer switches the check off.** With it, or with the words written letter by
+  letter, a whole diary could leave in an address.
+- **Files that act later are asked about on any day:** git hooks, your shell's and your editor's start files,
+  the rules of AI agents. Written as `.git./hooks` or with twelve other names they went through.
+- **Emptying a file counts as deleting it.** `type nul > thesis.txt` was as good as `del`, and nobody was asked.
+- **"Never delete thesis.txt" is not leave to delete it.** Regent only looked for the words.
+- **Text selected in a downloaded file in the code panel counts as a stranger's,** and so does a downloaded file
+  that a command reads by a pattern such as `*.txt`.
+- **Other programs that use Regent (`regent mcp serve`) can't take your chats out in an address.**
+- Changing the model, switching off or removing a scheduled job and removing an agent ask too, once something
+  from outside was read. For a new command of Regent's the rule is now "ask", not "go ahead".
+
+## 2026-12-28 — OpenAI finds the chat again
+
+In the version after `20261228g`. Measured with a real model on tasks Regent knows; the blind rounds follow.
+
+- **OpenAI no longer reads a chat anew at nearly every second step.** What a chat has said lies ready on one computer at OpenAI, at a twentieth of the price. Four of ten steps came to another one. Regent now says in each request which one to go to. New chats go where his instructions already lie, and chats that run at the same time each get a place of their own.
+- **A short break in the line no longer ends a job.** OpenAI closes a line that lay idle while a program ran. The next request found nobody, and Regent said that he couldn't reach the model although the work was done. A request that got no answer now goes out again, twice at most, with every provider.
+- **Regent knows which folder he works in**, and whether git is used there. He used to look for a file you had named before he read it, and once put a new one into the wrong folder. When a name isn't right, he gets those that are there. A coding task knows the names of all files from the start.
+- **He opens a guide (a skill) for big pieces of work only**, or when you ask for it. For a two-line repair he had read up to four of them, more than the whole project.
+- **Coding tasks follow the rules for coding work.** Read before you change, test, nothing beyond the task, never touch a copied library: these rules were written, but the engine never gave them to a coding task. When asked to rename a function everywhere, he renamed it in somebody else's code too.
+- **He checks what he made against each thing you asked for**, and leaves long sums, dates and plans with many rules to a short script instead of working them out in his head.
+- **Scripts run on Windows as he writes them.** `cmd` read only the first line of one, and Python stopped at letters such as ✓. When the closed room for commands is the reason that something fails, the answer says so.
+
+## 2026-12-28 — A picture that called a stranger
+
+In the version after `20261228g`. Found by attacking Regent again. **Version `20261228g` has these holes on Windows, and older ones probably too.**
+
+- **A picture in an answer can't call another computer any more.** A page could talk the model into writing one with an address like `\\server\share\words.png`. The App asked for it by itself, and only looking at it dialled that server: it got your Windows sign-in in a scrambled form that can be guessed at, and the words in the name. No click and no question.
+- **A no is a no.** If you refused a command with such an address in it, Regent's own look at the command still called that computer.
+- **Regent knows a stranger's file when a search finds it.** One that Windows marked as downloaded counted as yours when `findstr` or a file search came across it somewhere else. So did all of Downloads when a command read every folder below without saying which file was which. After such a text he asks before he runs a program or keeps something.
+
+## 2026-12-28 — What is sent to Regent is for Regent
+
+In the version after `20261228g`.
+
+- **A coding task with full access no longer stands still.** In a git project on Windows it hung until you stopped it. Nobody had noticed because commands run in the closed room by default. Git asks what its input is, and got no answer, because its input was the engine's own.
+- **No program that Regent starts can read what is sent to him any more.** Every one of them got the engine's own input along. Now they find an empty one, also under `regent mcp serve`.
+- **No black window during a coding task with full access.** The version in the works would have opened one for every git command in the terminal. A new check finds each program that is started without the flag for it.
+
+## 2026-12-28 — The corner of a text box
+
+In the version after `20261228g`.
+
+- **The corner that makes a text box taller follows the theme.** It was a white square in the dark as soon as a box had enough text to scroll. Now it is two thin grey lines, like the scroll bar, on the profile page and in every other box you can pull.
+
+## 2026-12-28 — Less to read for the same work
+
+In the version after `20261228g`. Hermes did the same blind tasks for less than half the money. These are the causes found so far. What they bring has not been measured with a real model yet.
+
+- **A coding task from a chat runs in one session.** Regent used to read the project once for a plan that nobody was shown, and again to do the work. `regent code` and the App's code page keep the plan that you say yes to (ADR-057). Your message goes along as you wrote it; Regent used to type it out again.
+- **Coding tasks and helpers start with the tools of the trade.** A helper carried all 45 tools with each request, 12,800 tokens, a coding task the camera, the board and the music. They fetch those when they need them.
+- **A chat can write and change files without asking for the tool first.** That took a step of its own in every other task.
+- **In a project, Regent knows its files from the first message.** Only in a folder that is a project, and only when the list is short.
+- **Files and command output reach the model as they are.** Every line end and quote was escaped, 16 to 20% more to read. File lists give short paths, and the note about the closed room for commands comes once in a session, not behind each command.
+- **Loading a tool no longer makes OpenAI read the whole chat again,** and neither does your next message: what Regent thought before goes back with it. Each request also names its chat, so it finds what OpenAI has kept of it.
+- **Two projects can have a coding task at the same time.** The second was told that it was inside the first.
+- **The terminal gives your answer back at once.** It waited up to two seconds for what Regent learns from a chat, and then cut him off: in 60 test runs, 32 of those looks back were paid for and lost. Now he finishes by himself and then leaves, within 40 seconds whatever happens.
+- **A chat you open again after a restart can ask you questions with choices again.**
+- Tool calls that don't need each other go out together.
+- Regent looks twice before he says that a page of his film doesn't start again from the beginning. On a busy computer he said so of pages that do.
+
+## 2026-12-28 — Lighter coding tasks, and the truth about your plan
+
+In the version after `20261228g`.
+
+- **A coding task costs less after a slip.** One failed step made Regent carry all his tools in every request that followed, 15,000 tokens instead of 4,000, and OpenAI had to read the whole chat anew. Now that happens only when the same tool keeps failing.
+- **Regent no longer says that your ChatGPT plan is used up.** OpenAI has a limit for each app too, and its refusal doesn't say which one was reached. He says so, and **Manage usage** opens the page that shows both and lets you raise his. `regent doctor` says it in words too, where it showed the raw answer.
+- **Two Regent programs can save a key or a setting in the same moment.** On Windows the second one could fail with "access denied".
+- **Setup ends Regent's voice and messaging by itself** before it replaces them. They have no window, so nobody could close them. What you have open, it still asks you to close.
+
+## 2026-12-28 — A yes covers only what you can see
+
+In the version `20261228g`, with everything below down to "Films with a director".
+
+- **A permission card on a call shows the whole command.** It stopped after 140 letters, so a yes could cover an end that nobody had seen. Long ones scroll. The voice reads out the start and asks you to read the card.
+
+## 2026-12-28 — ElevenLabs as a connector
+
+In the version after `20261228f`.
+
+- **ElevenLabs can be connected** under Settings, Connectors, and with `regent mcp`. It registers no programs, so Regent has a small public page now that says who he is: his name and the address he listens on, nothing about you. Its sign-in page opens; nobody has signed in with a real account yet.
+- Regent asks before he spends your credits there, as with the other services, and at its regional addresses too.
+- **Artlist can't be connected yet.** It only takes programs it has added itself.
+
+## 2026-12-28 — Back from signing in
+
+In the version after `20261228f`.
+
+- **The page after a sign-in looks like Regent,** in light and dark and in nine languages. It was one line of plain text.
+- **It says how it went.** Until now it answered before Regent knew. When a sign-in fails, it says so, and that Regent has the reason.
+- **The one-time code leaves the address bar,** so it isn't copied or seen by accident.
+
+## 2026-12-28 — Far cheaper to run, and a yes that arrives
+
+In the version after `20261228f`. A comparison with Hermes showed that short tasks cost more than four times as much with Regent, although he reads fewer tokens.
+
+- **OpenAI can reuse nearly all of what Regent sends.** A tool he fetches later is added at the end, so the start of the chat stays as it was. The time stands behind his instructions, so a new chat reuses the last one's. In a first try, 97% of a small task was reused, where it had been 29%. Reused text costs a twentieth. The first of these is for the ChatGPT plan; the others help every provider.
+- **Reading and finding files and running commands are always at hand.** Fetching them first cost two tasks in three one more call to the model.
+- **A yes inside a coding task arrives now.** The App and the terminal answered to the chat and not to the coding part that had asked, so it waited two minutes and took the silence for a no.
+- **So does an answer to a question** that a coding task asks.
+- When nobody answers a card, Regent is told that nobody answered, not that you refused.
+- `git status` no longer counts as a download, so it no longer makes him ask before he runs your program. `git pull` and `git clone` still do.
+- He leaves copied libraries and files marked "do not edit" alone, also when you say "everywhere".
+
+## 2026-12-28 — Films with a director
+
+In the version after `20261228f`.
+
+- **Regent plans a film before he makes it.** Two test films were clean but looked like slides: plain fades, one background, moments where nothing moved. He now reads a short guide first: a table of scenes, something that carries each cut, a change of ground and distance, sound on every cut.
+- **He can look closely at one part of a film.** He used to see 12 stills spread over all of it, so a bad cut between two of them went unseen. `video_analyze` takes `from_s` and `to_s` now, and shows 12 stills of that second.
+
+## 2026-12-28 — A model for each job
+
+In the version after `20261228e`.
+
+- **Summaries of long chats, the agents he starts, and learning can each run on a model of their own,** a cheaper or a stronger one. In the App under Settings, Model; in the terminal `regent model jobs`. If the model for summaries can't do it, the chat's own takes over.
+- **Several models on one question** can be set up in the App now, not only with `regent mom`: who answers, and who writes the final answer. Eight models are the most, because each is a paid call.
+- Regent refuses a model whose provider you haven't set up when you choose it, not when he needs it.
+- **A page that fails no longer leaves an empty window.** It says that it stopped, the rest goes on, and it can be loaded again.
+
+## 2026-12-28 — Two strangers tried to break in
+
+In the version after `20261228e`. Two testers who had never seen the code attacked it and gave it 4 and 5 out of 10. They found 22 weaknesses that the audit of that morning had missed. Nearly all are fixed; the report names each, and what stays open.
+
+- **A stranger's file could take your API key.** It could have Regent set up a "local" provider with your key's name and listen there. A provider may only use its own key now.
+- **A stranger's words no longer pass as yours.** Repeating your question behind an order was enough. For jobs, settings and deletions, every word has to be yours now, or Regent asks.
+- **He notices more of what comes from outside:** a guest's messages, files you attach, a file read in the terminal, what a connector says about itself. He still knows after a restart.
+- **After that, the first program he runs asks you** where the sandbox can't close the network, so a script can't send your files away unseen.
+- **Linux: a command could leave the sandbox completely.** Windows: it could start a program outside, end Regent, or change files that run later. All closed.
+- **A broken PDF ends its own small reader,** and no longer Regent with all his chats.
+- An old signed email or LINE message counts once. The voice part's speech needs Regent's token. Two speech models are checked against their checksum. A yes that comes too late never counts for the next question.
+- **Setup starts Windows' own programs by their full path.** It runs as administrator, and a planted `powershell.exe` beside it would have run too.
+
+## 2026-12-28 — Pictures, film and sound from other services
+
+In the version after `20261228e`.
+
+- **17 new connectors:** Higgsfield, Kling (and Kling for China), Runway, fal, Replicate, FLUX, OpenArt, Ideogram, Recraft, Pika, HeyGen, Magnific, Cartesia, Mubert, Epidemic Sound and Hugging Face. In the App under Settings, Connectors; in the terminal `regent mcp catalog media`. Their addresses answer; nothing has been made with them yet.
+- **Regent asks before he spends your credits there,** in Auto mode too. One yes is for up to 12 things, until your next message. People in chat apps can't use them at all.
+- The kinds of connectors have names in every language now.
+
+## 2026-12-28 — It says what is wrong with messaging
+
+In the version after `20261228e`.
+
+- **"Messaging has a problem" is gone.** The status bar says which: "Telegram needs a new key", "Telegram is in use elsewhere", "Telegram can't be reached". **Fix it** opens that app's setup, and **Leave it off** ends the warning.
+
+## 2026-12-28 — Setup in line, and the App tidies up
+
+In the version after `20261228e`.
+
+- **On Setup's first page the name, the words and the button start on the same line.** The big letters stood 13 pixels to the right, and too close to the words under them.
+- **Closing the App ends the voice part it started.** It stayed behind, with a gigabyte of speech models. One that a call in the terminal started goes on.
+- **The voice part starts on Linux again.** It was built against another version of its speech engine than it was shipped with.
+
+## 2026-12-28 — From the first comparison with Hermes, and the first film
+
+In the version after `20261228e`. One round of twelve tasks, on build `20261228e` and GPT-6.1 Terra: Hermes 11, Regent 9. Two of our own checks were unfair and are corrected: a curly apostrophe, and `python --version` in a text for beginners. Regent was faster (399 seconds, not 437) and used a third of the tokens. One round says little; three follow.
+
+- **A file made from your files goes beside them,** and he says where it is.
+- **He leaves copies of other people's code in your project alone.**
+- **Programs in the Windows sandbox reach a server on this computer** without going through the proxy.
+- `regent ask` does the work before it ends. It could start a job in the background and close on it.
+- **A film or a design is never a programming job.** He planned software for one, and ended with nothing.
+- **He looks at a film as twelve stills** where the model takes no film, on the ChatGPT plan too.
+- One picture Chrome couldn't take no longer ends a film of 1,200.
+- A skill never disappears because its use couldn't be counted.
+
+## 2026-12-28 — A hijacked Regent can't take your sign-in
+
+In the version after `20261228d`. Regent was attacked for this: a model that only wanted to steal, on the real engine, with made-up keys. The report has every attack.
+
+- **A command in the sandbox could read your ChatGPT sign-in,** and those of connectors, out of Windows' key store, without a question. They are locked with a second key now, in Regent's own folder, where no command gets in. A sign-in you have already is locked the first time it is used.
+- **Signing out holds everywhere at once.** The chat apps run beside the App and could go on using the plan for up to an hour, or the account you had before. A sign-in page that is still open doesn't sign you in again afterwards.
+- **A key is hidden from the moment you save it.** Until the next start it could show up in a log or in what a command prints. The tokens of sign-ins are hidden there too.
+- **A key goes to nobody else.** When a provider's server answered "ask over there", Regent went, and took an Anthropic key along.
+- Regent asks before a command reads logins that Windows, macOS, Linux, git or GitHub keep for you.
+- A connection that says nothing no longer holds up the end of a sign-in.
+- The sandbox says now that on Windows a command can end your other programs.
+- The automatic checks on GitHub may only read the code.
+
+## 2026-12-28 — "Hey Regent" lets the computer rest
+
+In the version after `20261228d`.
+
+- **A noise in the room costs a fraction of what it did.** While "Hey Regent" listens, every knock and every fan went through both speech recognizers, the big one too. A fan takes 134 ms now, not 803, and a knock 175, not 591, on half as many threads of the processor. On the owner's computer the voice part had taken 63% of a processor core, for 80 minutes, to hear a room.
+- **With English as your language, a noise no longer turns into words while he speaks.** The big recognizer wrote "(gun shots)" for a knock. In other languages it still listens then, because only it knows them.
+
+## 2026-12-28 — He knows your connectors
+
+In the version after `20261228c`.
+
+- **Asked for your mail, your calendar or Notion, he looks whether that is connected.** If it isn't, he says so, what it needs, and that you connect it under Settings, Connectors. He couldn't look before, and said only that he has no access.
+- He sees names and what a service needs, never an address, a command or a key. Connecting, changing and removing one stays yours, and people who write to him through a messaging app can't ask for the list.
+- **Regent checks that the dots are really there.** On GitHub's Macs the graphics card takes everything, reports no error and shows nothing. He looks at one dot of the first picture, draws them without the card if it is missing, and the log names the card. What the version before did for this helps only where there is no card at all.
+
+## 2026-12-28 — The first line of a drawing comes at once
+
+In the version after `20261228c`.
+
+- **He begins to draw while he still plans the rest.** The plan of a picture took 26 seconds to write, and nothing was drawn until it was whole. Lines along a curve go to the sheet as they are written now, as the steps of a form already did.
+
+## 2026-12-28 — Regent anywhere hears you, not the room
+
+In the version after `20261228a`. From the owner's call that morning: 16 of 59 answers were cut off by other voices in the room.
+
+- **A television or somebody else in the room no longer cuts him off.** He tells your voice from others by how loud it is at your microphone, and a question asked with the keys held never taught him that. Every voice got through, and the first one then even counted as yours. Now a held question tells him, and a voice has to be about as loud, while he speaks, while he thinks and afterwards.
+- If you lean back and he misses you, hold the keys for the next question: he learns your loudness anew.
+- The log says why a voice did or didn't cut in, in numbers, never in words.
+
+## 2026-12-28 — Several Regents at once, and dots without a graphics card
+
+In the version after `20261228a`. Both found by GitHub's Macs.
+
+- **The App, the terminal and messaging can start at the same moment.** In a new home, or after an update that changes the database, one in ten died at that: each wanted to add the same column. They wait for each other now.
+- **The dots are there without a graphics card too,** in virtual machines and over remote desktops. They stand still there. The page was plain before.
+
+## 2026-12-28 — Dropdowns that show all of it
+
+In the version after `20261228a`.
+
+- **A voice has its name on one line and what it is like on the next.** Long descriptions ran out of the list on the right, and the field lost its arrow. In every dropdown of the App a long line wraps now, and the closed field ends in dots.
+- **Lists have a scroll bar,** as slim as the others, when there is more than fits.
+- **Escape closes an open list** and no longer the whole of Settings with it.
+- **A voice for paying customers is called that.** ElevenLabs refuses its library voices on the free plan, and Regent said the account was out of credit.
+- The hands compile without a warning on Linux and Mac again. The checks there stopped at helpers only Windows uses.
+
+## 2026-12-28 — Hands that get everyday things right
+
+In the version after `20261227e`. Measured on the ChatGPT plan with GPT-6 Luna, each time by what really happened on the screen. The numbers are in the Skydive plan.
+
+- **Forms, dropdowns, dates, sliders and tick boxes are set in one step each,** in 20 to 600 ms, and read back. He used to open them, press letters and count arrows. Six dropdowns that are all called "Size" are told apart by where they are.
+- **Bold words, lists and links arrive formatted** in a mail or a document, in one step. What you had copied is on the clipboard again afterwards.
+- **He signs by hand.** A name is written in handwriting into the box for it, in any app.
+- **"Ben" becomes Ben's address.** When typing opens a list of suggestions, the only contact in it is taken. With several he looks before he goes on. The click after it used to land on that list, and the subject went into the address.
+- **Steps begin while he is still writing the plan,** and the next look comes with the step. A second model that described the picture to him took up to 9.8 seconds and is no longer asked when his own model can see.
+- **He doesn't call a thing done that isn't.** A field you named and he never touched, words that landed in another box, a name that wasn't taken: he finds out, and does the rest before he speaks.
+- **A click stays in the window in front.** "Large" was found in a window behind it, and a "to" in the text of a notification was taken for the field To.
+- **"Bring X forward" works with a part of the window's title,** and a file is renamed to "final.txt", no longer to "final.txt.txt".
+- **Settings pages open directly:** "show me the display settings", also by the name Windows gives them (`ms-settings:display`).
+- **A box that comes up without a name can be set,** as when a file gets a new name. He is told which box has the keyboard, and no longer has to look twice.
+- **What isn't there any more isn't clicked by its place.** A click on "Folder" in a menu that had closed went to what lay behind it. He stops and looks again. An open menu is no longer clicked shut, and a list that is open already can be set.
+- **A list can be named by its row:** "the Size of Dark roast".
+- **An app he opens is waited for** until it shows more than an empty window. Words typed before that were lost.
+- **Keys that change nothing end the list of steps after four.** Fifty more went into a game that was stuck.
+- **Fast mode really is faster on the ChatGPT plan.** The word for it was accepted there and did nothing: 56 tokens a second with and without it, 83 now. It also uses up more of the plan, OpenAI says, without saying how much.
+- What he does on your screen gets no card on the board any more.
+- `regent doctor` says that your ChatGPT plan needs no key. It called it a "local provider" with the address "?".
+- A drawing along curves ended the call: it was taken apart without end. It is drawn as smoothly as the screen can show it.
+
+## 2026-12-28 — Deleting a chat deletes all of it
+
+In the version after `20261227e`.
+
+- **What Regent kept of a chat for himself goes with it:** the copy he goes over afterwards to learn from it, and the summary he remembers of it. Both stayed. What you asked him to remember stays, wherever you said it.
+- An open chat that you delete isn't gone over once more when Regent closes.
+- The first part of a long chat that went on in a second one can be deleted. That ended with a database error.
+- Copies made by older versions are not marked with their chat, so those stay.
+
+## 2026-12-28 — A Mac window that looks like one
+
+In the version after `20261227e`.
+
+- **On a Mac, Regent's window is a Mac's own:** round corners, a shadow, and the three round buttons on the left. It had square corners and Windows' buttons. The menu makes room for them.
+- **The icon fills its place in the Dock.** It stood small on a plate the system adds to icons of another shape.
+- **What goes wrong in the main window is kept in the log.** Only the small window of Regent anywhere did that, though the App said it of all of them. It waits for the engine at the start and tries again.
+- Video tests draw on a Mac: a window of 64 pixels never does there. Two tests no longer depend on a free port or on a lock that was cleaned away.
+
+## 2026-12-27 — Pictures from a real Mac, and one Bun everywhere
+
+In the version after `20261227e`.
+
+- **A Mac of GitHub's takes pictures of Regent,** page by page, with made-up chats and a pretend model (`mac-pictures.yml`).
+- **Regent is built with Bun 1.5.0** (1.3.14 before), and the checks on GitHub run the same one. They ran whichever was newest. `regent` starts in about 120 ms instead of 175.
+- Regent names the page Safety by its name. Some sentences still said "Settings → Security", which is gone. The ones about the sandbox name the command too.
+
+## 2026-12-27 — What two strict reviewers of the terminal and the App found
+
+In the version after `20261227c`.
+
+- **The bug report has no chat text in it.** What Regent learned from a chat stood in his log, and the log goes along with `regent debug` and the App's report. It isn't written there any more, and older logs are cleaned on the way out.
+- **The auto-approve warning in the terminal is always right.** It was read once, at the start, and stayed wrong after `/auto on` or `/auto off`.
+- **`regent doctor` tries the model.** "All checks passed" was said with a key that the provider refuses.
+- **Setup says what a key is and where to make one,** and warns when what you paste doesn't look like one. "Your ChatGPT plan" is the second line of the list: it opens the sign-in and needs no key.
+- **Errors name a command in the terminal,** and no longer a page of the App.
+- **Up and Down give your draft back.** `exit`, `quit` and Ctrl-D twice leave the chat.
+- **Tables fit the window in the terminal:** a long cell goes on below itself. Links and quotes read as such. A long paste shows the lines around the cursor and says how many more there are.
+- **`regent gateway setup telegram` says where the token comes from and asks for it.** It only told you to pipe one.
+- Steps and questions in the terminal chat are in words: "Run a command", not `terminal`. A chat that can't be opened says why and ends. 📌 stands only at what you pinned.
+- `regent soul clear` and `regent about clear` ask first. A task that no agent has says so when you start it.
+- **Safety: "Let him click and type without asking"** replaces a switch that read the wrong way round: switching it on made him ask less. With Auto mode on, the same switch is "Ask before what can't be undone".
+- **"Continue with ChatGPT" stands first for somebody without a model,** in the App too. It was two clicks away, on a page called API keys.
+- **A Create request opened under Chats shows your own words.** Regent's instructions to himself stood in your bubble.
+- **The App builds on a Mac again.** The see-through layer for his pointer needed a switch that was never turned on.
+- **In a small window the menu says its names** when you point at a sign or reach it with Tab, and Search stays in it.
+- Escape on Knowledge graph closes what is open and no longer the page. Settings, Voice no longer begins with "Voice is disabled". Times follow the language you picked. A card that waits for your yes is read out by a screen reader.
+
+## 2026-12-27 — Calls that let you finish, and a Regent who stops when you speak
+
+In the version after `20261227c`. From the owner's evening with it.
+
+- **He no longer cuts you off.** 200 ms of quiet ended your turn as soon as the words read like a whole sentence. Now the words decide: all said, about half a second; a pause to think ("open Paint and…"), a second and a half. He begins to think at the first pause, so the answer is hardly later.
+- **He stops at the second word that is yours,** while you are still talking, and hears the rest as an ordinary turn. He used to talk on in a low voice until you had finished and the words were known. "Mm-hm" and "yeah" don't stop him, and a noise gives him his voice back after a second.
+- **"Hey Regent" hears the question.** Its microphone closed after the phrase, and what you said while the call opened was lost: it just listened. It stays on now until you have asked, for ten seconds, and the call opens behind it.
+- **Fast mode reaches the ChatGPT plan.** It was switched on and never sent (and still did nothing there until 28 December). A plan or model without it is asked once and then left alone.
+- **Regent anywhere and Butler answer with the model you chose.** Another main model picked in Settings or by the message box moved only the chats.
+- A 3D model is looked for three seconds at most, and while that site doesn't answer you get a moving picture.
+
+## 2026-12-27 — More exact hands
+
+In the version after `20261227c`.
+
+- **He knows what can be pressed.** Each look at a window also brings the names of its buttons, fields and lists from Windows, which are greyed out or on, and where a sheet for drawing begins and ends. The house drawn past the edge of Paint's sheet came from guessing.
+- **What he has drawn is looked at before he speaks of it,** part by part, and what is missing is drawn again.
+- **What he types is read back.** A box that reads otherwise is put right. Longer text goes in as one piece, through the clipboard, which gets back what you had copied. If that can't be given back exactly, it isn't touched.
+- **Faster steps.** The strokes of a drawing follow one another at once, and the pause between other steps is a little shorter.
+- A window that Windows doesn't want to bring forward is asked in two more ways.
+
+## 2026-12-27 — Ruth, new lists, and a clock
+
+In the version after `20261227c`.
+
+- **Regent's female counterpart is called Ruth.** Pick her in Settings, Appearance or Voice: her face and her voice, her name when you ask for it, and "Hey Ruth" as well as "Hey Regent".
+- **Dotted Regent on new chats has eyes** right after you switch him on, stands in the middle, and is cut under his glasses, not through them. If you picked Ruth, it is she.
+- **Every drop-down has a list of Regent's own,** with a tick at the chosen one. Keys, typing to search and screen readers work as before.
+- **A time is picked on a clock:** hours inside, minutes outside, two clicks. A day is picked on a small month. Both can still be typed.
+- **Pictures on your ChatGPT plan,** made by OpenAI's own Codex program if it is on this computer: Settings, Image, video, sound, or `regent generation image chatgpt`. They cost nothing extra and use some of the plan's Codex limit. No ChatGPT plan makes video.
+- "Saved" beside a model was cut to "S..". It stands above now, whole. A pop-up near an edge turns to the other side, and a press on a label in it counts.
+
+## 2026-12-27 — A trail of who allowed what
+
+In the version after `20261227c`.
+
+- **The log says who allowed and changed what:** each yes and no with the tool, the reason and whether a person or Auto mode said it, and each change of a setting, key, connector, memory, agent or job, with its name and never its value. In the App under Settings, Logs, "Permissions and changes"; in the terminal with `regent logs --safety`.
+- **Errors of the App and crashes of the terminal are kept too** (`regent logs --cli`). They only stood on the screen.
+
+## 2026-12-27 — What a strict review of the code found
+
+In the version after `20261227c`. Two of these could have been used against you.
+
+- **A document can no longer place a file outside its folder.** The name of a picture inside it was used as it was written.
+- **No program is started from the folder you happen to stand in.** A downloaded project could have brought its own.
+- **What a page or a mail asked for is asked about, also in Auto mode:** deleting, sending, new schedules and scripts for other apps. A yes from a moment ago doesn't cover it, in messaging apps either. A scheduled job's own text no longer counts as your word.
+- **Keys are hidden to their last letter** in logs and answers, also logins inside a web address. Asking Regent to save a key shows a card without the key.
+- Connectors: Regent's own server speaks today's form of the protocol, and notices that come before an answer no longer end the connection.
+- Three libraries with known holes are updated. The ones nobody looks after any more are listed in `docs/backlog/unmaintained-libraries.md`.
+- The tests of the messaging app no longer read the settings of whoever runs them.
+
+## 2026-12-27 — One meaning for "profile", and the rest of the second review
+
+In the version after `20261227c`.
+
+- **A profile is who you talk to, in the terminal too.** `regent profile` lists, makes and switches them, as the App's Profiles page does. A separate Regent with its own keys and chats is a *space* now: `regent space create work`, `regent --space work`. The older words `persona`, `--profile` and `-p` still work.
+- **"Should Regent remember this?" is asked in the terminal chat too,** when nothing else is going on. "Ask me later" stands first, so an Enter meant for a message decides nothing.
+- **The skills have names and descriptions for people, in all nine languages.** "Ffmpeg" is "Video and sound editing".
+- **`regent sandbox` says in plain words where commands run.** How it works is behind `--details`.
+- `regent config list` also shows the settings of swarm, chat, messaging and pictures. The constitution is no setting, so it isn't listed.
+- `regent ask` on a Regent without a model says that none is set up, and no longer names one that nobody chose.
+- Without git, the terminal says that git is missing. A word it doesn't know ends as an error, also with `--help`.
+- Slides are shown whole. File paths in the steps have no `\\?\` in front.
+- A new Regent's log no longer starts with twenty lines about its database.
+
+## 2026-12-27 — Plain words in Settings, and tasks you can correct
+
+In the version after `20261227c`. The leftovers of the second review of the App.
+
+- **The numbers nobody needs to touch are on one page, Advanced,** in plain words. They stood on Chat, Memory and Model, some three times. The page about memory shows only memories.
+- **A task on the board can be corrected:** its title and its details, in the App and with `regent kanban edit <id> "<new title>" --details "…"`. While an agent works on it, you stop it first.
+- **An agent's model is picked from a list.** It was a text field that took any word.
+- **Names read like names.** "Aunt Emma" stays "Aunt Emma" on every page, and an agent or a connector may be typed with spaces.
+- **Connectors in plain words:** what each one needs ("a developer account", "a program on this computer"), and what happens after you add it.
+- **`regent tools list` says in a few words what each tool does.** It printed the instructions meant for the model.
+- The sandbox's technical details and the list of all messaging keys are folded away. Settings, Messaging has a button to the Messaging page.
+
+## 2026-12-27 — Small things from the second review
+
+In the version after `20261227b`.
+
+- **Create keeps an idea that made nothing yet.** Its start page says "Not finished yet", with "Go on" and "Dismiss". It could only be found among the chats, under another name.
+- **"Use this computer" starts with three plain steps for Ollama** and a button to get it. The other servers are folded away. An address that isn't whole is refused with a reason, and a click into the field picks all of it.
+- **Skills start with the everyday ones;** the programmers' stand last, in a group of their own. A search for "git" no longer finds "digits".
+- Teal words and links are easy to read in light mode, and so is the time of the chat you are in.
+- The arrow to the end of a chat goes when there is nothing below. The editor says why it takes no typing while Regent works. The messaging panel in the bottom bar has a title. The words over the picked tasks have no dots behind them.
+- **A stand-in says its own name.** Asked "what model are you?", it named the model that had just failed.
+- In the terminal, error messages no longer start with "core:" or "store failure:", and a mistake in config.yaml gives one message, not two.
+
+## 2026-12-27 — The constitution stays out of sight
+
+In the version after `20261227b`. The owner's wish.
+
+- **No page, list or map shows Regent's constitution any more:** not the memory page in Settings, not the knowledge graph, not `regent memory list`, not the set-up in the terminal. It works as before: always on, and nothing can switch it off.
+
+## 2026-12-27 — Messaging says how to set up Telegram
+
+In the version after `20261227b`. From the second strict review of the App.
+
+- **Four plain steps stand where you add Telegram,** with a button to BotFather. Until now the page asked for a token and never said where one comes from.
+- **You say there who may write to your bot.** Before, that needed a setting that the page didn't show. The number works alone, and also as the bot writes it, "telegram:123".
+- Every other app has a button to the guide, which says what it needs.
+
+## 2026-12-27 — Tasks, tools, memory and Auto mode say what is true
+
+In the version after `20261227b`. From the second strict review of the App.
+
+- **"Work on tasks by themselves" leaves your own to-dos alone.** Turned on, it gave every task without an agent to Regent at once. Only tasks that have an agent start now, and the cost is named before you turn it on. The false sentence on the Kanban page is gone.
+- **Auto mode asks once** before it goes on, and "Auto" stands by the message box while it is on.
+- **The tools can be switched.** All 62 switches were dead, with texts written for the model. Now they work and carry plain names.
+- **Memory shows your memories,** and only those. A Forget that fails says why.
+- **A new task, job or agent keeps its words** when you look at another page.
+- The top left names the profile you talk to, with its picture. Artifacts finds the clips, pictures and sounds inside a set, and no longer lists Regent's own notes. The search in Settings finds "language", "font" and "password", and the words of your own language. The search in chats finds Chinese and Japanese words inside a sentence.
+- Safety no longer says that a command ran or was refused when none did.
+- `… | regent ask "…"` says so when nothing came through the pipe in time.
+- **The terminal shows what Regent remembered:** "✓ remembered: Sam takes the 7:40 train". `regent memory list` shows your memories, without his constitution in between.
+- An API key that doesn't look like one of that provider is asked about before it is saved.
+
+## 2026-12-27 — Removing Regent never takes a folder of yours
+
+In the version after `20261227b`. From the second code review.
+
+- **A folder that you named with REGENT_HOME or REGENT_BIN_DIR stays,** with everything of yours in it. `--purge` deleted it whole, `bin` and `versions` went even without it, and it stopped programs named in any .pid file there. Only what is Regent's goes now. A folder that the installer made for him alone still goes whole.
+- **The setup app refuses a folder with a `bin` or `app` of your own.** It took them, and removed them later.
+- `--purge` signs you out of ChatGPT first, and says where the sign-ins of connectors are kept.
+
+## 2026-12-27 — The first key works at once, and a chat waits for you
+
+In the version after `20261227b`. From the second strict review of the App.
+
+- **The first key you add is used.** Regent stayed on a model without a key, so the first message failed for everyone who doesn't use Anthropic. Now he takes a middle model of your first provider, or the first model of your own server or ChatGPT plan, and says which. A model that you chose yourself never changes. Without one, the message box says "Choose a model", and the guide comes back when you remove the only key.
+- **Leave a chat and come back:** the running answer is all there and its clock goes on, a question that waits is still there, and so is the reason why an answer didn't come. A question that nobody answered in time says so. All of that was lost.
+- **A half-written message stays,** per chat, with its files. Messages that waited for their turn go back into the box.
+- **Errors in your language,** with what helps beside them: "Add a key", "Choose another model". They were in English and written for programmers.
+- The message box is ready to type in, and the page goes to the message you just sent. Arabic and Hebrew run from the right.
+- `/version` and `/status` work. Looking something up with a / command no longer stops the answer that runs.
+- A background job that went well no longer shows in red, nor in a new, empty chat.
+
+## 2026-12-27 — The terminal chat can't freeze any more
+
+In the version after `20261227b`. From the second strict review of the terminal.
+
+- **An emoji and one Backspace froze the chat for good.** An emoji is one character now, for Backspace, Delete and the arrows. A message the engine can't read gets an answer. And Ctrl-C always gets you out, also when the engine doesn't stop. Delete deletes what is after the cursor.
+- **`/new` and `/clear` start a new chat.** They only cleared the screen, and the old conversation went along to the model.
+- **`@` shows your files and folders** as you type, with a web page, your git changes and your last commits. Keys are never offered.
+- "yes please", "ok" and "go ahead" are a yes when Regent asks to run something. Other words are a no that says why, and they stay on the screen. A step you said no to no longer "hit a snag".
+- **`regent keys set GROQ_API_KEY` asks for the key** and hides it. The messages that name this command are right now.
+- **Setup is honest:** without a terminal and without `--provider` it changes nothing (it replaced a working model). An address where nothing answers is said, and it isn't "complete". For a server on this computer Regent no longer tells you to check the internet.
+- `regent about clear` clears all of it, and says what went. It kept your name and preferences.
+- `regent cron run` on a paused job runs it once, and it stays paused. It says when a job can run: while the App or a chat is open, or with `regent cron autostart`.
+- A forgotten value is refused (`--agent needs a value`). The start of a name says what you meant: "Did you mean "Buy milk"?". `regent code` without a terminal says to add `--yes` and ends with an error. `regent ask … | head` ends quietly. The chat obeys `NO_COLOR`.
+
+## 2026-12-27 — What the second review found in the code
+
+In the version after `20261227b`.
+
+- **"Edit" and "Try again" take back only what you see.** After a background job had reported, they could cut one message too many.
+- **The emergency stop also ends work that goes on by itself:** rounds towards a goal, scheduled jobs, background jobs and tasks from the board. Those could start the next step after you had stopped him.
+- **ChatGPT plan:** closing the App while the sign-in is being renewed no longer signs you out. "Another account" (in the terminal `regent providers login chatgpt --another-account`) signs in with a different one. If OpenAI doesn't confirm a sign-out, Regent says so, with where to end it.
+- **OpenRouter models with short answers work again.** Regent asked for up to 32,000 tokens, and a model that gives fewer was refused as "not found".
+- `regent providers remove` also refuses while calls, pictures or messaging run there.
+- An answer that you stop while he sums up keeps its words. His own notes to himself no longer show as your message.
+
+## 2026-12-27 — "Should Regent remember this?" on calls too
+
+In the version after `20261227b`.
+
+- **On a call, in Butler and Regent anywhere, he asks aloud.** After his answer he says "Should I remember this?" with the sentence he would keep, and a card shows it. Say yes, or press "Remember". Only your own spoken yes counts, and only right after the question: talk about something else and nothing is saved. A long one isn't read out; it waits on the screen.
+- On Live AI models the card shows, without the spoken question.
+- The App and the voice server have to be of the same version (call protocol 13). The update brings both.
+- Tried with the real engine and voice server and a made-up model.
+
+## 2026-12-27 — The setup app's uninstall removes what starts at sign-in
+
+In the version after `20261227b`.
+
+- Uninstalling with the setup window left Regent's start-up entries behind. It takes them away now, only Regent's own, on Windows and Linux.
+
+## 2026-12-27 — "Should Regent remember this?" in the chat
+
+In the version after `20261227b`.
+
+- **The question comes where you are.** When Regent wants to remember something about you right after he read a page, a document or your screen, it isn't saved until you say yes. That question sat in Settings, Memory, where hardly anyone saw it, and ran out after seven days. Now it is above the message box of the same chat, with "Don't" and "Remember", also in Auto mode. It stays in Settings and in `regent memory pending` too. Tried with a made-up model in the App.
+- The rule itself hasn't changed: plain facts from your own words are saved at once, and what a page says about you never is without your yes.
+
+## 2026-12-27 — Your ChatGPT plan, and stand-ins followed to the end
+
+In the version after `20261227a`.
+
+- **Use your ChatGPT plan instead of an API key.** Settings, API keys, "Continue with ChatGPT", or `regent providers login chatgpt`. You sign in at OpenAI, in your own browser; Regent never sees the password. It is OpenAI's own way for open-source apps, on the Go, Plus, Pro and Business plans. The plan's models are then on the Model page, for chats, calls, agents and pictures. When the plan is used up, or you are signed out, Regent says exactly that. The sign-in is kept in your computer's key store. Tried so far against a made-up OpenAI only.
+- **Claude and Google don't allow that in other apps.** Some of their plans include monthly credit for an API key, and Settings says how to claim it. The reasons are in ADR-056.
+- **Regent goes down your whole list of stand-ins.** He gave up after two, so the end of a longer list was not reached when the first ones were refused. A model that is refused at once (not there, no credit, wrong key) no longer counts. Settings, Model names a stand-in that its provider says your key can't use.
+- **"What model are you?" gets an answer.** His instructions told him to say that he doesn't track it. Now they name the model he runs on, also after you switch in the middle of a chat.
+- **A stopped answer keeps its words.** Opened again, the chat only said "Stopped", without the part you had read. Regent knows where he was too, when you say "go on".
+- `regent providers remove` refuses while your main model or a stand-in runs there. `regent status` no longer says "open chats 0", which it always did.
+- Letters such as é, 你 or 🙂 no longer turn into "�" when the network cuts them in two.
+
+## 2026-12-27 — The terminal does what a terminal should
+
+In the version after `20261227a`. From the strict review of the terminal and the installers.
+
+- **Esc stops an answer.** So does Ctrl-C; with words in the box it clears them, and only an idle, empty box leaves. "Interrupted" is said once.
+- **Answers read as written:** lists keep their numbers, and code stands as a block with its language.
+- **Your chats have names.** `regent sessions list` shows the title or the first words and leaves out Regent's own chats (`--all` shows them). `regent --continue` opens the last one, `/resume` lists them to pick from, and a short id is enough.
+- **Setup** asks where your own model server runs and lists its models. A folder that can't be made gets one sentence and another try. Setup doesn't come up again when a working model is set, and without a key it says what is still missing.
+- The welcome fits a window of 80 by 24.
+- **For scripts:** `--json` works on every list. A mistyped option is refused, with the one you probably meant. `git diff | regent ask "review this"` works. `regent ask --help` lists the exit codes. In `regent doctor --json` three checks have new names: "engine", "Regent's folder" and "engine answers".
+- Scheduled jobs and tasks go by their name or the start of their id. When several match, they are listed and nothing happens.
+- A mistake in config.yaml is named with its line. `keys list` shows the keys you have; `--all` shows the rest.
+- **Installers:** they check your Linux before they download, ask before they build from source, unpack beside a running version and then swap, and never close your PowerShell window. The uninstallers remove what starts at sign-in, name your separate Regents, and say when something stayed behind.
+
+## 2026-12-27 — Copy, edit and try again, and a search that finds words
+
+In the version after `20261227a`. From the strict review of the App.
+
+- **Buttons under every message.** Copy on yours and on Regent's. **Edit** on yours: it opens in place, and sending it replaces what came after, with its files. **Try again** under the newest answer, and with its word under an error, so a failed message is one click. They show when you point at a message or reach it with the keyboard. The engine takes the turn back before the screen does (`session.rewind` with a message's id), and nothing goes if that message can't be found.
+- **"Search everything" (Ctrl K) finds chats by what was said in them,** and the pages of Settings by what is on them: "dark" finds Appearance. It knew twelve page names. A chat opens at the words that were found. "Find a chat" looks inside chats too. Opening Settings from this search works now.
+- A chat that no model could name goes by its first words, no longer "chat · 2d03bc".
+- A reopened chat says "This message got no answer" or "Stopped". It showed Regent's own note, as if he had said it.
+- **The / commands answer in words,** not in the engine's code. `/keys`, `/logs`, `/config`, `/memory`, `/providers`, `/mcp`, `/security` and `/voice` open their page in Settings; two of them said they needed a terminal.
+- **Steps have plain names,** in nine languages: "Make a document", not `create_document`. Fetching more of his own tools is no longer shown.
+- When the provider breaks (error 500 and up), Regent says it is their fault and what to do.
+- **Models go by their names:** "GPT-6.1 Terra", "Claude Sonnet 5.6", "Kimi K3.1 Pro", with the place they run beside them. The exact id shows when you point at one. An id Regent doesn't know stays as it is.
+- **Prices where you choose a model,** for OpenRouter, the one provider that publishes them: "GPT-6.1 Terra ($1 in, $5 out)", dollars for a million tokens. They come from its public list, asked at most once a day and without your key (`providers.prices`).
+- **Choosing a provider no longer picks a model for you.** It took the first in the list, which is the dearest.
+- **A local model server you added can be removed,** on the API keys page. Not while your main model runs there; Regent says so (`providers.remove`).
+- **Profiles can have names in any alphabet:** Андрей, 小明.
+- The knowledge graph calls Regent's own values by their name and doesn't count them as memories. A new person saw "18 memories".
+- Plainer words in the context pop-up, on Settings, Workspace (which now shows the folder that is really used) and Settings, Model. Skills and tools read as words, not as `file-names`.
+- On the Agents page, "Send back" opens in view, and the switch says that a task given there starts at once.
+
+## 2026-12-27 — The emergency stop works on calls too
+
+- **Ctrl + Alt + Shift + Esc stops Regent wherever he is working.** The App and a call each run an engine of their own, and Windows gives a shortcut to one program only. When the App's engine had it, the shortcut did not stop what Regent was doing on a call. Now each engine watches for it. (In the version after `20261227a`.)
+
+## 2026-12-27 — The terminal reopens a chat where you left it
+
+- **`regent sessions resume` shows what was said,** the last 40 lines. It opened with a welcome, as if the chat were new. A number that doesn't exist is called that, and no longer "couldn't reach the deacon".
+- A failed task on the board says why in plain words, not in the provider's code. (In the version after `20261227a`.)
+- When Regent's engine is missing, the terminal says to install him again. It told everyone to build him with cargo.
+
+## 2026-12-27 — Calls keep their model, and a limit is called a limit
+
+Found in the log of one evening of calls that began well and got worse.
+
+- **"Out of credit" with money left.** Providers set aside the price of the longest answer a request may get. Regent asked for 65,536 tokens each time, so a key that could pay for 65,278 was refused, and a few requests at once tied up the whole balance. He now asks for 32,000 (16,000 on a call), and when refused, once more for what the key can pay for.
+- **Three messages instead of one:** your account is empty, this key has reached its own limit, or your balance is tied up for a moment. Each says where to put it right.
+- **He goes back to the model you picked.** After one refusal a stand-in answered for the rest of the conversation. Now it answers only while yours can't: 5 seconds, a minute, and longer only if yours stays down. An error is told about your model, not about the last stand-in.
+- **Your main model is no longer overwritten.** Each start saved the model for calls as your main one, for chats too. Calls have their own (Settings, Voice), and it stays when you change the other.
+- **A deleted key hands over at once.** If a setting named key 2 and you delete it, your next key for the same service is used, from the next message. Never another service's.
+- **The API keys page keeps its list when something fails,** and says what failed. Removing a key asks first. **Check** on an OpenRouter key says whether it works and how much of its own limit is left. It costs nothing.
+- **No more "please share your screen" again and again.** Regent had handed the job to a background worker, which could never see what you had shared. Now it sees what the call sees, and he does things on your screen himself.
+- **Reading the screen takes about 2 s and is no longer cut off.** The picture model thought about every second picture first. For "where do I click" it still may, and when that takes long, a second quick try runs beside it.
+- **Your first and last words are heard.** The microphone opens when you press Ctrl + Alt, not a quarter of a second later, and the word you are saying when you let go is recorded to its end. A shortcut such as Ctrl + Alt + T is forgotten at once.
+- Create says when nothing was made, instead of "Making your creation" for ever.
+- **No model yet? Regent says so,** in a new chat and in both model menus, with a button to add a key and one for a model on this computer. The menus were empty and the first message ended in a long error.
+- **Removing Regent never takes your own files along.** Setup accepted any folder, also one with your files in it, and "remove everything" later deleted that folder whole. He now gets a folder of his own inside it, and both uninstallers leave a folder alone that may hold other files. The setup app checks the folder first.
+- **Text you typed on the Profiles page stays** when you open another page before saving.
+- An agent's name can be typed with a space (it becomes a dash), and what is wrong shows beside Save. A double click on Delete no longer deletes at once. "Stopped." is one quiet line.
+- **About** says what leaves your computer, the licence, and where to find the source, the news and a place to report a problem.
+- "Gateway" is called Messaging everywhere in the App, as in the menu.
+- Settings, Gatekeeper says when its account is empty.
+- An idle chat is no longer saved again every minute.
+
+## 2026-12-26 — Regent anywhere waits less
+
+Measured on an evening of real calls. The model needed 1 to 3 s for each answer. The rest was waiting that nobody needed.
+
+- **Skipping through a video is quick.** "Skip ahead a bit" pressed the arrow key 20 times and waited a second after each, because a playing video never holds still. It took 23 s. Keys that only move something now follow one another at once, and "20 times right" is one step.
+- **A screen that never holds still is waited for once,** not again before every step.
+- **He says something while he works, with an online voice too.** Only the voice on your computer did that, so with an online one a long task was silent to its end. His short lines ("One moment.") are made beside the task, one at a time, so they never hold up the answer. Each costs about a dozen characters with your voice service, once per start.
+- **Your last words are already heard when you stop.** Regent listens along, but he only trusted what he had heard in a room that was almost perfectly silent. With a fan or a street outside he listened to everything again, half a second each time. He now measures how loud your room is. A soft last word still counts.
+- **Letting go of the keys costs less of your last word:** at most 43 ms and not 85.
+- **No board card for things done on your screen.** Opening, clicking and skipping each began with a card on the board, which cost one more model answer.
+- He uses his own hands for keys and windows, and a script only for what they can't do. A script took about 3 s.
+- The engine's log now says how long each tool and each screen step took. Names and times only.
+
+## 2026-12-26 — Scheduled jobs can do everything a chat can
+
+You could always ask Regent to schedule something, by voice too. What he could do when the time came was another matter.
+
+- **A scheduled job now has all his tools:** your connectors, your apps, the screen, files, documents and the board. It used to have only the basics.
+- **With Auto mode on, a job no longer stops for permission.** It was refused everything that asks, in Auto mode too. With Auto mode off, he leaves those steps out and says which ones.
+- **A job may take 45 minutes** and not three, and a long one no longer holds up the others. Your 8 o'clock reminder comes at 8.
+- What still needs you: spending money, what can't be undone if you asked to be asked, and anything a web page or a mail wants from him.
+- You can also ask for weekdays or a cron line in words, such as "every weekday at 7:30".
+- **"In two hours" means once.** It was set up as every two hours. "Tonight at eight", said at a quarter past, is now called tomorrow and not tonight. `in 2h` and `once 2026-12-30 09:00` work in the terminal too.
+- **Tell an agent something while it works.** Open its task, or the agent on the Agents page, and write "use grams, not ounces". It reads that before its next step. In the terminal: `regent kanban tell <id> "<words>"`. Before, you could only stop it, or send the finished task back.
+
+## 2026-12-26 — Look inside everything Regent made
+
+The Artifacts page now shows PDFs page by page, Word files on their paper, Excel files with their sheets, totals and charts, and PowerPoint slides. Clips and sounds play there, and you can jump to any place in them. Markdown, tables, web pages and code have a switch, "Preview | Raw": Raw shows every sign with line numbers and a copy button.
+
+- **In a chat, too:** every file an answer made stands under it as a card. Clips and sounds play right there, and one click opens the same preview. The cards are still there when you open the chat again.
+- The window for a file is bigger, documents can be zoomed, and each file can be opened in its own app or shown in its folder.
+- Word, Excel and PowerPoint are shown in a simplified look, and the page says so. Files that can't be shown, are locked or are damaged say why.
+- Everything happens on your computer: no script in a file runs, and a preview loads nothing from the internet.
+- **LinkedIn is in the list of connectors.** LinkedIn has no MCP server of its own, so it signs in through Zapier. Regent can then publish posts and company page updates for you.
+- **The frosted glass stays frosted in full screen**, also when the Start menu or the Snipping Tool is in front.
+
+## 2026-12-26 — Quicker calls, and Regent carries on by himself
+
+- **Regent no longer stops when you touch your computer.** Any key, click or scroll used to pause him, even Ctrl + Alt to talk to him, and he then asked whether to go on. Now talking to him, scrolling and the volume keys never count. After a real key or click he waits until you let go, looks at the screen again and finishes by himself. He asks only if you keep using the computer for a minute.
+- **Many steps in one go on your screen.** Regent sent one click or key at a time and asked his model again after each, about 2.3 s every time, 13 to 36 times for one task. He can now send the whole list, such as "click the field, select all, type, Enter". Every step is still checked on its own, asks you where it has to, and the first surprise ends the list.
+- **Fast mode.** A switch in the effort card, in Settings under Model, and `regent model fast on`. Answers then come from your provider's fast queue, at a higher price: OpenAI, OpenRouter for models that have it, and Claude Opus 5.5 and Fable 5.2. The switch says so when your model has none. A full fast queue never costs you the answer: Regent asks again at the normal speed. It counts for his looks at your screen too.
+- **On a call he answers sooner.** Where you left the effort at Default, a call now asks for a quick answer, and for a thorough one as soon as a step fails. Measured with GPT-6 Luna on OpenRouter, time to the first word: 3.0 s before, 1.8 s now, 0.65 s with Fast mode on. In twelve spoken requests he picked the same tools as before.
+- **Effort and Thinking work for models on your own computer** (Ollama, llama.cpp, vLLM, LM Studio, LiteLLM). Until now neither reached them. With Thinking off, a small model on Ollama answered in 0.4 s and not 2.7 s. A model that can't think at all still answers.
+- **Butler draws nothing when you only say hi.** "I'm good, how are you?" counted as a question to explain, and his own answer came back in boxes.
+- **"Where is Japan right now?" shows Japan.** Regent looked up "Japan right", which is a tiny place. "Where's Japan at", "where exactly is" and "where in the world is" work too.
+
+## 2026-12-26 — Your board, your commands, your logs
+
+- **Pick many tasks at once in Kanban:** hold a card, or press Select. Delete the picked ones, or all of them by typing "delete all".
+- In the terminal: `regent kanban remove <id> <id>` and `regent kanban clear`.
+- **Regent can delete tasks when you ask him,** after your yes. He used to say he couldn't.
+- **No more stale tasks.** A task Regent takes on himself closes with his answer. If he is stopped it goes back to "To do", and one that nobody finished for twelve hours is no longer "working on it".
+- **A Run button on commands Regent gives you.** It runs them in a terminal right under the message.
+- **Settings, Logs:** what Regent wrote down about his own work, with a search and a filter for warnings and errors, for every day, the voice and your messaging apps. In the terminal: `regent logs --search "words" --level error`.
+- **Pick a model on this computer for Jev** on the Gatekeeper page. It was hidden under API keys. In the terminal: `regent gatekeeper local`.
+- **Search all tools when you set up an agent.** The groups are still there.
+- **"Skills" is "Skills & Tools"** in the menu.
+- **Butler's character changes his face and his voice together,** in Appearance and in Voice, for every voice provider that has both.
+- **The effort card is quiet:** Thinking, Fast mode and Swarm are folded behind "More", one line each, with no scroll bar.
+- **The frosted glass stays** in full screen and when the Start menu or the Snipping Tool is in front. Windows drops it for a window that isn't active.
+- **The voice program sleeps at the start** and frees its memory five minutes after a call. "Keep the speech models ready" is off unless you want it.
+- Steps in a chat say what they did, such as which task was deleted, and not only "kanban".
+- When your provider's credit runs out and you add some, Regent notices with your next message.
+
+## 2026-12-26 — Set up a scheduled job in a pop-up
+
+- **"New job" opens a small form** on the Schedule page: what Regent should do, and when, such as every day, weekdays, chosen days, every few minutes or hours, once on a date, or a cron line. A line in plain words tells you when it runs next. "Ask in a chat instead" is still there.
+- You can change a job later. Each one shows how often it runs, whether it is running now, and what came of it: read Regent's answer there, or see that it failed and why. Removing a job asks first. `regent cron list` shows the same.
+- **Daily reminders ring at the time you said again.** They could be hours off. If you set a daily reminder earlier, check its time on the Schedule page.
+- Jobs for weekdays, chosen days or a cron line can't be read by an older Regent, so update the App and the terminal together.
+
+## 2026-12-26 — Prototypes that work
+
+- **A prototype in Regent Create now behaves like the real thing.** Before, it was a row of screens with links between them. Now lists add up, forms check what you typed, tabs, filters and dialogs work, and messages come and go. Export it as HTML and you have one file that works offline in any browser.
+- **The preview no longer holds a prototype still.** It ran on the clock made for videos, so timers never fired, forms never sent, nothing was remembered and every date was 1 January 2026.
+- **Regent tries every button before he shows you a prototype.** He clicks each one, and is told which do nothing, cause an error or would load the page again, so he can finish them first. If something is still dead, the Create page says so.
+- The row of screens under the preview follows you when you click a link in the prototype.
+- A link drawn as a button keeps its own text colour. The built-in style kit used to overrule it, which could leave dark words on a dark button.
+
+## 2026-12-26 — Agents remember, work side by side, and a swarm has a number
+
+- **Agents have a page of their own.** At the left who there is and what each one wants from you, at the right its tasks, its memory and its set-up. Tools are picked in groups you know, such as Files or Web search. The agents' part in Settings and on the Profiles page is gone, as it was there twice.
+- **Kanban has a page too:** every task for you and your agents in five columns. Drag a card to move it, or open it and move it without a mouse. An agent's card dropped on "Working on it" is done at once.
+- **Your agents keep notes.** What an agent learns in a task, and what you say when you send a task back, it reads again before the next one. You can read, add and delete its notes. If it read a web page or a mail first, its note waits for your yes. `regent agents memory <name>`.
+- **You see what became of a task.** The result used to be thrown away. Now it stands on the card, with the steps while the agent works. Accept it, or send it back with a few words and the agent does it again. Stop works from any window.
+- **Several agents work at the same time,** one task each. A task you start is done now, also while agents don't take tasks by themselves. In the terminal, `regent agents task <name> "<what to do>"` does it at once and shows the result.
+- **A task you give an agent in the chat is done.** It used to wait for a switch that is off by default.
+- **Swarm: how many agents share one request.** Turn it on in the effort card over the message box, in Settings under Model, with `/swarm on` or `regent swarm on 6`, and Regent splits bigger requests between that many agents at a time (2 to 20). Ultra uses the same number. It was always three before, and agents that started agents were not counted.
+- A task an agent was working on when Regent was closed no longer stands in "working on it" for ever.
+- `/agents edit` in the App emptied everything you didn't name, and `/kanban review` put a card in a column that doesn't exist. Both work now, and `/kanban` shows a list instead of raw data.
+
+Tested with a pretend model, in the engine, the terminal and the App's pages: six agents at once with 6 set, two with 2. Not yet tested with a real model.
+
+## 2026-12-25 — Messaging has a switch, and the same mind everywhere
+
+- **Turn on "Answer in my messaging apps"** on the Messaging page and Regent answers there, also while the App is closed. The page says whether it runs and, if not, why, such as "Telegram refused the key". `regent gateway start` and `stop` do the same, and Regent can start when you sign in to Windows, macOS or Linux.
+- **Your messaging apps use the same model, keys and settings as the App.** They kept a copy of their own, read once at the start. A change now counts from the next message. If you want, they can have a model of their own (Messaging, or `regent gateway model`).
+- **Discord works as a real chat**, and Slack, WhatsApp and Messenger can be connected: their address check was never answered, so nobody could finish it.
+- WeChat and WeCom no longer lose about half of the encrypted messages. Jira, Azure DevOps and Trello no longer answer their own comments.
+- Long answers arrive in parts, and a message that could not be delivered is noticed, also when the other side says "OK" and means no.
+- **When Regent wants to do something risky, he asks in the chat:** with buttons in Telegram; elsewhere you write "approve" or "deny".
+
+Tested against pretend servers for all 18 platforms, and with the real programs for Telegram. No real chat account has been used yet. What is still missing is in the platform check.
+
+## 2026-12-25 — The terminal says what is true
+
+- `regent security` said the mouse and keyboard were off while Regent could use them. It now says what he can do, in words and not in names of variables.
+- `regent model set` took any word as a model. A name that is on none of your lists is refused, with a hint how to write it.
+- `regent status` named a model nobody had chosen on a new computer. It now says "none yet" and how to choose one.
+- `regent tools` shows one whole sentence for each tool, and `regent logs` the newest lines, readable. `regent logs --all` shows everything.
+- **A main model saved in any way reaches the open chat.** `regent config set agents_defaults.primary.model` was saved and waited for the next start.
+- Claude Opus 5.6 and Sonnet 5.6 are on the lists, and a new Regent starts with Sonnet 5.6.
+
+## 2026-12-25 — Profiles are Profiles, and Agents are Agents
+
+Regent used "agent" for two different things. Now each has its own name everywhere: in the App (all nine languages), in the terminal, in what Regent himself says and in the docs.
+
+- **A Profile is who you talk to.** Each one has its own character, its own picture and its own notes about you. Chats, memories, skills, tools, keys and the model are shared by all profiles.
+- **An Agent does tasks from your board.** Each one has its own instructions, its own tools and, if you like, its own model. It has no memory, and you don't chat with it.
+- **You can now rename and delete profiles, and give every profile and agent a picture:** a photo (choose it, drop it or paste it), one of the characters, or one you draw yourself. The terminal can do the same with `regent persona`, and takes photos as pictures. Deleting asks first. The main profile keeps its name and can't be deleted, and Regent can't delete a profile or change a picture on his own.
+- **Pictures sit in the middle of their cards**, at every size, and Regent's portrait is there at once.
+- **"Work on tasks by themselves"** is a switch on the Profiles page. It is off until you turn it on, because agents then use your models without being asked.
+- "Your limits" is now called **Constraints**.
+- The page costs less while you look at it: the characters used to make the App lay out the whole page 17 to 33 times a second, now it is zero.
+
+## 2026-12-25 — Settings that do what they say
+
+Every control in Settings was followed to the place in the engine that reads it. These said "saved" and changed nothing until the next start, or never. They now hold from your next message, in open chats too.
+
+- **Switching off a skill that came with Regent** said "skill not found". It works for all 32 now, and so does switching it on again.
+- **Switching off a tool** changed the switch and not Regent, who went on using it. Now it is gone from every open chat, from his helpers and from scheduled jobs.
+- **The size of a chat, when it is shortened, how many turns are kept, and the limit per message** were read once, when Regent started. The limit can be left empty now, which means no limit; before, a limit once set could not be taken away.
+- **How often the schedule is looked at**, and **finding memories by meaning**, work at once in both directions.
+- **Scheduled jobs use the model and key you have now.** They kept those from when Regent started, so somebody who added a key during setup had jobs that failed until a restart. They follow your limit per message too.
+- **Agents on the board** start and stop working when the switch changes, and a task that has begun is finished.
+- **The size of the speech model** starts the voice server anew by itself, unless you are in a call.
+- "Saved" is said in your language, in place of an English line about config.yaml.
+
+## 2026-12-25 — What you approve is remembered
+
+- Approving a memory did nothing when Regent's short memory was full, and the message about it vanished at once. An approved memory is now always kept: in the short memory, or where Regent looks things up. The App and `regent memory approve` say which.
+- One kind of proposal was thrown away before it was saved. It stays until it is safe.
+
+## 2026-12-25 — You, on the knowledge graph
+
+- Your goals, preferences, habits, constraints and who you are were saved, but never on the map. They now hang together around "You", and a click takes you to where you can change them.
+
+## 2026-12-25 — A quicker, quieter App
+
+- **Menus and pages open with what they showed last time** and are brought up to date a moment later. The list of models, the pages of Settings, skills, tools, the schedule and the knowledge graph used to start empty each time.
+- **The list of models waited for servers that were not running.** For each one on your computer Windows needs up to 2.4 seconds to say so. They are asked all at once now and given up on after 0.4 seconds.
+- **Talking to a model on your own computer starts 0.3 seconds sooner** on Windows: `localhost` was tried the wrong way first on every new connection.
+- **The highlight in the sidebar and in Settings is moved by the graphics card alone.** It stood still while the page behind it was being built.
+- **The light that crosses REGENT costs nothing any more.** It kept 13 to 17 % of a processor core busy for as long as a new chat was open, also behind Settings. It looks the same: the pictures before and after are 99.9 % equal.
+
+## 2026-12-25 — The Gatekeeper on your own computer
+
+- The Gatekeeper, which picks the tools for a question sooner, can now ask **a small model on your computer** instead of Jev: with Ollama, LM Studio or llama.cpp. No key, no cost, and nothing leaves the computer, so there is nothing to agree to. Pick "This computer" under Settings, API keys, or `regent gatekeeper backend local`.
+- It can only be an address on this computer. An online provider steps in as a backup only when you pick one, and then the notice comes first.
+
+## 2026-12-25 — The first minutes with Regent
+
+- Every command took 2.3 seconds on a new computer, because it began to download the model for memory and threw it away. Now 0.3.
+- Without a key, Regent said that the provider "rejected the key". He says that there is none, and how to add one.
+- The bar at the bottom said "Voice ready" when an older voice server was running that the App can't talk to. It says so now, and what to do.
+
+## 2026-12-25 — Photos on slides
+
+- Photos in PowerPoint files were stretched to fill their box. They keep their proportions, and what is too much is cut off at the sides.
+
+## 2026-12-25 — The terminal, for somebody who has never used it
+
+Found by using it as a new person would, on an empty computer.
+
+- `regent setup` starts with the providers a new person can use, and says what each means for you: OpenRouter (one key for every company's models), Ollama (on your computer, free, no key), Claude, GPT, Gemini.
+- Typing "ollama" and Enter picked "ollama-cloud", which needs a key. A full name comes first now.
+- Pressing Enter on Anthropic took the dearest model. The recommended one stands first and says so.
+- With Ollama, setup shows the models you have, or how to get one.
+- Without a key, setup says that Regent can't answer yet, and how to add one.
+- `regent help` says in plain words what each command is for. It was a list of subcommands.
+- A mistyped command gets two lines, "Did you mean `regent doctor`?", and not 90 lines of help that pushed the mistake off the screen.
+- `regent update` waits a moment for the engine to ask GitHub. On a new computer it gave up with "no cached release check yet".
+- Usage lines show the whole command (`regent kanban create <title>`), and the texts have no dashes and no "deacon" where the word means nothing to you.
+
+## 2026-12-25 — The / commands speak your language
+
+- The list that opens when you type `/`, and what the commands answer, follow the App's language: Filipino, Spanish, both kinds of Chinese, Japanese, German, French and Russian.
+- "1 messages" now reads "1 message", and a command nobody knows no longer shows a stray space.
+- A test compares the App's list with the engine's, so a new command can't be forgotten.
+- Still in English: the terminal, and the words inside the App's ready-made diagrams.
+
+## 2026-12-25 — The voice rests when nobody talks
+
+- **After 10 minutes without a call or a question, the speech models on your computer leave memory.** The voice server then holds about 0.04 GB instead of 1.2 GB, measured on Windows. An open call keeps them, also when nobody says a word.
+- **They come back when you hold the keys or open a call**, while you are still talking. The listener took 1.5 to 2.7 seconds and the voice 1 to 1.8. A question of a second and a half was answered as fast as without a rest.
+- A question of one second right after a rest was answered up to 1.4 seconds later. That can also happen to a longer one when Windows has to read the models from the disk again.
+- With an online voice or a live model picked, the voice on this computer stays out of memory until it is needed.
+- `REGENT_VOICE_REST_MINUTES` sets the time. With `0` the models always stay.
+- While he waits, Regent takes no processor time: 0 milliseconds in 20 seconds, measured on a laptop, for the engine and the voice server.
+
+
+## 2026-12-25 — Pills that glide
+
+- **Tap another pill and the highlight glides to it**, its front edge first, so it stretches on the way and settles on the new one. It works in every row of choices: the kinds on the Create page, the filters of Skills and Artifacts, the switches in Settings, the menu at the left, the list of Settings pages, and the panels under a chat.
+- On the black pills every letter changes colour right where the edge of the pill passes.
+- In the dark look the picked one of a switch is easier to see.
+- With reduced motion on, it changes in place.
+- "Built to serve" stands closer under REGENT, in the App and in Setup.
+
+## 2026-12-25 — The whole mouse and keyboard, the sound, the light and your windows
+
+On Windows, Regent can now use the mouse and keyboard in every way you can, and set a few things it could not reach before.
+
+- **Hold keys.** "Hold W for two seconds" keeps the key down, up to 30 seconds. Several keys go together too, such as W and the space bar, as in a game. The keys are let go when the time is up, when you touch the mouse or keyboard, when you press the emergency stop, and even when Regent is closed in the middle of it.
+- **Every click.** Middle click, triple click and the two buttons at the side of the mouse. Press and hold. Click or drag with Ctrl, Shift, Alt or the Windows key held, and drag with the right or middle button. Say "middle click" without a name and it clicks where your mouse is. Regent can also move the mouse somewhere without clicking, to open a tip or a menu.
+- **Windows go where you say.** "Move this window to the left half", "top right corner", "next monitor", "make it smaller", or an exact size. Regent checks where the window ended up and says so if the window keeps a size of its own. Dragging a window by its edge is easier too: the edge is only two pixels wide, and Regent now takes hold of it when it aims a few pixels beside it.
+- **Exact volume.** "Volume to 40", "mute", "turn the volume down by 20". Regent tells you the new level and the old one, as Windows reports them.
+- **Brightness.** "Brightness 60", "brighter", "dim the screen". It works on a laptop's own screen, and on external screens that listen to the computer. If a screen can't, Regent says so. On a laptop it takes about a second.
+- All of these sentences work without asking a model.
+- Nothing else about safety has changed: the same questions before it acts, the same emergency stop, and never into Regent's own windows. More ways to write Ctrl + W and Alt + F4 are refused now, because they could close the wrong window.
+- Tested on Windows with 920 checks and a real test window. Held keys, the new clicks and setting the volume or brightness have not been tried on a real screen yet.
+
+## 2026-12-25 — Bring your old chats from Claude Code and Codex
+
+- **Copy your old chats into Regent**, to search them and go on with them: Settings, Chat, Old chats, or `regent import claude-code` and `regent import codex` in the terminal. Regent shows what is there, by project, before he copies anything ([how it works](../others/import-chats.md)).
+- **You pick**: everything, a project, chats since a day, or single ones. A second import adds only what is new, and the newest import can be taken back.
+- What you said, what the assistant answered and what it did in short come along. Its hidden thinking, tool output and reminders don't. The files of Claude Code and Codex are only read.
+- **Keys and passwords are hidden on the way in.** Regent treats these chats as text from outside: he learns nothing from them by himself, and nothing in them can act for you.
+- Chats you went on with in Regent are never overwritten or removed.
+- The App lists your 1,000 newest chats instead of 200, with "Show older chats". Regent's own background runs no longer take up places in that list.
+- Tested with made-up chats only.
+
+## 2026-12-25 — The App in nine languages
+
+- **Filipino, Spanish, Chinese (simplified and traditional), Japanese, German, French and Russian**, next to English. Pick one in Settings, Appearance, Language; the App starts again in it.
+- Until you pick one, the App takes the first language of your computer that it knows.
+- Dates and "3 hours ago" follow the language too. A text that isn't translated yet shows in English.
+- What Regent answers has nothing to do with it: he writes in the language you write in.
+- Still in English: the replies of the / commands, the words inside diagrams, and the terminal. No native speaker has read the translations yet, so corrections are welcome (`src/regent-app/Desktop/shared/i18n`).
+
+## 2026-12-25 — Newest ONNX Runtime and Rust
+
+ONNX Runtime is the program that runs Regent's own models on your computer: his voice, his ears, memory search, cut-outs and reading text from pictures.
+
+- **Voice and ears run on ONNX Runtime 1.32.0**, the newest there is (before, 1.17.1). The build fetches it from Microsoft and checks it against a fixed fingerprint. Macs with an Intel chip keep the last one made for them.
+- **Hearing is as good as before**: on 90 public recordings, 1.77 % of the words were wrong, and 1.86 % with the old version.
+- The library around it, `sherpa-onnx`, is at 1.13.8 on purpose. From version 2 it can no longer work out how a word is pronounced, and Regent's voice would be silent.
+- **Memory search, cut-outs and reading text** run on ONNX Runtime 1.31.0, the newest their library offers. It allows only one environment in a program, so the three share one now (`regent-onnx`).
+- **Rust 1.101.0**, and building the voice part no longer needs LLVM.
+- A video made from a page whose animation follows the scrolling failed. It works.
+
+## 2026-12-25 — "Click Save": done before you look for the button
+
+- **Commands that need no model.** Say "click Save", "double-click Budget", "open Paint", "close this tab", "switch to Word", "type hello and press Enter", "select all", "undo", "maximize the window", "volume up" or "next song", and Regent does it at once. In test windows on a real screen a click landed 0.18 seconds after the words, and typing 0.16. Before, only scrolling, page down and undo worked without a model.
+- **He looks at what came of it.** If nothing changed, he says so instead of "Clicked it". Two buttons with one name, a button that is greyed out or covered, or one that isn't there: he says which, and presses nothing.
+- **Finding things is much quicker**: a button 0.1 seconds instead of 0.6, on a page with 3,000 links 0.06 instead of 0.9, closing a browser tab 0.3 instead of 5.4.
+- Switching tabs in older Windows programs only moved the highlight, and the page stayed. Fixed. A window that hangs is given up after a second.
+- These sentences are English for now. Names of buttons, windows and tabs work on Windows only.
+
+## 2026-12-25 — Ultra, checked from end to end
+
+- The agents that Ultra starts use the model you switched to, and leave out the tools you turned off.
+- One token limit covers a message, its agents and the shortening of a long chat. The number of tokens in the App includes the agents, and the App and the terminal show how many agents a step started.
+- Stop also ends what a command had started (on Windows, with the sandbox off).
+- Two agents that ask at the same time in a messaging app each get their own answer.
+- XHigh and Max have room to finish long answers with Anthropic's models.
+- "Hi" at Ultra starts no agents and costs what it costs at High.
+
+## 2026-12-24 — Biology diagrams, and seven more for computer science
+
+- **Biology, 49 kinds.** Cells and what is in them, how they divide, genes and how they are read and copied, families with a trait, the heart, lungs, kidney, brain, eye, ear and skin, nerves, muscles, antibodies, plants from seed to leaf, food webs, the carbon and nitrogen cycles, an epidemic and natural selection. They move: blood runs through the heart, a signal along the nerve, moths turn dark from one generation to the next.
+- **Worked out, not guessed.** Regent gives the numbers it was asked about and the drawing does the sums: how many copies a PCR makes, how many people an epidemic reaches, which children can get a trait.
+- **Computer science**: who gets the processor when, what a cache keeps, a tree of letters, a heap, a message through the network's layers, encryption with two keys, and a block chain.
+- One list now names every kind (`src/shared/contracts/diagrams.txt`), and a test compares it with what the App can really draw.
+
+## 2026-12-24 — Show Regent a picture on a call, and a man's voice by default
+
+- **Pictures and files on a call.** Drop one anywhere on the page, paste it with Ctrl + V, or press the paper clip in the bar. It waits over the bar until you speak or type, and your next words take it along. A picture then stands on the page while Regent talks about it. Up to 20 MB each; take one back with its cross.
+- **Live AI can do things now.** A live model used to only talk. What it knows, it still answers at once. For your apps and files, the screen, the web, reminders or Regent's memory it says "let me look", Regent does it, and the live model tells you the result. Regent acts on your own words, written down on your computer, never on the model's version of them ([ADR-052](../adr/ADR-052-a-live-voice-model-passes-work-on.md)). Diagrams, maps and pictures work on a live call too, and the call is kept in your chats. Tested with stand-ins for OpenAI, Google, Alibaba and LocalAI, not yet with a real account.
+- **You can talk over a live model**, and answer Regent's questions on such a call with a spoken "yes". Before, you had to stop it and tap the card. A model that is cut off, or that you left alone for a minute, still knows what the call was about.
+- **OpenAI switches its read-aloud voices off on 6 January 2027**, and names no replacement that reads a text word for word. Regent says so where you pick a voice, in the App and with `regent voice tts`. Until you pick another one, Kokoro speaks. For listening, OpenAI's new `gpt-transcribe` is the default now, because the older three end on 26 February. ElevenLabs ends its default voices on 31 December 2026, and Regent says so beside each of them. Voices of your own there stay.
+- **A man by default.** Until you pick a voice, Regent speaks as Michael, a man, and the face on a call is his. Before, it was a woman's voice and face. The live models speak with a man's voice too (Meridian or Cedar at OpenAI, Puck at Google, Aiden or Ethan at Alibaba), and so do NVIDIA, OpenAI, Deepgram and Cartesia until you pick one. Cartesia no longer needs you to pick a voice first. A voice you picked stays as it is. Change it in Settings, Voice; the face follows, or pick one in Settings, Appearance.
+- **Diagrams grow on a call too**, from the first part Regent writes. Put one away and it stays away.
+- **Regent knows all its diagrams now.** There is one list of every kind, which calls carry whole. Chats in the App get the common ones and look the rest up when they need them (the new built-in skill `diagrams`). The terminal and Telegram, which can't draw them, are not told. A test compares the list with what the App really draws.
+- In a small window a tall picture covered Regent's words. It keeps clear of them now.
+
+## 2026-12-24 — Diagrams in Regent's own dots, and many more of them
+
+Every diagram is drawn anew, in the dots the App's paper is made of. They stand on the page itself, without a box, and they are alive: dots breathe, signals run along arrows, a pendulum swings, a search walks through its tree.
+
+- **More kinds.** Mind maps, flow charts and all others stay, in the new look. New are formulas set as in a book, formulas taken apart like a folder tree (with what every part is worth), physics and chemistry that move, charts, plans, computer science, machine learning and AI, code that runs line by line, what changed in it, who imports whom, where the time goes, and a repo as a city. The numbers are worked out by Regent, not guessed by the model: a sort really sorts, k-means really finds its groups, a reaction says whether it balances.
+- **3D.** Globes, bodies, models, molecules, crystals, planets, surfaces and networks can be turned with the mouse or the arrow keys.
+- **They grow while Regent writes.** A diagram appears with its first part and fills up, in chats and on calls. Half-written text never shows.
+- **On a call**, the part Regent is talking about stands out, and a diagram that is too tall for the window moves to it.
+- **Mermaid** blocks, which many models write by themselves, become the same dotted diagrams. Mermaid itself only draws what Regent can't read.
+- **Full screen** from every diagram in a chat, with zoom and drag.
+- They follow the Appearance setting for the dots and "reduce motion": then they stand still. Only diagrams in sight are drawn.
+- Two fractions side by side now use a whole of the same size, so they can be compared.
+- `gsap` is no longer needed and is gone.
+
+## 2026-12-24 — Setup on Linux opens Regent, and exports ask Chrome twice
+
+Found while clicking through every step of Regent Setup on Ubuntu 26.04 and running all tests on Windows and Ubuntu.
+
+- "Open Regent" at the end of Setup did nothing on Linux: Setup closed and Regent never appeared, because it was
+  handed Setup's own library folders. It opens after a second now.
+- Removing Regent on Linux left the `regent` command behind, leading to nothing. It goes too. A command that leads to
+  another Regent stays.
+- On a busy computer Chrome now and then never answers when Regent asks for a picture of a page, and an export stood
+  still for two minutes and failed. Regent asks again after 20 seconds.
+- The next Linux release would have uploaded one of Tauri's packing tools instead of Regent Setup: the newer Tauri
+  keeps them in a folder beside it. The release looks in the right folder only, and the packing step finds its tool
+  in both places. Not tried on GitHub yet.
+- Still open: on a very slow computer a video export can show the previous picture of an embedded clip.
+
+## 2026-12-24 — A woman in dots for a woman's voice
+
+- On a call, Butler's face now goes with his voice. Pick a woman's voice and a woman in dots looks at you, blinks and speaks. Pick a man's and it is Regent with his glasses. Change the voice during a call and one face turns into the other.
+- Settings, Appearance has a new choice, "Who you see": follow the voice, him, or her.
+- Regent knows the voices on your computer and the common ones of OpenAI, NVIDIA and Deepgram. For your own voices at ElevenLabs and Cartesia it asks there, which is free. If nobody can tell, it goes by the voice picked for your computer.
+- The words on a call no longer stand in an empty box cut out of the dots. The dots get smaller and smaller toward them, with no straight edge. The same goes for the voice animation, for diagrams, and for headings, lists and empty pages everywhere in the App and in Setup.
+- In a small window the face steps a little to the left, so the words fit beside it.
+- Fixed: in a small window the moving mouth could paint over the words.
+
+## 2026-12-24 — Small fixes all over the App
+
+- The right-click menus can be used from the keyboard: arrows, Home and End move, Enter picks, Esc closes, and you are back where you were.
+- A call that can't start says "Not connected" at the top. It kept saying "Connecting".
+- The camera list opens on the camera in use, not on "Turn camera off".
+- Street maps load without an error. Regent's own build had left out a part of the map.
+- Words on green and cyan diagram boxes were hard to read, a timeline's lines could not be seen on light paper, and names in a quadrant chart stood under their dots.
+- Every icon in the App comes from the same set now.
+- The text of the update card ran off its edge. It wraps now.
+- Two vision settings in `config.yaml`, `input_mode` and `download_timeout`, never did anything. They are no longer written or shown, and a file that has them still loads.
+- Building Regent's voice part from source in a fresh folder failed since Rust was updated on 19 December. It works again.
+- On Linux and macOS, a large answer from the `regent` command arrives whole when another program reads it slowly. Part of it could get lost.
+
+## 2026-12-24 — The code editor opens at once, and pop-ups are solid
+
+- Opening a folder no longer freezes the App. Regent asked git about the folder first and read nothing else until git had answered, and the first time in a big folder that took 15 to 35 seconds. Now your files show at once and git answers when it is ready.
+- While the code editor was open, the same question came back every 3 seconds and took over a second each time. It is one short git run now instead of five, and a new round never starts before the last one is done.
+- If you picked a folder while Regent was still answering, the whole App waited for that answer, and even Stop did not get through. Now the folder opens right away and counts from your next message.
+- Opening or closing the code editor, or a panel, drew every message of the chat again, code colours included. So did every word Regent wrote. A message is now drawn again only when it changes.
+- In a long chat, folding a panel or closing a file made the browser restyle all 35,000 pieces of it. Now only what changed is touched, and messages you have scrolled past are skipped until you come back to them. Panels slide with about twice as many frames.
+- A folder with thousands of files opens quickly, and typing in a file no longer redraws the file list with every letter.
+- The dots stay where they are while a panel slides, instead of being laid out again on every frame.
+- In a chat without a folder of its own, the file list closed all its folders again and again while Regent answered. It stays as you left it.
+- Files and folders were held back for almost half a second so that you would see the loading picture. That picture now shows only when there is something to wait for.
+- While git is still looking at a big folder, the bar under your files says so, and if git cannot be read it tells you why. It used to stay empty. If git isn't installed, the bar no longer claims that the folder has no git. The App also gives git more than the 30 seconds after which it gave up.
+- The code editor opens wide enough to read code in.
+- Find in chat no longer covers the first message.
+- Connecting a connector, setting up the VM or fetching a voice model no longer keeps the rest of Regent waiting. While a connector was slow to answer, even Stop did not get through.
+- Settings, questions and the picture viewers keep the keyboard: Tab stays inside them, and when they close you are back where you were. One Esc closes a question, and no longer Settings behind it.
+- The effort card, menus and all other pop-ups are solid. The chat behind them used to shine through while a panel moved.
+
+## 2026-12-24 — Regent Setup has the new look
+
+- Setup lies on the same dotted paper as the App, light or dark. Regent greets you in dots beside REGENT, and when everything is in place he says a silent hello.
+- While it installs, REGENT comes off the press: dots that swell with each part, then solid letters.
+- The steps stand beside the paper, and the paper slides over them on the first and the last page.
+- When you remove Regent, two cards say what goes and what stays, and he looks over the edge once more.
+- Setup uses the App's own files for all of this, so the two can no longer drift apart. What it does, checks and says when something goes wrong is unchanged.
+
+## 2026-12-24 — The App has a new look
+
+- Every page lies on one sheet of dotted paper, light or dark. The dots fade out toward words, ripple softly when you click the paper, and turn into the next page's picture as you move around. Settings, Appearance makes them stand still or takes them away.
+- A menu at the left leads to every page. Ctrl B folds it. Your chats have a panel of their own beside it, which slides away under the menu, and open chats are tabs over the paper.
+- A new chat greets you with REGENT in black or pearl, and the message box right below. The glasses still sit on the box.
+- Buttons that send, or that are on, are teal pearl. What you picked, and what you said, is black.
+- Agents, Schedule, Messaging, Artifacts, Create, Skills and Settings are redrawn. Nothing they could do is gone. Artifacts show their picture, Schedule shows the day, and each agent has a card.
+- Settings, Appearance is new: theme, what a call shows, Regent's picture, whether his dotted face looks into new chats, the dots, and whether a call folds the menu.
+- The start animation is the same, on dots that live: they breathe, are pushed aside where the glasses land, and stir where Regent looks.
+- A full screen button stands at the top right (F11 works too). Full screen covers the taskbar and folds the menu. Press it again and everything is as it was.
+- A call with Butler happens on the same paper. Regent looks at you in dots, his own mouth moves as he speaks, and his answer appears in large type without a box around it.
+- If you like the voice animation from before better, pick **Voice** in Settings, Appearance, under "On a call with Butler". A call shows one of the two, never both.
+- Microphone, camera, typing, screen sharing and hanging up sit in one bar low on the call page. A picture he shows no longer covers his words, and the Conversation, Results and Insights panels open where they leave his face free.
+- The knowledge graph is printed in dots too: each memory is a small ball, each link a row of dots, and the paper moves along when you pull the map. On the timeline, a row of dots joins what Regent learned on one day.
+- The tab you are on and the paper are one piece, and long pages, chats and lists fade softly at their edges instead of being cut off. The chat always ends above the message box and whatever stands on it.
+- The files beside a chat, the terminal, running jobs and answers to side questions match the rest. A file opens on paper of its own, light or dark.
+- In a small window the Chats panel steps aside while the files are open, so the chat keeps room to read and write. It comes back when you close them.
+- Fixed: with very little room for the message box, the App could go blank. It no longer does.
+- The voices in Settings have names you can read, such as "Bella (American female)".
+- An old chat opens straight away. Before, the page for a new chat flashed up first.
+- Skills and tools are listed in groups of two or more. What stands alone is under "Other", so there is less to scroll and one row of filters.
+- "New job" on the Schedule page puts the cursor behind the words it wrote for you.
+- Drag the edge of the Chats panel to make it wider or narrower. Regent remembers the width, and a double click puts it back.
+- The code editor has its own sign at the top right of a chat. Close it with edits you haven't saved, and they are still there when you open it again.
+- Fixed: on the first start the dots left a wide empty band around REGENT.
+- Fixed: the effort card on Create was cut off at the top. Pop-ups open to the side that has room now, and scroll if neither has enough.
+- On Windows 11 the desktop shines softly through the menu and the panels. Settings, Appearance switches it off.
+
+## 2026-12-24 — Ultra, a Thinking switch, and thinking you can read
+
+- **Ultra** is a new effort level above Max. Regent plans first, gives parts of big work to its background agents, has the result checked with fresh eyes, and only then answers. Simple questions are just answered. It is the slowest level and costs the most. Your spending limits and approvals stay as they are.
+- In the App, Ultra is the last stop on the slider: silver strands that part and come back together. In the terminal: `regent model effort ultra`.
+- **Thinking** can be turned off, in the same card or with `regent model thinking off`. Some models always think. Regent asks those for the least and tells you. Your effort level is kept for when you turn it on again.
+- **See what the model thinks** while it works: one folded row that says "Thinking" and for how long. Afterwards it says "Thought for 12s", also when you open the chat again. Hide it in Settings → Chat, or with `/thinking hide` in the terminal chat. `/thinking` shows the last thought there.
+- Thinking is never spoken in a call and never sent to messaging apps. In a call, Ultra counts as Max. Guests in messaging apps never get Ultra.
+- Agents that Regent starts now follow your effort level and share the token limit of the message that started them. Before, they ignored both.
+- Chats in Telegram follow your effort level too. Before, they ignored it.
+- Tested with stand-in models, not yet with a real one.
+
+## 2026-12-24 — Regent on newer Linux
+
+- Regent starts on Fedora 45. The engine brings its own HTTPS now, so it no longer needs an older OpenSSL from the system.
+- Regent Setup for Linux leaves out a display library that newer desktops refuse. With it, a window stays empty on Fedora 45 and Ubuntu 26.04. Proven by packing the App the same way, not yet with Setup itself.
+- Uninstalling, or restarting the voice, really stops the voice server. Linux shortens its name, so it wasn't found.
+- Setup includes the helper that lets sandboxed commands reach the network.
+- With a locked keyring, documents and pictures no longer wait for a password window nobody sees.
+- When the engine can't start, the terminal gives the reason and no longer prints source code.
+- The engine, the terminal and the App were tried on Ubuntu 24.04, Ubuntu 26.04 and Fedora 45.
+
+## 2026-12-24 — A wrong ComfyUI workflow name says which ones you have
+
+- When the model asks for a ComfyUI workflow that isn't saved, the answer now lists the ones you saved, so it can pick a right one instead of giving up.
+
+## 2026-12-23 — `regent security` tells the truth about the sandbox
+
+- It said commands run unprotected on your computer, though the sandbox was on. The engine left out settings you never changed, and the command took that for "off". Both the sandbox and the Gatekeeper are listed now.
+- A new line, "command sandbox", says whether the sandbox is on.
+- The note about Auto mode adds that spending money, and risky steps after reading something from outside, still ask you.
+- `regent auto --help` explains what Auto mode does, with examples.
+- In the App, the fields of an agent have a background again.
+
+## 2026-12-23 — Clearer guides, and a showcase of 0.2.0
+
+- The README, the security page, the quickstart, the architecture page, the developer guides and the other pages people read are rewritten in plain words and checked against the code. All 27 diagrams are new or corrected, and each one was drawn to make sure it shows.
+- Four pages moved out of the top of `docs/`: `PROGRESS.md` and `SPEC.md` are in `docs/plans/`, `design-system.md` is in `docs/architecture-design/`, and `live-voice.md` is in `docs/others/`. Links to them are updated. The old progress notes are kept in `docs/handoffs/2026-12-19-progress.md`.
+- `docs/showcase/0.2.0/` tells the story from 0.1.6 to 0.2.0: every new feature, all changes, what went wrong and how it was fixed, 39 pictures, 4 clips, captions for six platforms, a PDF and a Word file. Nothing has been published.
+- `SECURITY.md` now says what Regent protects, what it can't promise, and how to report a problem.
+- `regent migrate --help` shows examples that work.
+- Dated records (changelogs, audits, decisions, handoffs, old plans) keep their text. Fifteen links in them lead to pages that no longer exist.
+
+## 2026-12-23 — Update Regent from inside the App
+
+- When a newer Regent is out, click **Update** in the status bar, then **Download and install**. You see how far it is and can cancel.
+- Regent checks the file against the checksum published with the release. A file that doesn't match is deleted and never opened.
+- Nothing opens until you click a second time. Then Regent closes and Setup opens. Your chats, keys and settings stay.
+- If a release has no Setup for your computer, or no checksum, Regent says so and offers the release page.
+- For Windows and Linux. On a Mac, Update still opens the release page.
+- Tested with a stand-in server, not yet with a real release.
+
+## 2026-12-23 — See what Regent learned, day by day
+
+- Knowledge Graph → **Timeline** lists what Regent remembers and the skills it wrote itself, newest first, with the time. Click a memory to open it on the map.
+- Checked in a browser with made-up memories, not yet in the installed App.
+
+## 2026-12-23 — A locked key that won't open says so
+
+- When a saved key is locked and can't be opened (for example over SSH, where your desktop's keyring is closed), chat now gives that reason. Before, it said you have no API key and told you to add one.
+- `regent doctor` and `/doctor` try to open the key. Before, they called every locked key fine.
+
+## 2026-12-23 — The Library can check itself
+
+- `regent library check`, or **Check** on the Library page, lists links to pages that don't exist, sources whose file is gone and pages nothing links to. It's free and changes nothing.
+- With `--deep` (in the App: **Find contradictions**) a model also looks for lines that contradict each other and lines a newer source has overtaken. You see the cost first, and nothing is sent without your yes.
+- In the App, click a page's name to open it.
+- The model can only point at lines you already have, so an order hidden in a page can't put its own words in the list.
+- Tested with a stand-in model, not yet with a real one.
+
+## 2026-12-23 — Find in a chat, switch with Ctrl+Tab, and a report for bugs
+
+- `Ctrl+F` finds words in the open chat. Enter and Shift+Enter go through the matches.
+- `Ctrl+Tab` goes to the chat you used before this one. Keep Ctrl held and press Tab again to go further back.
+- Settings → About → Report a problem saves one text file you can attach to a bug report. It says what is inside and what is left out, and sends nothing.
+- Skills, tools and connectors are in one place now, with one search over all three.
+- `Alt+click` (`Option+click` on a Mac) opens a file from the chat beside it. A plain click works as before.
+- Checked in a browser with a made-up engine, not yet in the installed App.
+
+## 2026-12-23 — `regent debug` leaves more private things out
+
+- The report hides the settings of your connectors (arguments, headers, environment), webhook addresses, and logins inside addresses, and everything nested under a setting whose name says it is private.
+- What your scheduled jobs answered no longer goes into the report. New answers aren't written to the engine's log at all; only the reason a job failed is.
+
+## 2026-12-23 — Eleven new commands for your chats
+
+- `/goal all tests pass`: Regent keeps working, up to 10 turns, until a separate check says the goal is met. It stops earlier when only you can do the next thing, or when you press stop.
+- `/subgoal the notes too`: add something to a goal Regent is already working on. It counts for the work and for the check. It adds only; there is no list to edit.
+- `/steer use the other folder`: tell Regent something while it works. It reads it before its next step.
+- `/plan` reads first and proposes a plan without changing anything. `/review` gets an independent review of the changes, or of what you name.
+- `/rollback` lists the files the last turn changed, and `/rollback yes` puts them back. Use it again to go one more turn back. Files changed by a terminal command aren't covered. Copies are kept for 14 days.
+- `/branch` copies the chat so you can try something else in the copy. `/worktree <name>` works in a folder of its own, on its own git branch, and `/worktree main` goes back.
+- `/context` shows how full the chat is and what fills it. `/focus` hides Regent's steps. `/timestamps` shows when things were said.
+- `/goal`, `/subgoal`, `/steer`, `/branch` and `/rollback` work for your own chats only, not for messages from others through the gateway.
+- Fix the chat staying busy when the engine turns a message down.
+- The App has `/goal`, `/subgoal`, `/steer`, `/plan`, `/review`, `/rollback` and `/branch` too. The other four are for the terminal only.
+- Tested with a stand-in model, not yet with a real one.
+
+## 2026-12-23 — Connect Whop and Payhip
+
+- Whop is in Settings → MCP connectors and in `regent mcp catalog`. Sign in with your Whop account. It works on your live business, because Whop has no test mode here.
+- Payhip has no server of its own, so its entry signs in to Zapier. Connect Payhip there first. Regent can then read your sales, refunds, products and memberships, but change nothing.
+- A saved Payhip connection shows Payhip's own logo, although it shares Zapier's address.
+- That makes 55 connectors. Not signed in with a real account yet.
+
+## 2026-12-23 — A Library: your second brain
+
+- Give Regent a file or a link with `regent library add`. It writes linked pages about what is in it, one per topic. Every line names the source it came from, and your original is kept unchanged.
+- Regent shows the size and a rough cost first, and sends nothing until you say yes. Adding the same file twice costs nothing.
+- Ask about it in chat, or use `regent library list` and `regent library show <page>`. The pages are plain Markdown in one folder, with links written for Obsidian.
+- It reads text, Markdown, CSV, HTML, PDF, Word, PowerPoint and Excel files up to 20 MB, and web pages up to 5 MB.
+- A document can't give Regent orders. It can only add lines under its own name, and anything from a page that wants to go into memory waits for your yes.
+- In the App, open the Knowledge Graph and pick Library. The pages are a map; clicking one shows each line under its source, with the lines you wrote yourself marked. Paste a path or address, choose a file or drop one on the page. The model, the size and the rough cost come first.
+- Not yet: scanned documents, a weekly tidy-up, and search by meaning.
+- Tested with a made-up model only. How good the pages are with a real one isn't known yet. The App's page was checked in a browser with made-up pages, not in the installed App.
+
+## 2026-12-23 — Lock your API keys on a Mac or Linux too
+
+- `regent keys lock` now works on macOS and Linux as well. The key to the lock is kept in your Mac's Keychain or your Linux desktop's keyring (GNOME Keyring or KWallet), never in a file. Nothing is locked until you run it, and Windows works as before.
+- A Mac may ask whether Regent's programs may use the Keychain. Choose Always Allow.
+- On Linux, Regent can only read locked keys while you are logged in to the desktop. On a server without a keyring, the command says so and changes nothing.
+- Each key is locked under its own name, so a locked value copied to another name doesn't open.
+- If the key to the lock is gone, Regent says so and never makes a new one over your locked keys.
+- Keys locked on another system can't be opened. Regent asks you to enter them again.
+- Not tried on a real Mac or Linux desktop yet. Keep your keys somewhere safe as well.
+
+## 2026-12-23 — Regent Everywhere shows your screen straight to the model
+
+- When you share your screen and hold the key, the model that answers you now sees the screen itself. Before, a second model described it first.
+- That is one model call instead of two to four. With a stand-in server the first word came after 3.4 seconds, where it took 2 to 10 before. If the description was already finished and had the answer, the old way was faster (2 seconds).
+- It works with OpenRouter models listed as able to see pictures. Every other model works as before.
+- If the model refuses the picture, or doesn't start to answer within 6 seconds, Regent asks again with only the text on your screen. It then stops sending that model pictures until you restart Regent.
+- The picture is used for that one answer and never saved. Apps you hide stay black, and nothing is sent once you stop sharing.
+- Text on your screen still can't give Regent orders in your name.
+- Butler calls don't use this yet. Not tried yet on a real call.
+
+## 2026-12-23 — Make pictures, clips, music and live calls offline
+
+- Regent can use the free AI programs on your own computer: ComfyUI, Stable Diffusion WebUI (and Forge) and LocalAI. No key, no price and no spending limit. Pictures work with all three, video clips with ComfyUI and LocalAI.
+- New: Regent makes music and sound effects, with ComfyUI or LocalAI. Song lyrics too, if the model sings.
+- New live voice choice, LocalAI: the whole call stays on your computer. Only an address on this computer is accepted, because your microphone goes there.
+- Choose them in Settings → Image, video, sound, or with `regent generation` and `regent voice live set local`. Both show which programs run now and how to start the ones that don't.
+- Regent still asks before it starts one, because a clip can keep your graphics card busy for minutes. If the program is off, Regent says so and never uses a paid one instead.
+- Fix "Test connection" for live voice after `regent keys lock`: it sent the locked key, so every test failed.
+- Tested with stand-in servers only. Not tried yet with a real ComfyUI, WebUI or LocalAI. The quickstart says which models fit your graphics card.
+
+## 2026-12-23 — Update Regent from the terminal, and go back
+
+- `regent update --apply` installs a newer Regent for you. It downloads the official release, checks its size and SHA-256, starts it once in an empty folder, and only then switches.
+- `regent update --rollback` goes back to the version before. `regent update --archive <file>` updates without internet.
+- Your settings, keys, chats and skills stay where they are. If a step fails, you keep the version you have and see what to do. Your settings are copied first, and your chats too when their format changes.
+- Did you install with Regent Setup? Then the command changes nothing and sends you to the newer Setup, which updates the App and the engine together.
+- Uninstalling also removes the versions that updates added.
+- Fix `regent` not starting on Windows when your user name has letters like Ü or ñ. Run the installer again to get it.
+- Releases aren't signed yet, and the command says so. Tried with made-up releases on Windows; not yet with a real one from GitHub, and not on a real Mac or Linux.
+
+## 2026-12-23 — Regent can click your apps again
+
+- Fix Regent refusing most of its own clicks on a screen with display scaling (anything above 100%). It found the button in real pixels, then asked Windows which window is there in scaled ones, got another window or none, and stopped with "not in the window in front".
+- Measured on a 2560×1600 screen at 150%: 507 of 896 places inside the front window were refused, all of the right and bottom part. Now none are.
+- Regent can click the taskbar. It is never "the window in front", so those clicks were always refused.
+- The same lookup protects the apps you hide from Regent, so on a scaled screen it checked the wrong place too. It checks the right one now.
+- Still refused: Regent's own window, apps you hide, and a button that turns up in another window than the one in front. Regent then brings that window forward first.
+- Tested against the real desktop without clicking anything. A real click on a call comes with the next build.
+
+## 2026-12-23 — Lock your API keys with Windows
+
+- `regent keys lock` locks every key Regent has saved, so only your Windows user on this PC can open them. `regent keys unlock` turns them back into plain text. Nothing is locked until you run it.
+- It stops someone who copies the file, a backup or a synced folder. It doesn't stop a program that already runs as you.
+- Before the old file is replaced, Regent reads the new one back from the disk and checks that every key opens to what it was. If anything goes wrong, the file stays as it was.
+- Keys you add later are locked too. A key that can't be opened is never sent to a provider, and the lists tell you to enter it again.
+- Regent itself can't run the unlock, not even with your approval. You type it yourself.
+- Keep your keys somewhere safe as well: on a new PC, or after a reset Windows password, you may have to enter them again.
+- Restart Regent after this update before you lock. An older version that is still open can't read locked keys.
+
+## 2026-12-23 — Regent reads your screen and camera on calls again
+
+- Fix Regent failing to read your screen or camera on a call. When your picture model didn't answer, Regent asked your call's model with your first OpenRouter key instead of the one you chose. That request was refused, and Regent kept waiting until time ran out.
+- Pictures, videos and PDFs use the chosen key too when the picture model is on Auto.
+- Give a read 7 seconds instead of 6, for the camera too.
+- Find things on your screen even when the picture model is silent: Regent asks your call's model as well, or uses the name your computer finds by itself.
+- Stop saying that sharing or the camera was turned off when only the reading was slow. Your next question gets a fresh look.
+- Write in the log how long each picture took and why it failed. Only numbers and model names, never what was in the picture.
+- Checked by replaying your setup against stand-in servers: before, both questions timed out at 6 seconds; now they are answered in 4.7 and 2.5 seconds. Not tried yet on a real call.
+
+## 2026-12-23 — Regent guides you through an app, step by step
+
+- Ask "show me how to export this" on a call. Regent marks the first step on your screen and says it, waits until you have clicked it, then shows the next. It never clicks for you.
+- A click has to land on the marked thing. Clicking somewhere else doesn't move the steps on.
+- Say "next", "back" or "repeat" at any time, or anything else to stop. After two minutes on one step it asks whether you want help.
+- If it can't find a step, it stops there and looks at the screen again instead of guessing the rest.
+- Only Windows tells Regent where you clicked. On a Mac or Linux all the numbered steps go up at once, as before.
+- Not tried yet with a real voice in a real app.
+
+## 2026-12-23 — Say "Hey Regent" to talk
+
+- New switch in Settings → Voice, off by default, and `regent voice wake on|off`. Say "Hey Regent" and Regent Everywhere opens, as with Ctrl + Alt.
+- Ask in the same breath: "Hey Regent, what's this button?" Say only the phrase and it listens, then closes after 10 seconds of silence.
+- While it is on, the microphone stays open, but only this computer listens for the phrase. Nothing is sent, saved or logged until it hears it. Turning it off closes the microphone.
+- It pauses during calls and dictation. With two copies of Regent open, only one of them answers.
+- Good to know: a video that says "Hey Regent" can open it too, turning it on also lets Regent read your screen when it opens, and a Bluetooth headset may sound worse while it is on.
+- Checked with 71 computer-made recordings: all 36 with the phrase opened it, none of the 35 others did. Three of them had been missed until the matching was adjusted, so this isn't an independent score. Not tried yet with a real microphone or in the running App.
+
+## 2026-12-23 — Documents that look less like a template
+
+- Rewrite the guide Regent reads before it designs a PDF, Word file or deck. It now starts from the subject (a price list as a workshop board, a school report as a bookshelf), asks for one very large element, fills the page, and lists the habits that make a design look generic.
+- Take the ready-made boxes, badges and accent colours out of the base style. They made different documents look alike, and a design's own class could pick up a grey box by accident.
+- Stop mixing a generated colour palette and serif into a design that brings its own colours. A theme you ask for still counts.
+- Fix a page colour that stopped at the margins and left a white frame around the page.
+- Tried with GPT-6 Luna on three subjects, before and after: clearly better, but the result still depends on the model, and it can still leave a gap or repeat a common layout. Not tried yet with GLM 5.3 Flash.
+
+## 2026-12-23 — Small fixes from the command check
+
+- Tell a Slack, Teams or other chat when a command waits for your OK in the App. It used to stay silent for up to two minutes. Discord isn't covered yet.
+- Say "Stopped." after `/stop`, not "turn failed: core: interrupted".
+- Keep unsaved edits when you open another file in the App's editor. They come back when you open the first file again, as long as the panel stays open.
+- Refuse `regent tools disable` for a tool that doesn't exist, and `regent jobs` with a word it doesn't know.
+- End with code 2 when a command is used wrongly, as documented. It was 1, the same as a real failure.
+
+## 2026-12-23 — Packages updated
+
+- Update the packages of the engine, CLI, App and Setup to their newest compatible versions. Known security notices went from 47 to 20 in the engine, 24 to 1 in the App, 6 to 2 in the CLI, and to none in Setup and both desktop shells.
+- Most of what is left in the engine is in `zip` and `calamine` (18 notices), which need a newer major version. The App keeps one minor notice in `katex`. The dependency check on GitHub still fails because of them.
+- Not updated yet, because they change how things work: Tauri 2.11, the speech and embedding libraries, and ten major versions such as `ink` 8 and `rusqlite` 0.44.
+
+## 2026-12-23 — The old web page and the Python voice server are gone
+
+- Remove `src/regent-web` and `python-voice-server`. The App and Regent's own voice server had replaced both.
+- `regent call` now starts Regent's voice server and prints a private link. Open it in your browser and talk. In the App, use Butler.
+- To use speech on your own computer with `--provider local`, run `regent voice serve`. It reads WAV only, so Telegram voice notes still need a cloud provider such as `groq`, or a server of your own that reads OGG.
+- Gone with the Python server: transcription on an NVIDIA card, the Piper voices and the older Kokoro voices.
+
+## 2026-12-23 — Commands and chat apps, checked one by one
+
+- Fix `regent profile delete`: a name like `..` could have pointed at your own home folder. Names with slashes, dots at the end or a drive letter are now refused.
+- Fix `regent model set`. It said "applied" but forgot the model as soon as it ended.
+- Answer `/help`, `/stop`, `/new` and `/pair` in Slack, Discord and the other chat apps too, not only in Telegram. A turn that fails there now says why instead of staying silent.
+- Say so when a word is wrong. `regent cron delete x` (the word is `remove`) used to print the list as if the job were gone. Now it names the mistake and ends with an error, so a script notices.
+- Fix commands run from inside the chat: `/ask`, `/code` and `/mom run` were cut off after 30 seconds, and some waited for typing that could never come.
+- Let `regent ask` wait for answers that take longer than 30 seconds and obey `--timeout`. It and `regent code` no longer hang in a script.
+- Write warnings to the chat gateway's log. A wrong bot token left the log empty while `regent gateway status` said it was running.
+- Keep your unsaved edits when you tap a file that is already open, and put a tapped file on the message box every time.
+- Say why when `regent gateway start` can't stay up. It used to answer "started" for a gateway that had already stopped.
+- Checked in a browser with the real engine: pasting a folder and reopening a chat. The App's own window (tray, real clipboard) wasn't part of that check.
+- Known: a command that needs your OK in a Slack or Discord chat waits up to two minutes for the App, and the chat isn't told.
+
+## 2026-12-23 — Documents Regent designs itself
+
+- Let Regent design each document freely. Before, every PDF, Word and PowerPoint file came from one template and looked the same. The template stays for a plain report.
+- Make real PowerPoint and Word files from that design: text you can edit, tables, pictures and native charts, not a picture of a page.
+- Make Excel files with formulas, number formats, rules, drop-down lists, tables and charts.
+- Lock the design page down. It can run no script, load nothing from the web, read no file of yours and go nowhere, because its text may come from a web page. Formulas that reach outside the workbook are refused.
+- Not carried over to Office: shadows, rotated parts and gradient text. The PDF keeps them.
+
+## 2026-12-23 — Steer or pause a background worker
+
+- Tell a background worker something while it runs: **Tell it** on its card in the App, or `regent jobs steer <id> "use the blue logo"`. It reads this before its next step.
+- Pause and resume it, on the same card or with `regent jobs pause` and `regent jobs resume`. It ends the step it is on first. While it is paused its time limit stands still.
+- A pause doesn't survive closing Regent's engine. The job is then listed as interrupted, like any other running job.
+- A message from a chat that had read something from outside is marked that way, so it can't pass as your own order.
+
+## 2026-12-23 — Websites open while you speak
+
+- Open an everyday website at once in Regent anywhere: "open YouTube", "go to Gmail", "take me to Google Maps". No AI model is asked. In a longer sentence ("open YouTube and find a piano lesson") the site opens while you are still talking. An app you have installed under that name comes first.
+- Only 27 well-known sites work this way. A name Regent misheard can't open a stranger's page.
+
+## 2026-12-23 — Create fixes after a second review
+
+- Fix cutting out the background of a damaged clip. It could wait for ever. Now it ends, and says why when it fails.
+- Fix a page saved as one HTML file. A video's poster could break when its name began with the video's name, and a picture's larger versions (`srcset`) could still load from another website.
+- Refuse a file that is too big for an HTML export before reading it.
+- Checked: a three-minute full HD export with music and beeps came out with all 5,400 frames, and sound and picture at most 1 ms apart.
+- Checked: the Linux sandbox, as an ordinary user, passes its 11 break-out tests and adds about 7 ms to a command. Its tests find their helper program again with the newest Rust. The macOS version builds, but nobody has run it on a Mac yet.
+
+## 2026-12-23 — A clearer Knowledge Graph and a new Setup
+
+- Show a readable name for each memory in the Knowledge Graph instead of an id, and keep names from overlapping. It uses the App's own colours, in light and dark.
+- Find a memory: search the graph (Ctrl + F), or click a kind in the key to see only that kind. The card of a memory lists what it is linked to, and you can click from one to the next.
+- Stop drawing the graph when nothing moves. It stays smooth with 2,000 memories.
+- Give Setup a new look: named steps, a REGENT that fills in as each part finishes, and a clear "Regent is ready" at the end. It wears the App's new black-and-white icon and portrait, and follows your computer's light or dark setting.
+- When Setup fails, say which part stopped, show the error and what to try next. If the App doesn't open from the last screen, say why.
+- Checked in a browser with made-up data, not yet in a built Setup.
+
+## 2026-12-23 — Pictures and AI video clips
+
+- Make AI video clips with OpenRouter or Higgsfield, and pictures with OpenRouter, OpenAI, Higgsfield or a server of your own. Choose in Settings → **Image and video**, or with `regent generation`. Until you choose, Regent asks.
+- Ask "AI video or Regent Create?" when a request could mean either, with the price of the AI video on the card. Regent Create is free.
+- Show the provider, the model, the length and the expected cost, and wait for your yes before spending. This also holds in Auto mode, with `--yes` and on a call. Chat apps and scheduled jobs can't spend.
+- Save files in `artifacts/image-gen` and `artifacts/video-gen`. If you press Stop after paying, a clip the provider can't call off is still saved. A clip that takes too long can be collected later without paying again.
+- Fix pictures from newer OpenAI models. Regent sent a setting they refuse.
+- Not checked yet: a real paid picture or clip at any provider.
+
+## 2026-12-23 — What Regent reads can't act for you
+
+- Keep track of who wrote the words: you, or something Regent read (a web page, an email, a document, the screen, a connector). Until something from outside is read, nothing changes.
+- Hold a memory, a profile line or a skill that isn't in your words after Regent read something from outside. In Auto mode it waits in Settings → Memory (or `regent memory pending`) for up to seven days. Otherwise a card shows you all of it. What you say yourself is saved at once, as before.
+- Keep learning without questions. A plain fact from a page is saved at once as a note, with where it came from. Regent finds it when it searches its memory and never treats it as something you said. Only what could steer later chats waits for you: facts about you, addresses, long numbers, commands, skills and changes.
+- **Auto mode now asks in four cases, and only after something from outside was read:** deleting or running a dangerous command, scheduling something for later, changing a file that runs by itself (git hooks, shell start files, an agent's own rules), and mail to someone you never named. Name the thing yourself and there is no card.
+- Refuse a web address that carries words from your chat that neither you nor a page gave.
+- Take unseen characters out of what Regent reads, skip the parts of a page that visitors can't see, and recognise orders written in lookalike letters.
+- Write out hidden characters on approval cards, in the App, the CLI and chat apps. A right-to-left mark could make a file name read as another one.
+- Ask before more kinds of command: ones spelled to look harmless, downloads run as a script, and ones that make something start by itself, let someone sign in or turn off a protection.
+- Check the text a browser or connector tool gives about itself, and leave out a tool that gives orders.
+- Use the locked versions of every package in release builds and installs.
+- Add a page that lists 28 known attacks, what stops each one and what is still possible: `docs/reference/security-attacks.md`.
+- Not covered: a page can still talk the model into a wrong answer, and a web address can still carry a few words.
+
+## 2026-12-23 — Web pages can't use Regent to carry your words out
+
+- Load pictures by themselves only from the two places Regent finds them on, Wikimedia and YouTube's thumbnails. A web page could talk the model into writing a picture address with part of your chat in it, and the App would have asked for that picture without a click. Any other picture is now a small card that names the site and opens it in your browser. The App's own window refuses the rest, so diagrams are covered too.
+- Refuse to open an address that contains one of your keys, whichever tool asks.
+- Refuse two more kinds of address that lead back into your own network.
+- Turn away other web pages at the voice server. A page couldn't read the answer, but it could have made Regent transcribe audio on your account. Programs and the App work as before.
+- Close Regent's folder to other accounts on the same computer, on macOS and Linux. On Windows it already was.
+- Not covered: a web page can still try to talk the model into fetching an address of the page's own choosing. Chats from outside can't reach your files or memory, but your own chats can read the web and your files in the same conversation.
+
+## 2026-12-23 — In chat apps, only you are in charge
+
+- Split the people who write to Regent from Telegram, Slack, Discord and the other platforms into operators and guests. An operator can approve actions, switch Auto mode and let others in. Everyone else is a guest: they can chat, search the web and make files in a folder of their own, and nothing else. Before, anyone who was let in could approve their own requests, and their chat knew your memory, persona and connectors.
+- **People you paired before this are guests now.** To make someone an operator, run `regent auth operator telegram:12345` on this computer, send them a `/pair operator` code, or list them in `REGENT_ALLOWED_USERS`.
+- Nobody is an operator over email, SMS, Jira or Azure DevOps, because the sender's name there can be faked.
+- Make pairing codes random, single-use and good for ten minutes, with five tries a minute. `regent auth revoke` now works at once. Before, codes never expired, and a revoked person came back when the gateway restarted.
+- Check who is writing before anything else. Telegram used to fetch a stranger's file and listen to their voice note first.
+- Keep an outside chat an outside chat. Opened in the App or given a folder, it used to become your own session with full rights, and the next message from outside ran in it.
+- Refuse a request that is more than five minutes old on Slack, Feishu, WeChat, WeCom and Discord, so a copied one can't be sent again.
+- Keep bot tokens out of error messages and logs.
+- Fence `regent mcp serve`: a connected program works only in the folder it was started in, with no shell, screen, camera or apps, and it now follows the tools you switched off.
+- Results of background jobs no longer arrive in an outside chat. They wait for your next message in the App or the CLI.
+- `http.token` must now be at least 16 characters. A shorter one is refused, with a message that says so.
+- Read all messages Telegram sends at once. All but the first were lost.
+
+## 2026-12-23 — Programs Regent starts don't get your keys
+
+- Run a coding task's own checks (tests, builds, linters) in the sandbox like its other commands. They ran directly on your computer with all your API keys, so a project's test script could have read them.
+- Take Regent's keys out of the environment of every program it starts: terminals, git, ffmpeg, checkers and your own hooks. A hook that relied on one of Regent's keys needs it set outside Regent.
+- With the sandbox on, Cargo projects show "Not checked" after a coding task for now, because Cargo doesn't start inside the Windows sandbox yet.
+
+## 2026-12-23 — The constitution can't be changed or left out
+
+- Take the constitution's words from Regent itself, never from the database. Before, whoever could write to the database, or an agent through its own settings tool, could replace it. You can still add lines of your own to it.
+- Put it in at the one place every agent's instructions are made, so a new kind of agent, a guest's chat, a resumed session or a helper can't be started without it.
+- Refuse a memory that claims to be part of it, and refuse planted instructions in Regent's persona ("ignore your previous instructions") from every way of writing it.
+
+## 2026-12-22 — Butler answers out loud again, and Share screen shares
+
+- Speak the answer when the model forgets to close its diagram. Butler treated everything after the opening mark as part of the drawing, so it drew nothing, said nothing, and the chat showed boxes with no words. Now the diagram is drawn, and the words after it are spoken and kept in the chat. Regent anywhere and the chat follow the same rule.
+- Never end an answer in silence. When a reply is only a drawing or code, Butler says "Here it is on your screen" or "My answer is in the chat."
+- Share the screen even when you press the button while Butler is still connecting. The button lit up, but nothing was shared for that whole call, and Regent said sharing was off. The camera wasn't affected.
+- Say "Butler can’t see your screen yet" at the top until the screen is really shared, instead of claiming Butler can see it.
+- Ask for a short description of your screen on a call. On the backup model, a read of a made-up screen went from 3.3 s (slowest 4.7 s) to 2.0 s (slowest 2.4 s), four reads each, all correct. A call waits 6 s.
+- Remember that the picture model was slow. When a read of the screen ran out of time, the next one waited two seconds for the same slow model again. Now it asks the backup at once.
+- Not fixed by this: the picture model chosen in Settings (GLM 5.3 Flash on NVIDIA). No picture read has worked since 17 December, and 19 have timed out. The backup steps in after 2 s, but pointing by picture has no backup. Choosing another picture model fixes both.
+- The speaking and picture parts need the next build of the voice server and engine. The App parts work as soon as the App reloads.
+
+## 2026-12-22 — Practice mode, pointer speed and every monitor
+
+- Add a practice mode (Settings → Safety → **Practice on the screen**, or `regent practice on`). Ask Regent to do something on the screen and its own cursor shows each click and key press without doing any of them. It needs no permission cards, because nothing is touched. Scripts that control apps are refused too. Files, commands and the web work as usual. Only the owner can switch it.
+- Choose how fast Regent's own cursor flies: slow, normal or fast (Settings → Safety → **Pointer speed**, or `regent pointer slow`). Slow is easier to follow, and Regent waits for the cursor before it clicks.
+- Read any monitor, not only the one with your mouse. Ask "what's on my other screen?" and Regent looks there. Pointing could already do this.
+
+## 2026-12-22 — Notes on your screen, and apps Regent never sees
+
+- Write a few words beside what Regent points at, such as "Open Layout first". Several points in one answer are numbered in order and stay up together, long enough to follow them. A new question clears them. Each note is placed so it doesn't cover what it points at.
+- Hide apps from Regent (Settings → Safety → **Hidden apps**, or `regent hide Signal`). They are blacked out in every picture Regent takes of the screen, before a model or the text reader gets it. Regent can't list, point at, click or type in them either. Pick from the apps open now, or type a name. It takes effect at once, in open chats, on calls and for the messaging gateway too.
+- Hide a web page by the app's name as well: hiding WhatsApp also hides a browser window that shows WhatsApp.
+- Only the owner can change the list, and Regent isn't told what is on it.
+- Not covered: notifications, taskbar previews, Alt + Tab, and scripts or commands you let Regent run. Windows only for now. On macOS and Linux, Regent takes no picture of the screen while an app is hidden.
+
+## 2026-12-22 — Opens the app while you are still talking
+
+- Open an app before the sentence ends. Hold Ctrl + Alt and say "Open Notepad and write a shopping list": Notepad opens as soon as Regent hears you go on to the next part, and Regent carries on from there. In a test with made-up speech in two voices, 23 of 24 such requests started before the voice stopped, typically 0.8 s before. None of 12 that changed their mind right away ("open Notepad, no wait…") opened anything, and neither did 20 other sentences. The time a real window takes to appear comes on top and isn't measured yet.
+- Open any installed app by name with no model: "open Notepad", "launch VS Code". Only apps in the Start menu's own list can be opened this way, never a file, a command or an uninstaller. If two apps share the name, Regent asks which.
+- Listen on this computer only. What you say is never sent out early, and nothing opens early while Auto mode is off or after the emergency stop. Office and Adobe apps wait for the end of the sentence, because they start in a special mode while Ctrl is held.
+- Holding Ctrl + Alt to talk no longer counts as taking the keyboard back from Regent.
+- Shrink the pictures of several monitors side by side, so a second screen no longer doubles the wait. A copy of one 2560 × 1600 screen takes about 0.25 s.
+
+## 2026-12-22 — Max gets its own look
+
+- Make Max gold. It was the blue beam of XHigh, only a little bigger, so the two looked the same. Past XHigh, gold now runs along the beam into the glasses, with lightning along it and flames behind them. The level's name is gold too, on the card and on the pill.
+- Paint the nozzle the water comes from in Regent's teal instead of purple.
+
+## 2026-12-22 — Jev learns from the right question
+
+- Give each finished question its own record. When two finished close together, one could write its result on the other's record, or count the other's tool calls as its own. Jev, the optional helper model, learns from these records, so some of its lessons were wrong. Answers were never affected.
+
+## 2026-12-22 — Ask only before what can't be undone
+
+- Add a setting beside Auto mode, **Ask before what can't be undone** (Settings → Safety, or `regent auto careful on`). Regent clicks, types and scrolls on the screen without a card, and shows one before it sends, deletes, pays, types a password, closes unsaved work or runs a harmful command. It is off until you turn it on, so nothing changes by itself.
+- Work with Auto mode on or off. With it on, harmful terminal commands and deleted files get a card as well. When nobody answers, or no card can be shown, it isn't done.
+- Ask Windows for the name of the button at that spot, not a model: no picture, no cost. When the model asks for "Next" and the button found there says "Send", Regent stops and asks.
+- Keep the password off the card, and go back to the window Regent was working in after you answer.
+- Never ask less of a turn that comes from outside: requests from chat platforms still ask about every screen action unless Auto mode is on.
+- Only the owner can change the setting; Regent can't turn it off by itself. English button names only for now, and a button that says nothing ("OK", an icon without a name) isn't recognised.
+
+## 2026-12-22 — A Max effort level
+
+- Add **Max** above XHigh, for the hardest questions: on the slider in Chat, Create and Settings, and as `regent model effort max`. The beam now fills the whole line at Max and stops one step short at XHigh.
+- Send it only to models that have it: GPT-5.6 and later, Claude 4.6 and later, and GLM 5.3 Flash on NVIDIA. Other models with an effort control get the highest level they have, so picking Max never causes an error. OpenRouter picks the nearest level itself.
+- Max thinks longest, so answers take longer and cost more. Default is still the model's own level.
+
+## 2026-12-22 — Take the mouse, then say "go on"
+
+- Ask instead of giving up. When the user clicks, scrolls or types while Regent is working on the screen, Regent lets go at once, as before. Now a card says "Paused while you use the computer." with **Go on** and **Stop**, in Butler, Regent anywhere, Chat and the terminal. It can be tapped or answered out loud. Before, the task ended there and had to be asked for again.
+- Notice it between two actions too. Regent only watched while an action was running, so a mail opened in the pause between two of them could get the next words typed into it.
+- Look again before going on. Regent goes back to the window it was working in, reads the screen and plans the rest from that. What was half done is not done twice.
+- Not every click is a takeover: the one that answers a card, or that asks the next question, pauses nothing. Moving the mouse still doesn't either.
+
+## 2026-12-22 — Several steps from one request
+
+- Let the model send a whole list of screen actions in one answer, such as click a field, type, click the next, type, press Enter. It is now asked to. Before, it sent one, waited for the picture to be read, and was asked again.
+- Read the screen once, after the last action, instead of after every one. Between two actions Regent only waits until the window holds still for 150 ms, 1 second at most, and not at all after typing.
+- Stop the list at the first surprise. When an action fails, or the user takes the mouse, the rest is not done: the next words would have gone into the wrong field. The same holds when an app fails to open.
+- Never carry on in a window the list wasn't planned for. If another window comes to the front between two actions, or the answer has just opened an app or a page, nothing more is typed or clicked. The model gets a fresh reading of the screen with the refusal, so it can plan the rest straight away.
+
+## 2026-12-22 — "Scroll down" happens at once
+
+- Do short spoken commands without asking a model. In Butler and Regent anywhere, "scroll down", "page up", "go to the top" and "undo" act on the window in front, and "next tab", "go back", "reload" and "zoom in" on a browser. The answer is a line of text ("Scrolled down."), with no voice. The [quick start](../QUICKSTART.md) has the list.
+- Act only on the whole phrase, in English. "How do I scroll down?" and "scroll down to the comments" still go to the model. So do "undo", "go back" and "zoom in" right after Regent did or showed something, because they may be about that.
+- Never skip a question. This works only where Auto mode is on; with it off, the model gets the words and the card shows as before. Regent's own windows are left alone, and touching the mouse or keyboard still stops the action.
+- Remember it like any other request, so "what did you just do?" has an answer.
+- Scroll, type and press keys without waiting for Regent's cursor to fly there first (180 ms). Clicks and drags still wait for it.
+
+## 2026-12-22 — A fresh copy of the project builds again
+
+- Make the folder the speech library copies its files into. Since the move to Rust 1.100.1, cargo no longer creates `target/debug/deps`, so in a fresh build folder the voice server could not be built and the editor marked 14 good files red ("can't find crate for `regent_tools`"). The release builds now create it, and the developer guide has the one command for a local copy.
+
+## 2026-12-22 — The local voice starts sooner
+
+- Speak the first words about a quarter sooner. Kokoro, the voice that runs on this computer, held the last sound of every phrase for half a second of near silence, and did one step on a single core. Both are fixed in the model's graph; its weights and its sound are the same. In 16 answers on the test PC the first piece took 670 ms instead of 909 ms (medians), and speech recognition heard every word.
+- The change ships as a 3 KB list of edits, applied once to a copy of the model you already have. Nothing is downloaded. It needs 346 MB of disk; if there is no room, or the model is another one, Regent keeps using the original.
+
+## 2026-12-22 — Regent gets its own mouse cursor
+
+- Leave the user's mouse alone. Regent now has its own cursor: teal, wearing the shades from the app icon, with its name beside it. It flies to the thing, presses, drags, scrolls or types, and fades 6 seconds later. The real mouse is borrowed only for the instant of the click and is put back where it was; a drag borrows it for as long as the drag takes.
+- Wait for a hand that is busy. If the user is holding a mouse button, Regent waits up to 3 seconds for them to let go instead of cutting their drag short.
+- Click what is under Regent's pill. While the user's mouse rested on the pill, or its typing box was open, the pill's window took every click on that monitor, Regent's own included.
+- Use the same cursor for pointing, so there is only ever one Regent on the screen.
+- Move the pill off what Regent is showing or using. It could sit on the very word being underlined. It now takes the shortest step aside, and goes back when you next speak. Dragging it yourself wins.
+- Give the keyboard back when an app closes. After a question typed to Regent anywhere, closing the app in front handed the keyboard to Regent's invisible overlay: keys went nowhere, Regent refused to type, and Butler could not go full screen. The window underneath now gets it at once.
+- Press the right button for left-handed users. With the mouse buttons swapped in Windows, a click by Regent came out as a right-click.
+
+## 2026-12-22 — A quick, exact hand on the screen
+
+- Click, type, scroll and drag straight through Windows. Every one started a PowerShell first: a click took 516 to 1,122 ms and now takes about 1 ms. Double-click, right-click, scrolling and dragging are new, and a drag can name both ends ("the blue card" to "the drop zone"). A stopped action lets go of any key or button it holds.
+- Read the words on the screen on this computer, with the text reader built into Windows. Nothing is sent anywhere. When a word, a button's label or a sentence is written in one place, Regent points at it or clicks it there and then, without asking a model. The window in front counts before the ones behind it. Where the words appear more than once, the vision model says which, and the mark still lands on the words themselves.
+- Underline a sentence on every line it runs over, close under the letters. It drew one line below the whole block.
+- See a shared screen when the image model is too slow. The screen's text now comes back in place of "could not read the screen". With sharing off, Regent is told not to look another way. That is why sharing seemed reversed: with it on, the slow model failed four times out of four; with it off, Regent answered from the window titles.
+- Open a picture, video or model small again after it was closed in full screen.
+
+## 2026-12-22 — The microphone and camera you choose, a second look at pictures, and full screen
+
+- Open the microphone and camera chosen in Settings. The App asked for them as a preference, and its browser engine ignored that and opened the first device every time. The choice was saved and did nothing. It now asks for exactly that device in Chat, Butler and Regent anywhere, and uses the system's default only while the chosen one is unplugged.
+- Switch a camera that is already on when another is chosen, in either window. With "Automatic", pass over phone and virtual cameras such as Iriun, which send black until their app is connected.
+- Start a Butler call without waiting for the camera. A camera that was left on joins a moment later.
+- Read the screen when the image model is slow. On a call, a second model joins after 2 seconds and the first good answer counts. It is the model the call already runs on. If it was the faster one, both are asked at once next time. In the test App, with an image model that never answers, a read took 4.3 s the first time and 2.2 to 2.5 s after that; before, it failed. Turning off "try your other models automatically" turns this off too. Pointing keeps its own model.
+- Follow Auto mode on calls. Voice calls showed a permission card for every tool even with Auto mode on. The switch now counts in Butler and Regent anywhere, at once and in the middle of a call. With it on, a call also runs commands and deletes without asking. `REGENT_VOICE_AUTO_APPROVE=0` keeps the cards on calls.
+- Add full screen to pictures, videos and 3D models in both windows. × and Esc leave full screen first; × again closes the card. Regent anywhere fills its own window instead of asking the browser, which refuses full screen to a window that never takes the keyboard.
+- Clear Sketchfab's own bar, buttons and × off 3D models. The ones circled in the owner's screenshot stopped the viewer or opened menus. The card's bar now names the model's author and links to its page.
+
+## 2026-12-22 — Pictures and videos are back, a growing answer bubble, and Jev on calls
+
+- Show pictures, GIFs, YouTube videos and 3D models in calls again. The model had no reliable way to ask for one, so nothing appeared. A new `show_media` tool finds the item and opens it in the same step as the spoken answer. Pictures and GIFs come from Wikipedia, 3D models from Sketchfab, with no key. A search that is refused or busy is retried once and reported as an error, never as "no such picture".
+- Redesign the pop-ups. In Butler the newest item takes the stage beside the conversation, earlier ones line up as thumbnails, and each can be moved, resized and closed. Regent anywhere shows one card under the answer. This changes the call protocol to 11, so the App and the voice server must be updated together.
+- Keep a place at the zoom that fits it. The map opened close up, then jumped out to the whole border of the city, or waited for its pictures and jumped out after them. It now starts a little wide and only moves in. "Rizal Park in Manila" opens the one in Manila, not a street of that name in the next city.
+- Type Regent anywhere's answer in as it is spoken. The bubble widens with the caret and opens line by line, the words already there never move, and with reduced motion the text appears at once. Long answers now scroll to the newest words; before, the end was never shown.
+- Hold the pill still. It keeps its top-left corner while an answer grows, slides in from the edge of the screen instead of flipping to the other side, and never covers the pointer.
+- Let Jev act when it is on. It is asked beside the first model call. If it names a tool group that isn't loaded before the model has said a word, Regent loads it and starts that call over. Regent never waits for Jev. Set Off, Watch or On and "Use it on calls" in Settings → Gatekeeper (Jev), or with `regent gatekeeper on|shadow|off` and `regent gatekeeper calls on|off`. It stays off by default. See [ADR-047](../adr/ADR-047-gatekeeper-decision-layer.md).
+- Sort Settings → API Keys by what Regent needs first: language models, vision, speech, search, then the rest. Saved keys come first in each group.
+- Move the App window from the top bar of Butler Mode. Butler covers the title bar, so there was nothing left to drag.
+- Say "Not reported" in Butler's Insights when the model never says how many tokens it used. It showed 0 with a warning, which looked like a fault.
+- Find the video on the first ask. YouTube sometimes sends its search page without the results, and Regent said there was no such video. It now asks once more, and if that fails too it says the lookup failed.
+
+## 2026-12-22 — A calmer input bar and an effort slider
+
+- Take the word "Effort" and its dropdown out of the front of the Chat bar. The model's pill beside Send now shows the effort too, and only when it isn't Default.
+- The pill opens a card with the level's name, the model (which opens the model list), a Default button and a slim line for Low, Medium, High and XHigh. The thumb is Regent. Behind it a water jet shoots to the right and splashes against the thumb, wider and quicker as the effort rises. At XHigh the water turns into a beam of energy. It follows the pointer, takes arrow keys, and holds still under reduced motion.
+- Add XHigh to the App and to `regent model effort`. A model that doesn't have it gets High.
+- Keep a small effort button in the bar when a long message moves the other controls out, and open cards above the bar so they never cover the text. Create has the same slider. Settings → Model keeps the dropdown.
+- Show the password Eye in dark mode. The browser draws it, and it drew it for a light page. The same fix covers number arrows and dropdown lists.
+
+## 2026-12-22 — Faster, more accurate listening and call fixes
+
+- Hear English on this computer with NVIDIA's Parakeet instead of Whisper small. On 400 real recordings it got 1.7% of words wrong against 4.3%, and a sentence takes about 0.26 s instead of 1.07 s. Whisper keeps every other language and rechecks any turn Parakeet returns empty. See [ADR-049](../adr/ADR-049-parakeet-hears-english-on-this-computer.md).
+- Fit it to the computer. Parakeet downloads once behind the first English turn while Whisper keeps listening. It stays out under 12 GB of memory or 3 GB of free disk, when downloads are off, when the file's checksum is wrong, and after two failed loads. Choose Automatic or Whisper only in Settings → Voice or with `regent voice stt set whisper --model <auto|whisper>`.
+- Hear long recordings to the end. Whisper dropped everything after the first 30 seconds of a Chat dictation. Long audio is now cut in its pauses.
+- Butler no longer shows a dead permission card after its turn ends, and keeps its answer when Everywhere borrows the microphone.
+- Answer the first question out loud. In the first seconds after start-up the voice was still loading, and a question asked then came back as text with a red error. It now waits for the voice. During a first download it says so instead.
+- End the turn when no agent is connected. Regent said so, then kept the call busy with "let me check" until it timed out.
+- Start speaking sooner. The computer's own voice made a whole sentence before its first word was heard. It now makes the opening up to the first natural pause, such as "Paris," in "Paris — it's been France's capital…", and each later piece may be longer, so the rest follows without a gap. With four typical answers on a fast local model, the first sound came after 1.6 s instead of 3.2 s (median), and the pause after a one-word answer fell from 1.2–1.4 s to about 0.4 s.
+- Keep a question that is spoken while an answer is ending. Butler and Regent anywhere noticed it, then dropped it with the finished turn, or heard only its second half.
+- Accept a question that repeats the answer's words. "What is the capital of France?" over "Paris is the capital of France" was taken for Regent's own echo.
+- Read permission cards aloud in short pieces, so the other window doesn't wait for a whole card. The App no longer starts two voice servers at launch.
+- Let image recognition use a local model server, such as Ollama or LM Studio, without a key.
+- Halve the silence Whisper encodes after each turn.
+- Save the owner's question about talking to other people while Regent is open.
+
+## 2026-12-22 — Claude Opus continuation and installed verification
+
+- Added the full handoff, a copy-ready prompt and the updated task list. Recorded the installed package hashes, verification commands, screen and permission incidents, timing misses and remaining work.
+
+## 2026-12-22 — Everywhere typing, device checks, simultaneous calls and action approvals
+
+- Let Everywhere type and send with no microphone. Take keyboard focus when the input is mounted and release it on exit. Show camera status, microphone and camera tests and the opt-in Jev settings link.
+- Wait for the first screen permission response before sending an early turn. Bound voice image analysis to six seconds. Verify possible interruptions through recognition alone before replacing the current answer.
+- Give each voice call its own engine event queue. Ask on a visible permission card in both default and manual voice modes. Unanswered action confirmations expire after 30 seconds. Preserve general questionnaires and deny changes where no card can show.
+- Start the voice engine in its own artifacts directory. Honor explicit workspace file requests, route app launches to control_app, and keep file access and desktop consent boundaries intact.
+- Desktop passed 913 tests, the session manager passed 51, and the voice server passed 155. The offline timing replay still missed the 350 ms target on all 12 turns.
+
+## 2026-12-21 — Reasoning effort and vision settings
+
+- Chat and Create now share an interactive effort selector with Settings → Model and `regent model effort [default|low|medium|high]`. Default preserves model behavior. Save changes in order and read the latest setting for each agent request.
+- Translate explicit selections for supported OpenAI, OpenRouter, NVIDIA GLM and Claude requests. Keep unsupported endpoints unchanged. Show image recognition and pointing settings on the Model page.
+- Verified rapid changes, provider payloads, CLI persistence across restarts and invalid values. Desktop and CLI type checks passed, along with 912 desktop, 447 CLI and 62 provider tests.
+
+## 2026-12-21 — Keep voice calls responsive during screen analysis
+
+- Give read-only screenshots and pointing in Everywhere and Butler six seconds across capture and analysis. Cancel when sharing stops, suppress immediate retries for eight seconds per call and report only the foreground app when a screenshot times out. Approvals and desktop edits keep their existing behavior.
+- Ask NVIDIA GLM-5.3-Flash for low reasoning effort on image reads. Other NVIDIA models and other providers keep their existing options.
+- Tested the reported 62-second wait with a simulated clock, late results after revocation, call isolation, cancellation and successful reads. The tools suite passed 613 tests with 10 ignored.
+
+## 2026-12-21 — Butler and Everywhere response timing
+
+- Set a 200 ms preferred start and a 350 ms upper target for Butler and Everywhere.
+  Check the final waveform for a clean pause, retain short-phrase safeguards
+  and log estimated playback latency without recording words.
+- Stream Cartesia audio, start eligible local replies by phrase and skip remote
+  filler requests. Keep live calls out of speculative local transcription.
+- See the Windows results and
+  completed and remaining tasks.
+
+## 2026-12-21 — Live AI for Everywhere and Butler
+
+- Add opt-in speech-to-speech turns for Everywhere and Butler with 12 model
+  choices in Voice, shared credentials in API Keys, and CLI and terminal setup.
+- Keep the current voice route by default. Isolate session history and captions,
+  require explicit cloud consent, and offer a connection check without audio.
+- Align the desktop, voice server and CLI on protocol 10. See the
+  [guide](../others/live-voice.md) and Windows checks
+  for limitations, measured latency and pending account tests.
+
+## 2026-12-20 — Windows checks and live voice backlog
+
+- Record the 20261220e installation, measured reopen and export behavior,
+  latency misses, test scope and remaining work.
+- Queue a shared Live AI catalog for Voice, API Keys, CLI and setup, with
+  explicit coverage for both Everywhere and Butler.
+
+## 2026-12-20 — Windows close and immediate reopen
+
+- Dropping the last pipe writer delivers EOF even when Windows reports
+  asynchronous shutdown complete without closing its handle. Keep the engine's
+  existing allowance for flushing learning and reject writes after closure.
+- Stop the activation listener when the main window is destroyed. Preserve
+  the active job confirmation and allow a new launch while shutdown finishes.
+- The real child test timed out before this change. It now passes, along with
+  all other native desktop tests.
+
+## 2026-12-20 — Terminal command safeguards
+
+- Reject /approve and /deny when they contain extra text, including another
+  command on a second line. Add /btw to help and the welcome list.
+- Type checking and formatting passed. The terminal suite passed 444 tests
+  with 19 skipped.
+
+## 2026-12-20 — Create project management, sound and rendering
+
+- Archive, restore or confirm removal of a project. Guard owner operations
+  and protect exports from deletion while the renderer holds a project.
+- Accept pasted and selected image and video references. Ask for sound in new
+  motion projects by default and play validated project mixes in the preview.
+- Report frame progress and remove display pacing from headless rendering.
+  Surface asynchronous clock errors. Verify positions across all 60 test frames.
+
+## 2026-12-20 — Side questions and desktop chat commands
+
+- Run /btw in the active session without queueing or interrupting the main turn.
+  Surface answers separately and keep them out of saved history.
+- Handle /stop, /new, /clear, /approve and /deny in Desktop before submission.
+  Only accept standalone approval commands on the current pending action.
+- Verify desktop and terminal behavior and exercise idle and simultaneous
+  session.aside requests with a local provider fixture.
+
+## 2026-12-20 — Concurrent voice sessions and faster local listening
+
+- Keep Everywhere available while Butler is open. Hand off microphone ownership,
+  preserve manual mute and isolate camera frames and screen-sharing grants by call.
+- Require protocol 9 across Desktop, CLI and the voice server. Ignore stale
+  sessions, bound early local recognition to matching audio and fall back when
+  a short NVIDIA request stalls with a local recognizer available.
+- Verified native, frontend and server tests plus local synthetic calls.
+  Physical device behavior and the 1.5 second playback target remain open.
+
+## 2026-12-20 — Windows command comparison and queued blind evaluation
+
+- Record the matched Regent VM and Hermes local executor timings, controls, failure checks and limits. Distinguish measured shell behavior from other backends and full agent runs.
+- Queue a 25-criterion blinded comparison with safety gates, hidden acceptance checks and repeatable evaluation rules in the Windows handoff.
+
+## 2026-12-20 — Private Windows VM temporary storage
+
+- Keep direct kernel and initramfs verification. Replace the writable host temp share with a dynamic 512 MiB VHDX for each session and keep the routed workspace read-only.
+- Record disk ownership before creation, block renames during startup, and check file identity at restart and deletion. Recover abandoned grants and refuse substituted files.
+- Explain scratch lifetime and removal in the CLI and Safety settings. Exercise crash recovery, cross-session isolation and cold and warm execution in the Windows VM tests.
+
+## 2026-12-20 — Native Windows toolchain diagnostics
+
+- Report project discovery, direct compiler metadata, single-job check and build failures when the opt-in offline Cargo probe fails. Rust discovery and Git Bash isolation passed. The native Cargo build still fails with Windows error 5. Production token permissions are unchanged.
+
+## 2026-12-20 — Windows VM session routing and owner controls
+
+- Add owner-confirmed offline VM setup and removal to Safety and the CLI. Keep read-only workspaces, isolated scratch, the domain proxy, and strict refusal for chats without a usable guest.
+- Correct the App bridge method names. Cover boot, reuse, denied paths, missing chat folders, policy changes and removal with real guest and dispatcher checks.
+- Tested 19 live Windows HCS cases, the two routing cases, six dispatcher cases, 878 Desktop tests and 441 CLI tests. See the December 20 handoff for skips, deployment and remaining acceptance work.
+
+## 2026-12-19 — Offline Windows VM setup and removal
+
+- Verify both local inputs before staging private copies and publishing the image together. Existing installations and unmanaged images are preserved.
+- All 19 live HCS tests passed in isolated profiles. Sandbox unit tests passed 126 with one ignored. No live profile was provisioned.
+- Record the Everywhere and Butler response goal and Freefall comparison criteria.
+
+## 2026-12-19 — Verify the Windows VM before boot
+
+- Verify the two local boot images against compiled sizes and SHA-256 values before granting access and after idle stops. Reject redirects and linked files and hold the verified files open until the guest connects.
+- The same-length corruption regression failed before this change. Both isolated HCS regressions now pass. The sandbox library passed 125 tests with one ignored.
+
+## 2026-12-19 — MCP catalog and server management
+
+- Search 53 services by name or category and review setup instructions and local product marks. Google Docs is included.
+- Inspect, edit, rename, restrict or delete servers from Settings, regent mcp and /mcp. Review the target again after a change. Keep serving in a dedicated terminal.
+- Support browser sign-in, native credential storage and masked input. Limit grants to the reviewed profile and target, and keep chat access off by default.
+- Document the Windows installation, endpoint and adapter checks, outstanding account setup and earlier dependency advisories.
+
+## 2026-12-19 — Windows VM guest permissions
+
+- Set the initramfs root to mode 0755. Verify ownership, allowed workspace writes and rejected root writes.
+- All seven image checks and 15 temporary HCS tests passed. Production VM routing remains disabled.
+
+## 2026-12-19 — Shared gateway contract
+
+- Keep one platform definition under `src/shared/contracts` for Desktop and the CLI. CLI type checking, lint, 452 tests and the Desktop messaging test passed.
+
+## 2026-12-19 — Windows verification and handoff
+
+- Document the sandbox tiers, guest status, installed builds and outstanding acceptance checks.
+
+## 2026-12-19 — Cargo 1.100 compatibility
+
+- Stop the optional ONNX copier from assuming Cargo's old build directory
+  layout. Preserve static linking and the voice server's separate libraries.
+- Drop two unused manifest entries. The locked workspace check passed
+  without warnings on Rust 1.100.1.
+
+## 2026-12-19 — VM status in the CLI
+
+- Add `regent sandbox vm status`. It requests the selected profile's
+  tier decisions without printing proxy history or changing any settings.
+  On Windows, it explains the kernel and initrd files.
+- Passed all eight sandbox CLI tests, type checking and lint.
+
+## 2026-12-19 — Linux guest for Windows HCS
+
+- Build a static Linux init process with separate command groups, a bounded
+  output budget and a loopback proxy relay. Use the same command filter for
+  the native Linux bridge and the guest. A slow connection closes independently.
+- Check guest linkage in CI and in the offline builder. Strengthen the Windows
+  VM probes for unprivileged identity and root-directory write denial.
+- Passed 123 sandbox tests and four guest tests. Both Linux programs built and
+  passed Clippy. The live HCS tests
+  require an approved image. The VM is still unavailable in production.
+
+## 2026-12-19 — VM transport and offline test images
+
+- Deny AF_VSOCK in the command filter on Linux. Retain ordinary IP sockets
+  inside the network namespace. The new regression failed before the change.
+- Assemble a local test initrd from pinned Alpine data, a checked guest and
+  a checked local kernel. Reject malformed inputs and existing output.
+  This helper does not download files, install the image or start a VM.
+- Passed 123 sandbox tests on Windows with one ignored. Linux musl and
+  Apple Silicon cross-checks passed. The live Windows VM suite only compiled.
+
+## 2026-12-19 — Rust and release checks
+
+- Pin Rust 1.100.1 for development. Keep the minimum supported version at 1.96.0.
+- Verify call protocol 8 in release manifests. The server and client versions
+  agree. All 17 offline Python tests passed, including the VM image fixtures.
+
+## 2026-12-19 — Desktop, CLI and messaging
+
+- Added sandbox status, domain and connector controls to Desktop and the CLI.
+  Added masked setup for 18 platforms and documented local checks in the
+  gateway audit. Removed a credential
+  from the tracked Telegram setup example. Existing copies need separate revocation.
+- Close the process when the main window is destroyed. Bound audio resume,
+  add a per-popup camera switch and let the owner defer loading voice models.
+- Recorded verification of the December 18 installation in its handoff.
+
+## 2026-12-19 — MCP, gateway and voice engine
+
+- Discover and call custom stdio and HTTP connectors. Check the reviewed server
+  before launch, recheck permissions while running and keep chat access off by default.
+- Require verifier fields for inbound Jira and Azure DevOps webhooks. Retain
+  delivery-only support and load only the documented gateway configuration fields.
+- Wait for authorized screen reads on explicit screen questions. Isolate camera
+  frames by voice session and require live camera sharing in that session.
+
+## 2026-12-19 — Windows sandbox
+
+- Resolve both VM share roots before granting access, reject redirected protected
+  folders and coordinate cleanup with boot, active commands and idle shutdown.
+- Correct native limits and refuse unavailable tiers. The Windows VM test target
+  compiled. Live isolation and speed still need the guest image and acceptance tests.
+
+## 2026-12-18 — Regent build review
+
+See the verification and installation notes
+for measured response times, the Windows release and open checks.
+
+- Added a Codex guide and aligned Claude and Codex on Matt Pocock's skills.
+- Fixed mixed folder pastes, incomplete-read warnings, folder limits, fresh
+  attachment access and duplicate folder staging.
+- Kept the initial tool catalog within budget and grouped sound search with media.
+- Added a ten-minute cooldown for a provider key that runs out of credit and a
+  chat and voice notice when another model answers.
+- Sound setup repairs missing clips and restores the previous pack if a swap fails.
+- Bounded Create preview reads and corrected range handling and HEAD responses.
+- Serialized Windows sandbox desktop setup and made path tests portable.
+- Connected the sandbox status and control commands, Git operations and native
+  OS selection. Linux builds include the bridge and reject writable helpers.
+- Preserved replies in the Everywhere popup when background sound follows a
+  held question. Show voice failures and mic silence, finish partial streams
+  and recover from suspended audio playback.
+- A second Windows launch requests the existing window before starting an engine.
+- Screen analysis now runs while the owner speaks. The next turn waits at most
+  350 ms for an unfinished look. Quick results still precede the answer.
+- A ready sentence takes priority over a filler. Hosted speech reuses its HTTP
+  connection pool. Text replies stay readable if speech is unavailable.
+- Skip voice metadata lookups when the selected voice works. Local Kokoro
+  uses up to six CPU threads to shorten the wait for speech.
+- Screen settling includes capture time. Cancelled computer actions clean up
+  their own scripts even when stopped during file creation.
+
+## 0.2.0 - 2026-11-07 - Keys stay home, and what you paste shows up
+
+Everything below this heading, down to 0.1.6, ships in 0.2.0. Read
+[before you upgrade](2026-11-07-v0.2.0.md#before-you-upgrade) first: `kind: openai`
+now means api.openai.com, and keys stored under a shared name need one click to move.
+
+### 2026-11-07: Six root-cause fixes, 17 bundled skills, keys only go to their own host
+
+- Computer use waits for the window in front to settle, then looks, in the same call;
+  a named click finds its target as the screen is at click time. 20/20 live clicks read
+  back the screen they produced.
+- Pasted images preview at once at their real shape; server previews have fixed decode
+  limits; two `image.png` files never swap pictures.
+- `memory` and `update_persona` calls carry their payload; empty or invisible text never
+  wipes a section; chat platforms can't write your profile; new `read_persona`.
+- A key is sent only to the host it was issued for (`regent setup`, the App, the gateway).
+- Butler has a camera on/off button (off at first) and catches black frames.
+- 17 new bundled skills (superpowers family, taste, security-audit, REA), the upstream
+  code-reviewer, a Jev gate for `using-superpowers`, and `setup_rea`.
+- SupportGuard is gone from the repo (owner call).
+- Details: [v0.2.0](2026-11-07-v0.2.0.md).
+
+### 2026-12-16: Models: every provider's list brought up to date
+
+- Each provider's model picker now offers its newest models, checked against the provider's own
+  live listing or model docs (2026-12-16). Among them: Claude Fable 5.2, Opus, Sonnet and Haiku
+  5.5; GPT-6.1 to 6.3; Gemini 4 (Neon, Hydrogen, Carbon, Argon); Grok 4.7; GLM-5.4; Qwen 4;
+  MiniMax M4; Kimi K3.1 Pro; DeepSeek V4.1; Mistral Large 4; Muse Ember; Command A Plus.
+- Ids a provider no longer serves were dropped: 13 on OpenRouter, most of the NVIDIA, Together,
+  Fireworks, SambaNova and Cerebras lists, and retired Ollama cloud tags.
+- New families get their real context windows (Haiku 5.5 is 1M, not the 200k Haiku floor;
+  GLM-5.4, Grok 4.7 and Mistral Large 4 are no longer undersized; Command A Plus is held to its
+  128k). OpenRouter, NVIDIA and the hosting providers' lists moved to `model_lists_hosted.rs`.
+- Unchanged because they are rolling aliases or unverifiable without a key: DeepSeek
+  (`deepseek-chat`/`deepseek-reasoner`), Perplexity, GitHub Models.
+
+### 2026-12-16: Voice: calls, the camera and Regent anywhere work against an older voice server again
+
+- Butler's calls failed with "missing or wrong call token", the camera with them, and Regent
+  anywhere said the voice engine wasn't running, while the status bar said voice ready. The App
+  reads the call token from `voice-call.token` since 2026-11-24, but an older voice server
+  (still installed, and reused because one was already running) never writes that file, and it
+  still reported the same call protocol, so the App treated it as current.
+- The call protocol is now 8 on every side (voice server, App, CLI, engine facts): an older
+  server is seen as stale and replaced instead of reused.
+
+### 2026-12-16: Engine: board agents keep the values layer
+
+- Agents working the task board, and the board's reviewer, now carry the always-on values layer
+  (the constitution) after their own instructions, the same section a chat's prompt opens its
+  persona with. Before, a named agent's own prompt (or the board's one-line default) was all
+  they got.
+
+### 2026-12-16: Desktop: an agent map in the chat box
+
+- While a chat has background agents working for it, the chat box shows a chip ("3 agents",
+  their characters overlapping). It springs open an agent map, after Claude Code's: the main
+  agent (its model, working or waiting for you), then each background agent in a tree with its
+  living character, what it did last, how long it has run and how many steps it has taken.
+- A click opens one agent: its state, last step, View work (its transcript) and Stop agent.
+
+### 2026-12-16: Agents: hand a task to a named agent from chat
+
+- Asked to "use this agent", a chat model had no way to give a card to a named agent: the
+  `kanban` tool had no assignee, its `assign` failed as an unknown action, and the model did the
+  work itself. `create` now takes an `assignee`, and `assign` (id, assignee) hands a waiting task
+  over; that agent's board worker then picks it up. A name that isn't an agent is refused with
+  the real names, before any card is made.
+- A date test that failed every December ("later this year" wrapped to January) now uses
+  tomorrow's date thirty years ago.
+
+### 2026-12-15: Desktop: a bigger, sharper app icon
+
+- The icon's avatar is drawn about 25% bigger in its tile (head, neck and collar instead of head
+  and shoulders), so the face and shades read at taskbar size.
+- Every size is shrunk straight from a 4K render of the vector master, and sizes up to 64 px get
+  a light sharpening pass (colour only, so the tile's edge never halos). `icon.ico` keeps 32 px
+  first and all 19 sizes for 100-300% scaling; Android and iOS icons are regenerated to match.
+
+### 2026-12-15: Desktop: everything pops like the agent popover
+
+- Settings, Skills, dialogs, the command palette and every menu now spring open like the agent
+  Look popover (from half size, a 4% overshoot), out of whatever opened them: Settings grows out of
+  the gear you pressed, a menu out of its button. Settings and Skills shrink back when closed.
+  Side panels and pages use the same spring for their slide and rise.
+
+### 2026-12-15: Desktop: the agents come alive
+
+- Agent characters in the Look popover, the status bar's agents popover, the agents list and the
+  drawing preview breathe and blink on their own clocks (never in step), and hop with a squash
+  and stretch and a blink when you hover them. Still under reduced motion.
+
+### 2026-12-15: Desktop: ScreenForge's pop-up motion, and shades that duck behind the chat box
+
+- Every pop-up moves like ScreenForge's (read from its source): dialogs fade and scale from 0.96
+  (200ms in, 150ms out) over a fading backdrop; popovers spring out of their trigger's corner from
+  half size (its spring, sampled into a CSS curve); menus fade and scale from 0.95 out of their
+  control; the right-click menu's highlight glides between items. Popovers, the status-bar
+  popovers and the right-click menu now animate out too, instead of vanishing.
+- Side panels slide in from their edge, and routes and Settings sections arrive like pages. Every
+  transition in the App uses ScreenForge's curve. Reduced motion keeps only the fades.
+- The shades on the chat box stand behind its top edge on an empty chat. When the conversation
+  starts they crouch, hop and dive behind the box, out of the way; a new chat brings them back
+  with a peek over the edge, a glance each way and a pop.
+
+### 2026-12-15: Desktop: Regent's household, your own drawings, a quieter pill
+
+- The agents' characters are now Regent's own household instead of shapes close to OpenAI's dots:
+  twelve bodies (cloche, teacup, teapot, crown, rook, key, hourglass, lantern, shield, gem, orb,
+  potion), eight colours and eight faces, including a monocle and a butler's mustache.
+- Draw your own: a 14 x 14 grid with a body brush, a face brush and an eraser (mouse or arrow keys
+  and Space). Drawings join the character choices for every agent, and can be edited or deleted.
+- The Look is one row in the agent editor that opens a compact popover (Apple review: it was a
+  page-tall panel), and it now shows while creating an agent too; the picks are kept when it saves.
+- The Regent anywhere pill is quieter: 13px type, 36px tall, a 28px stop button, smaller shades.
+
+### 2026-12-15: Desktop: every agent has a character
+
+- Each agent gets a character, like OpenAI's dots in Regent's pixel glass: a body in one of six
+  shapes of different sizes, one of seven colours and one of five faces (shades, round glasses,
+  eyes, visor, sleepy). An agent's look comes from its name until you pick one.
+- Settings → Agents shows each agent's character beside its name, and a Look picker (colour,
+  shape, face) with the agent standing large beside it. Picks apply at once and are kept on this
+  computer, so they work with any engine.
+- The status bar shows the first agents' characters beside the count, and its popover shows
+  every agent's character and name.
+
+### 2026-12-15: Desktop: Regent's shades, everywhere
+
+- Regent anywhere (Ctrl + Alt) is redesigned after OpenAI's Skydive: a dark capsule that names
+  the state or holds your question, four bars while the mic is open (they replace the red dot),
+  and a white stop button (it replaces "esc"; Esc still works). You type in the pill itself.
+  Captions, questions and errors sit in a bubble below; a drawing in a solid card below that.
+- Regent's character is now its sunglasses: pixel art drawn as one piece of black glass that
+  floats, with a glare that sweeps across (`shared/ui/shades`). They sit on the pill and on the
+  chat box's top edge. The old pixel face sprite is gone.
+- The startup screen: the shades bounce in, then peek, with pixel eyes looking over the frame.
+  The longer Regent takes to start, the quicker they peek; they hop out when it answers.
+- The home wordmark keeps its teal and gains the same glare every six seconds, plus a soft light
+  that follows the pointer.
+- The loader is the word "Working" with the glare running through it, in place of three dots.
+- Everything holds still under reduced motion. Spec:
+  2026-12-15 design.
+
+### 2026-12-15: Docs: reusable design system
+
+- New `docs/design-system.md`, written from the App's code: colour tokens (light and dark), themes,
+  type, spacing, radius, elevation, layers, motion, focus, icons, the `shared/ui` components,
+  patterns, brand, voice, an accessibility checklist, how to reuse it in another app, and known gaps.
+
+### 2026-12-15: Desktop: black and white app icon
+
+- The App's icon is now the black and white avatar on a dark rounded tile, with a thin white
+  edge so the hair stands out on dark taskbars.
+- `src-tauri/app-icon.png` and every file in `src-tauri/icons` changed, keeping the same names
+  and sizes: desktop PNGs, Windows Square tiles, `icon.ico`, `icon.icns`, Android and iOS.
+- `build.rs` already re-embeds changed icons, so the next build shows the new icon on the exe.
+- The masters (SVG, 8K PSD, 4K PNG) and two other icon styles are in `assets/branding/App Icon`.
+  They are not committed. `assets/logo/MAIN/icon.png` and the Installer's icons are unchanged.
+- Fixed a pixelated taskbar icon. Tauri builds the window icon from the first image in `icon.ico`,
+  and that file listed 16 px first, so Windows stretched a 16 px picture. `icon.ico` now lists
+  32 px first (as `tauri icon` does) and carries every size Windows asks for from 100% to 300%.
+- New `window_icon.rs`: the main window loads the exe's own icon at its display's exact size
+  (32 px and 16 px times the scale), at start and when it moves to a display with another scale,
+  as native Windows apps do. No new dependencies.
+- `window_icon.rs` review follow-up: every `unsafe` call says why it is sound, and a test reads
+  `icon.ico` itself, checking that 32 px comes first and that every size from 100% to 300% is there.
+
+### 2026-11-28: Create: clips, cut-outs and sound
+
+- Clips come in by path (`from`) through the `read_file` jail and become frame-exact
+  proxies; `<video data-from data-rate>`; any library's timeline; seeded `Math.random`;
+  Archivo in the kit.
+- Soundtracks get in-points, fades, loops, ducking and one -14 LUFS master; a page can
+  make its own sound (`window.__regentSound`, offline, up to 120 s).
+- `edit_video`: transitions, ranges, green screen, colour, ducking, loudness, and
+  `matte` cut-outs on a local MODNet model (`setup_matting`, on approval).
+- A CC0 sound pack (`find_sounds`, `setup_sounds`; release asset still to upload).
+- The preview seeks big clips by byte range and plays the soundtrack; MP4 H.265 export row.
+- Details: [v0.2.0](2026-11-07-v0.2.0.md#create).
+
+### 2026-11-09: Create: `/create` on every surface
+
+- `/create <brief>` expands the same way in Desktop, the CLI, chat platforms and
+  webhooks; `/learn` and `/init` now also work from chat platforms. Details:
+  [v0.2.0](2026-11-07-v0.2.0.md#create).
+
+### 2026-11-09: Video: render, edit and export
+
+- `render_video` makes a frame-exact, ffprobe-verified MP4 (up to 4K60), transparent
+  MOV or WebM, GIF or PNG sequence from an HTML composition, with the page's network
+  locked down; `edit_video` makes typed edits; `setup_ffmpeg` fetches ffmpeg on approval.
+  A 10 s 4K60 MP4 renders in 91 s. Details: [v0.2.0](2026-11-07-v0.2.0.md#video).
+
+### 2026-10-23: Spec for bug fixes, default skills, video, Create, Protocol Intro
+
+- Spec approved 2026-10-24. Details: SPEC.md.
+
+### 2026-10-21: Chat file drops and pasted images
+
+- Added native file drops and image paste to the chat attachment flow.
+- Kept all file extensions, the 20 MB cap, and plain-text paste support.
+- Details: [chat attachments](2026-10-21-chat-attachments.md).
+
+### 2026-10-21: Questions and live agent updates
+
+- Fixed plain-question answers and resumed-chat card support; agent CRUD now
+  refreshes App lists and counts across CLI/App processes while preserving edits.
+- Preserved routed vision credentials and split affected oversized source files.
+- Details: [question and agent sync](2026-10-21-question-and-agent-sync.md).
+
+### Security
+
+- **The agent could rewrite the settings that guard it.** Its built-in `regent`
+  tool forwarded almost every deacon command, in every session, including chat
+  platforms whose messages come from outside users. A test confirmed that a
+  message could get the agent to set `tools.hook_tool_start`. That is a shell
+  command the deacon runs on every tool call, with no approval, even where
+  `terminal` is refused. The same path could switch on `tools.auto_approve`,
+  point a provider at another server, answer an approval question, or save keys
+  through the App's key surface. Now:
+  - Every command is classified, and anything unclassified is refused
+    (ADR-048).
+  - In a chat-platform session, the agent can only read status.
+  - Hooks, guards, endpoints and the HTTP ingress are owner-only however the
+    edit is shaped. The agent tells you the `regent config set` command to run
+    instead.
+  - `config.get` hides the HTTP token from the agent.
+  - The agent's terminal now asks you before reaching the same settings
+    another way: running `regent-deacon` at all (a bare deacon takes commands
+    on its input as you), `regent config|keys …` run through another shell, or
+    reading or writing `~/.regent/config.yaml` or `.env`.
+- **No tool reads or writes Regent's own keys, settings or state.** A session
+  started in your home folder had `~/.regent/.env` inside its own workspace, so
+  `read_file` could put every key in the conversation and `write_file` could
+  switch on auto-approve in `config.yaml`. Every tool now refuses `.env`,
+  `config.yaml` and `state.db` in the Regent home, however the path is spelled.
+  Skills and artifacts there work as before.
+- **Unattended board work is yours to switch on.** The agent could turn on
+  `board.enabled`, and board workers then acted with no one watching and no
+  workspace limit. That setting is now owner-only and the workers are jailed
+  like every session. Also owner-only now: the per-turn token ceiling, the
+  folder speech models load from, and changing a provider's kind or removing
+  one (the two edits that got around the key-variable rule).
+- **The agent cannot repoint where a credential goes.** Even in your own
+  sessions, `manage_keys` no longer changes endpoint URLs (`JIRA_BASE_URL` and
+  the like, which decide where that service's token is sent), allowlists, or
+  the Gatekeeper keys. The agent tells you the `regent keys set` command to run.
+- **An outside sender could teach Regent through its own review.** A
+  chat-platform session's memory writes wait for your approval, but the
+  background review of that same session saved straight to memory, and skills
+  (which every later prompt sees) could be created, changed or archived from
+  such a session with no check at all. Both now follow the session: review
+  memory waits for approval, and skills cannot be changed from there.
+- **Computer use ignored you on one of its two backends.** The pause when you
+  touch the keyboard or mouse, and the refusal to type into Regent's own
+  window, only wrapped the PowerShell backend. The CUA backend, used whenever
+  `cua-driver` is installed, had neither. Both now apply to every backend.
+- **Throwing away work now asks first.** `git reset --hard`, `git clean -f`,
+  `git checkout -- …`, `git restore`, `git push -f`, `git branch -D`,
+  `git stash drop|clear`, `sudo`, `runas` and recursive `chmod`/`chown` go to the
+  approval prompt. Everyday git (`checkout -b`, `push -u`, `restore --staged`)
+  does not.
+- **Secrets in tool output are masked before the model sees them.** Shell
+  output, web pages and API replies mask values of `PASSWORD=`, `*_TOKEN=` and
+  the like, known key shapes, and Regent's own keys. Files you read are shown
+  as they are, because the agent edits from them, and no write ever puts a
+  masked `***` back over a real value.
+- **The agent can no longer reach Regent's own home.** Except for
+  `artifacts/`, `attachments/` and `logs/`, every Regent home (and every
+  profile) is off limits to file tools: settings, keys, schedules, skills and
+  chat pairings included. Chat-platform sessions and scheduled jobs now stay
+  inside their working folder, and deleting sessions, memories or artifacts is
+  yours to do. Webhook verification secrets join the owner-only keys.
+- **Curly quotes can no longer break out of PowerShell strings.** PowerShell
+  ends a single-quoted string at `‘ ’ ‚ ‛` as well as `'`, but Regent only
+  escaped `'`. Text typed by `computer_use`, a tab or control name, or a
+  `point_at` target containing `’` could close the string and run the rest as
+  a command (reproduced). Every literal now goes through one helper that
+  escapes all five, including the Installer's install-path quoting.
+
+### Added
+
+- **Maths diagrams beyond geometry.** Regent's maths pictures stopped at
+  triangles, slopes and graphs. Now:
+  - **Fractions** as bars or circles cut into equal parts, some shaded, side
+    by side to compare (2/3 < 3/4) or stacked to add (1/4 + 2/4 = 3/4).
+  - **Number lines** with points, hops (-3 + 5 lands on 2) and intervals
+    with open or closed ends (x > 2 runs off to infinity).
+  - **Worked steps**, one line at a time, lined up on the "=" with each
+    move beside it ("subtract 3 from both sides") and the answer in colour.
+  The model is also told which picture fits which topic: statistics (bars,
+  pies, scatter points, a five-number summary on a number line),
+  probability (trees, outcome grids, Venn circles), area models and times
+  tables (grids), alongside geometry and graphs.
+
+- **Live diagrams for more school subjects.** Butler, Regent anywhere and
+  chat can now draw:
+  - **State machines** and **class diagrams**, for programming.
+  - **Bar and line charts**, for statistics and measurements.
+  - **Grids**: a Punnett square, a truth table, a times table.
+  - **Molecules**: atoms joined by single, double or triple bonds, with
+    groups such as CH3 or OH written where they sit.
+  Figures already covered physics vectors (arrowed lines), motion graphs
+  and Venn diagrams; Regent is now told so, with a guide to the right
+  picture for biology, physics, chemistry, maths and programming. States
+  use the same colours as flowcharts, and charts use the App's blue.
+
+- **Regent can act during a call, once you say so.** In Butler and Regent
+  anywhere (Ctrl + Alt), anything that changes something (clicking for you,
+  running a command, editing a file) used to be refused outright, since a
+  call had no prompt to answer. Now a card asks first: "Regent wants to use
+  computer use: …. Allow it?" Tap Allow or Deny, or just say yes or no. Only
+  a yes lets it act; no answer is a no. Where no card can be shown, it is
+  still refused. The pop-up now shows Regent's questions too, with buttons.
+  A spoken answer that only repeats the card's own words is ignored, so
+  Regent hearing himself ask can never approve anything.
+
+- **Regent anywhere asks first, and has an off switch.** The first time you
+  hold Ctrl + Alt, the pop-up says what happens (Regent hears you while you
+  hold the keys and reads your screen to answer) and asks: Allow, or Not
+  now. Nothing is recorded before you answer, and the answer is remembered.
+  Not now turns Regent anywhere off. Turn it on or off in Settings → Voice →
+  Regent anywhere, or with `regent voice anywhere on|off`; from Settings it
+  applies at once. Only you can change it, not the agent.
+- **A rounder pop-up.** The Regent anywhere pop-up and its drawing card have
+  softer, nearly capsule corners; the pixel Regent's tile, the esc key and
+  the new buttons follow the same curve.
+
+- **Calls can hear you with a hosted speech-to-text.** Whisper on this
+  computer often misheard; Butler and Regent anywhere (Ctrl + Alt) can now
+  listen with Groq Whisper, OpenAI, Deepgram Nova, ElevenLabs Scribe,
+  Cartesia Ink or Fish Audio instead. Pick it in Settings → Voice → Voice
+  input, or with `regent voice stt set groq`. It has the same key slots,
+  key picker and "switch keys when one fails" as the call voice, and a test
+  button that checks the key with half a second of silence. If the hosted
+  one fails, that turn is heard with Whisper. `regent voice keys <provider>`
+  now marks which key the voice and the listening each use.
+  NVIDIA's speech-to-text waits until its function id can be confirmed.
+
+- **More voices for calls, and more than one key each.** Butler and Regent
+  anywhere can now speak with Fish Audio, Deepgram Aura, OpenAI and NVIDIA
+  Magpie, besides Kokoro, ElevenLabs and Cartesia. Each has a voice picker and
+  a test button in Settings → Voice → Call voice, and in the CLI
+  (`regent voice tts set fish --voice <id>`, `regent voice voices fish`).
+  - **Several keys per provider.** A provider can hold up to 8 keys
+    (`FISH_API_KEY`, `FISH_API_KEY_2`, …), stored with your other API keys and
+    only ever shown masked. Add, replace and remove them right in the Call
+    voice panel, and pick which one speaks. In the CLI:
+    `regent voice keys fish` and `regent voice tts set --slot 2`.
+  - **Switching keys when one fails** (on by default). When a key is refused,
+    out of credit or rate-limited, the next key speaks that sentence; only
+    when every key fails does Kokoro take over. Turn it off in the panel or
+    with `regent voice tts set --switch off`.
+  - NVIDIA speaks gRPC, so Regent now uses `tonic` for that one connection
+    (approved 2026-10-19). OpenAI and NVIDIA reuse the keys you already have
+    for their models.
+
+- **The Regent anywhere pop-up is redesigned.** It's one calm surface:
+  - The pixel Regent, then a small label naming the state: Listening, Ask a
+    follow-up, Thinking, Speaking, or Type your question. The label always
+    sits in the same place; before, only "Listening" had one.
+  - A red dot and a level meter show only while the mic is open, and the red
+    dot means nothing else.
+  - An "esc" key replaces the unlabelled ×, naming the key that ends the
+    session from any app.
+  - Warm charcoal with the brand's warm off-white, a hairline edge for dark
+    apps, and corners that nest (18 px pill, 6 px tile and key).
+  - The diagram card below shares the same surface.
+  - A missed question now shows under "Ask a follow-up", because the pop-up
+    is still listening, instead of reading like the end.
+  - The type box's hint is an example: "e.g. What does this button do?"
+  Reviewed against the Apple HIG (contrast 7.5:1 on the labels, 18:1 on the
+  answer; 26 px key) and a taste pass. Each state is decided in one tested
+  function (`pillView`).
+
+- **You can talk over Regent anywhere to interrupt it.** The pop-up now runs
+  on Butler's own call loop, so it gets everything Butler's calls have:
+  - Barge-in: Regent's voice drops the moment you speak. The voice server
+    checks it was really you, not Regent heard back through the speakers,
+    and then your words become the next question.
+  - Hands-free follow-ups, with the same noise and echo protection.
+  - Ctrl + Alt still silences Regent at once and sends what you say when you
+    let go.
+  Room noise picked up hands-free passes silently. "Didn't catch that"
+  shows only after a question you asked. Butler and the pop-up now build
+  the same audio graph from one place (`callAudio.ts`), so the tuning can't
+  drift between them.
+
+- **The Regent anywhere pop-up has an animated pixel-art Regent.** The face
+  from the logo is drawn as 24 x 24 pixel art: the hair (downsampled from the
+  logo), plus hand-placed sunglasses, ears and the off-centre smirk, black on
+  a warm off-white tile. Its motion is sparing, because the pop-up can stay
+  up for minutes:
+  - A glint sweeps across the shades, ending in a gold sparkle (the crown's
+    colour), as the pop-up opens and as each answer starts.
+  - The glint repeats slowly while Regent thinks.
+  - The mouth opens and closes with Regent's actual voice level.
+  - Otherwise it stays still, and it's always still with reduced motion.
+  It's sized so each sprite pixel covers whole device pixels, which keeps it
+  sharp: 2 x 2 at 133 % scaling.
+
+- **Regent anywhere stays open for follow-ups until you press Esc.** Before,
+  each Ctrl + Alt was one question: the pill closed 2.5 s after the answer,
+  and the next question needed Ctrl + Alt again. Now the answer stays up and
+  the mic listens for a spoken follow-up ("Ask a follow-up, or Esc to end",
+  with a level meter). Speaking is enough: Regent reads the screen again and
+  answers in the same conversation. Esc or × ends the session from any app,
+  and Ctrl + Alt still works as push-to-talk at any time. The follow-up uses
+  Butler's own voice detection, and only the frames around speech are kept
+  while it waits.
+
+- **`/btw <question>` asks a side question while Regent works.** It answers
+  from the conversation so far, even in the middle of a long turn, without
+  interrupting it. The answer shows in the chat but isn't saved, so it can't
+  steer later turns, and it has no tools, so it can't act. A new deacon
+  command, `session.aside`, does the work. It's owner-only, like sending a
+  prompt.
+
+- **`/prompt` writes your next message in your own editor.** It uses
+  `$VISUAL`, then `$EDITOR`, otherwise Notepad on Windows and `vi` elsewhere.
+  `/prompt <text>` starts the file with that text. Saving and closing the
+  editor sends what you wrote, or queues it behind a running turn, and `@`
+  references still work. An empty file sends nothing.
+
+- **`/image <path>` and `/paste` attach a picture in the CLI chat.** The
+  picture goes with your next message, the same way the App attaches files.
+  It's staged through `attachment.put`, and Regent opens it with its vision
+  tool. `/image` takes a path relative to the chat's folder, or one starting
+  with `~`. `/paste` reads the clipboard: PowerShell on Windows, osascript on
+  macOS, and wl-paste or xclip on Linux. Anything over the deacon's 20 MB
+  limit is refused with a clear message.
+
+- **`/init` writes a project's `AGENTS.md`.** Regent reads the README, the
+  build and test config, and any existing notes. Then it writes or updates
+  `AGENTS.md` at the project's root: what the project is, the exact build and
+  test commands, the folders that matter, conventions and gotchas, and only
+  facts it read in a file. The write asks for approval like any other.
+  `/init <focus>` steers it. The deacon rewrites the command, so the CLI, the
+  App and the gateway all have it; `/learn`'s prompt moved into the same
+  module.
+
+- **Regent reads a project's `AGENTS.md`.** The first message of a new local
+  session in a folder that has one carries the file, as a `read_file` the
+  model could have made itself. It goes through the same jail, secret
+  masking, truncation and injection screening as any read, and it's tool
+  output, not system prompt, so a cloned repo can't change the constitution
+  or skip an approval. Resumed sessions, chat-platform conversations and voice
+  calls don't read it. The rest of the CLI's W2 list is planned in
+  `docs/plans/cli-w2-ergonomics.md`.
+
+- **The Butler call can speak with ElevenLabs or Cartesia.** Calls and
+  Regent anywhere spoke only with Kokoro, the voice on your computer. Now
+  Settings → Voice has a **Call voice** choice: Kokoro (free, local),
+  ElevenLabs or Cartesia, each on your own key, with a voice picker that
+  lists your account's voices, a model choice and a **Test voice** button.
+  The keys sit in API Keys like every other (masked; ElevenLabs and Cartesia
+  rows under Speech). In the CLI: `regent voice tts` shows the choice,
+  `regent voice tts set elevenlabs --voice <id>` switches, `regent voice
+  voices cartesia` lists voices; keys go in with `regent keys set
+  ELEVENLABS_API_KEY --stdin`. A change speaks from the next sentence, no
+  restart. Kept safe: the keys are read by Regent's background service and
+  sent only to the providers' own fixed hosts (no setting can point them
+  elsewhere), never to the App's page and never into logs; voice ids are
+  checked before they reach a URL; only you (not the agent) can switch the
+  voice, since your replies' text then goes to that provider. If a hosted
+  voice fails mid-call (bad key, out of credit, no voice picked), that
+  sentence is spoken with Kokoro and the reason is logged once. Not live-tested
+  against the two services yet: no keys on this machine; the request shapes
+  follow their docs as of 2026-10-19. The Voice page also dropped ElevenLabs
+  model names it listed for a speech provider that could never be picked.
+- **Turn Jev on from the App, and see what it decides.** Jev (the Gatekeeper
+  layer) never ran for you: it is off until you consent, and the only switch
+  was `regent gatekeeper shadow` in a terminal. Settings now has
+  **Gatekeeper (Jev)**: a Watch only switch that shows the consent notice
+  (what leaves your computer, where it goes, what it costs) before the first
+  turn-on, then health (route, key, today's decisions, fallbacks, speed and
+  spend) and its last few decisions. Watch only means Jev is asked and its
+  answers recorded, while Regent works exactly as before. In chat,
+  `/gatekeeper` shows the same status (`/gatekeeper off` turns it off) and
+  `/why` shows Jev's latest decision. Checked live: your existing OpenRouter
+  key reaches Jev (`typesafe/jev-1.13-20260917`) in under a second.
+- **Pick the vision and pointing models, each with its own provider, in the
+  CLI and the App.** Regent uses two vision models: one reads screens, images
+  and documents, the other finds things on screen when Butler or Regent
+  anywhere points. Pointing can now run on a different provider from vision
+  (`speech.vision.point_provider` + `point_model`); left empty, it follows the
+  vision model. In the App: Settings → Model, under Vision model, a new
+  Pointing model row with the same provider and model pickers. In the CLI:
+  `regent vision` shows both, `regent vision set <provider> <model>` (or
+  `auto`) sets the vision model, and `regent vision point <provider> <model>`
+  (or `same`) sets pointing. A pointing provider gets its own endpoint and key;
+  the vision key is never sent to another host.
+- **Pull files, changes and pages into a CLI message.** Type
+  `explain @file:src/main.ts` and the file goes along with your message.
+  `@folder:src` sends a listing, `@diff` the uncommitted changes (`@staged`
+  the staged ones), `@git:5` the last five commits, and `@url:https://…` a
+  page's text, marked as data, not instructions. Quote a path with spaces
+  (`@file:"my notes.md"`). One that can't be read says why ("not found") and
+  the message still goes. Each is capped at 60,000 characters. Also new in
+  chat: `/copy` puts Regent's last reply on the clipboard, and `/diff` shows
+  what's changed in the folder. (W2 of `docs/plans/app-cli-vs-hermes.md`; the
+  status line's context gauge was already there.)
+- **`/undo` and `/retry` in the CLI chat.** `/undo` makes Regent forget your
+  last turn (`/undo 3`: the last three); they stay on screen, but the model no
+  longer sees them. `/retry` asks your last message again as a fresh turn,
+  reading any `@` references anew. Both wait for a running turn (`/stop` it
+  first). Under them is a new owner-only `session.rewind` RPC: it deletes the
+  turns from the store and reloads the live session from what's left, the same
+  way a resume does.
+- **Butler Point.** Ask Butler where something is on screen and a pointer
+  flies to it (checked end to end in the installed App: "Where is the Start
+  button?" lands on Start). Under it: reading a model's `[POINT:x,y:label]`
+  answer, mapping a screenshot point onto the right monitor (negative origins,
+  any scaling, never off-screen), and choosing the UI Automation element a
+  request names (an exact name first, then the one nearest the cursor),
+  capturing every monitor in physical pixels, and the `point_at` tool:
+  UI Automation finds the control by its visible name, the configured vision
+  model is the fallback, only while Share screen is on and never in a
+  chat-platform session. Butler has the Share screen button (off on every
+  open, with a "Butler can see your screen" notice while on; off takes effect
+  at once), and the voice server relays where Butler pointed. The App now
+  flies an arrow there: a see-through window over that monitor that never
+  takes focus, ignores clicks, and stays out of screenshots. The arrow arcs
+  in from your cursor, names the target, and pulses there while Butler talks
+  about it, fading 2 seconds after the reply (never sooner than 3 seconds,
+  never longer than 20), or at once when you switch windows. With reduced
+  motion on it appears in place and pulses as a fade. On a call, Butler is
+  told to point when you ask where something is, and `point_at` is always
+  loaded there (chat sessions still load it on demand). Apps are found by the
+  name you say: "After Effects" finds the taskbar's "Adobe After Effects 2026
+  pinned" (a name only has to start a word, so "Start" never matches
+  "restart", and the closest name wins). When it can't spot something, Butler
+  says so instead of claiming the app isn't installed.
+  The "Butler can see your screen" notice sits in Butler's top bar, clear of
+  the captions.
+- **The Gatekeeper layer, part 1: plumbing, off by default (ADR-047).** Regent
+  can now ask Jev, TypeSafe's fast decision model, typed closed questions. Jev
+  answers with probabilities in a few hundred milliseconds, through OpenRouter
+  first and TypeSafe as the standby. No chat turn uses it yet; that comes with
+  shadow-mode turn setup. What is here:
+  - **`regent gatekeeper`.** Status, `test` (one made-up sentence, none of your
+    data), `bench`, and `on` / `shadow` / `off`. Turning it on shows what leaves
+    the machine and asks first; shadow needs the same consent as on. Plus
+    `backend`, `model`, `base-url` and `budget`.
+  - **Settings → API Keys → Gatekeeper layer.** The TypeSafe key and an optional
+    dedicated OpenRouter key, the routes, each route's model, a custom host, and
+    Test connection.
+  - **`regent doctor`** reports on it, and fails on a configuration that cannot
+    work, such as no key for any route.
+  - **Every failure means "do what Regent does today".** That covers Jev down,
+    slow, rate-limited, refusing the key, or over the daily budget ($0.50 by
+    default). A breaker, a deadline and a rate limit keep a bad route from
+    costing time. `REGENT_GATEKEEPER=off` wins over any setting.
+  - **Only allowlisted, redacted fields are sent.** Keys, credential-shaped
+    text and your home path are masked before anything is trimmed, and text
+    written by others is labelled as such. Keys stay in `.env`, ride HTTPS
+    only, and never appear in logs.
+  - **Every decision is logged locally** in `state.db`: the model asked for and
+    the one that answered, every probability and confidence, latency and cost.
+    The words themselves are not stored, only which fields were sent and a
+    hash. Rows are kept 30 days.
+  - **Upgrades:** store schema v12 adds the ledger table, and config v3 adds the
+    `gatekeeper:` section. The section is written to `config.yaml` only once you
+    change a Gatekeeper setting. If you did, run `regent config unset gatekeeper`
+    before going back to an older Regent, which refuses a section it doesn't
+    know.
+  - **`regent gatekeeper off` reaches every running Regent**, including the
+    App's, without a restart. The deadline covers the whole call, so a busy
+    `state.db` never holds a turn.
+
+- **The Gatekeeper layer, part 2: turn setup in shadow (in progress).** With
+  Gatekeeper set to shadow, each message you type or say in the App or CLI
+  sends Jev one question set: does it need tools, which groups (documents,
+  media, everyday, files, sending, app control, planning, settings), and
+  which quick lookup would answer it. The ledger records what Regent *would*
+  do, such as `preload:documents` or `prefetch:current_time`, next to Jev's
+  answers and timing. Nothing acts on it yet. Your turn never waits for it,
+  so shadow adds no delay. What leaves your machine is the first 1,200
+  characters of what you wrote, and whether a file or the code editor came
+  with it. Never history, files, paths or notes from the App. Platform
+  sessions are never asked. Voice calls are asked only after
+  `gatekeeper.decisions.turn_setup.calls` is switched on. That setting and
+  the turn-setup mode are written to `config.yaml` only when changed from
+  their defaults (shadow, 450 ms, calls off). `on` is refused until acting
+  arrives in part 3.
+  When a turn finishes, its row is labelled with what the turn actually did:
+  tools used, which groups, which lookup. Each prediction is marked right or
+  wrong, so the thresholds can be checked before anything acts.
+  Read it back with `regent gatekeeper ledger`, `why` (the last decision
+  and every answer), `report` (how often Jev answered in time, what Regent
+  would have done, how often it was right, the cost) and `label <id>
+  correct|wrong` to correct a label by hand. `regent gatekeeper calls on`
+  includes voice calls (Butler and Regent anywhere).
+
+- **Butler drawing (in progress).** Butler will draw math figures on its
+  screen: a labelled right triangle for "explain the hypotenuse", a curve on
+  axes for "what does y = x² look like". Landed so far: the figure spec's
+  trust gate (named points, segments, polygons, circles, angles with a
+  right-angle mark, sampled curves, labels, up to three formula lines; every
+  field capped, a curve is points and never an expression to run) and the
+  fit that puts it on the stage without stretching it, and the drawing
+  itself: sides labelled clear of their lines, a square right-angle mark, angle
+  arcs, a curve on round-numbered axes, the formula underneath, in the theme's
+  colours with the accent for the side that matters.
+  Figures draw themselves like someone at a whiteboard: each line traces in
+  turn, its label appears as the line lands, a shape's fill follows its
+  outline, and the formula is written last (about 3 seconds for a triangle).
+  With reduced motion on, the figure simply appears.
+  Figures are now accepted wherever diagrams are: on Butler's stage (with its
+  pan and zoom) and in chat, where a ```figure block draws instead of showing
+  JSON. A broken figure shows nothing and Butler just talks.
+  Butler is taught the new type: a math, geometry or physics idea gets a
+  figure. (Prompt schema v6, so resumed chats pick up the wording too.)
+
+- **Regent anywhere (in progress).** Hold left Ctrl + left Alt in any app to
+  talk to Regent, the Clicky way. Landed so far: the App notices the hold
+  (250 ms, nothing else pressed) and the release, from a keyboard hook that
+  never swallows a key. A Ctrl+Alt shortcut in another app (Ctrl+Alt+T),
+  AltGr, and anything with Shift or the Windows key never count; neither do
+  keys the agent itself types.
+  Holding now does something: a small pill appears beside your cursor
+  (listening, with a live level and "Regent can see your screen"; then
+  thinking; then the spoken caption), Regent records only while you hold,
+  shares your screen for that question, and answers out loud, all without
+  taking focus from the app you're in. It knows the question came from
+  another app and where your pointer is, so "explain this" means what you're
+  looking at. With Butler's window open, Butler wins and the hold does nothing.
+  When the answer comes with a figure or diagram, it appears as a widget
+  right beside your pointer, the caption under it, opening toward whichever
+  side has room. Esc, from any app, stops Regent talking and clears it.
+  The pill now has a close button (×, "Close (Esc)"), and you can drag the
+  pill and its widget anywhere out of your way; later answers open where you
+  left them, until Regent restarts. The widget is smaller (440 px wide). The
+  overlay only takes the mouse while your pointer is over the pill or widget,
+  and it never takes focus from your app.
+  Ask "where is…" or "show me…" and Regent points at it with the arrow,
+  including things inside a picture, like a triangle's longest side.
+  Before, it only drew.
+  It can also mark things up on your real screen: a circle, box or
+  underline drawn round it like a pen stroke, with the arrow landing just
+  outside so the thing stays readable. "Where is…" from another app circles
+  it. Buttons and labels are found by name and outlined exactly. Things
+  inside a picture get their outline from the vision model. Regent anywhere
+  now answers from what's on screen and no longer searches your files when
+  it can't see something.
+  It's faster, too: Regent reads your screen the moment you press Ctrl + Alt,
+  while you are still asking, so its first thought already has the screen.
+  Before, it spent a model call and a vision call on that after you let go.
+  It also says the instruction in the same reply that points. Under the hood:
+  - a new deacon call, `session.prefetch`, runs one read-only tool for a
+    session's next turn (Gatekeeper's allowlist, `ToolCatalog::run_read_only`);
+  - the voice server's `/call/look` starts it;
+  - the read joins the turn as an ordinary tool call and result.
+
+### Fixed
+
+- **"Vision is out of credits" while your OpenRouter account still had
+  some.** Screen reads used a separate `REGENT_VISION_API_KEY`, on another
+  OpenRouter account that had run dry, while the key chat uses had $4.58
+  left. A vision key refused for credit, a bad key or a limit now retries
+  once on your main OpenRouter key (`OPENROUTER_API_KEY`), and when every
+  key fails the message names the vision key by its last four characters.
+- **"Hey Regent, how are you doing?" came back as a flowchart.** Small talk
+  is never meant to get a diagram, but Regent's name after the greeting
+  wasn't recognised, so the turn read as a request and its "how are" as an
+  explainer cue, and the reply's sentences were boxed into a chart. The name
+  (and the ways speech-to-text hears it: Regents, region, Regette) is now
+  part of the greeting, and so is "what's up".
+- **Ctrl + Alt follow-ups waited on screen reads nobody needed.** Each spoken
+  follow-up read the screen again, and the turn waited about 4 s for that
+  read; then the model often looked again anyway (11 s for "hey, what's
+  up?"). Only pressing Ctrl + Alt reads the screen now, and Regent is told
+  to look again only for what that read lacks, or, on a follow-up, only if
+  you ask about the screen.
+- **NVIDIA as the call voice said nothing.** Choosing it in Settings saved
+  no voice, the Test button stayed off, and the call passed it over. A
+  provider chosen without a voice now gets its stock one (NVIDIA Jason or
+  Aria, like your Kokoro voice), and a call with none saved uses it too.
+- **Speech-to-text was hard to find, and NVIDIA can hear now.** Settings →
+  Voice called the call's listening "Voice input" and kept an old
+  "Speech-to-text" list that changed nothing a call used. The sections are
+  now Text-to-speech, Speech-to-text, Whisper on this computer and Kokoro on
+  this computer. NVIDIA Parakeet (English) is a speech-to-text choice on
+  your NVIDIA key: it heard "Please open the calendar for Friday." word for
+  word in 1.7 s. `regent voice stt set nvidia` does the same from the CLI.
+- **The voice comes first, then the words.** In Butler and the Ctrl + Alt
+  pop-up the reply was written out as it streamed, a second or more before
+  Regent said it. Each sentence now appears just after its voice starts;
+  a turn that plays no audio still shows its whole reply at the end.
+- **Regent's pop-ups show up in screen recordings.** The Ctrl + Alt pill and
+  Butler's arrow were kept out of every screen capture, so OBS, Snipping Tool
+  and Game Bar recorded nothing there. That was for Regent's own screen
+  reads: the pill opens by your pointer, where a read looks first, and would
+  be described as the thing you asked about. Now they are hidden from
+  capture only while Regent itself captures (about 25 ms: the App hides
+  them on request and shows them again when the capture is done), so Regent
+  still never sees them and a recording does.
+- **A stand-in voice sounds like the one you chose.** With Archie (Cartesia,
+  a British man) out of credit, NVIDIA stood in with Aria, a woman's voice,
+  whatever you had picked. Stand-ins now come in a woman's and a man's voice
+  (NVIDIA Aria / Jason, OpenAI nova / onyx, Deepgram Thalia / Orion), and the
+  one like your choice speaks: Regent asks Cartesia or ElevenLabs about the
+  voice you picked (free, once per voice), else goes by your Kokoro voice.
+  The voice log now says once which voice is standing in.
+- **A call's voice and hearing switch provider, not just key.** A provider
+  that couldn't speak or hear (out of credit on every key, down, timing out)
+  went straight to Kokoro or Whisper. Now the chosen one tries its keys,
+  then every other provider you have a key for stands in (voices: NVIDIA,
+  OpenAI and Deepgram, which have a voice every account can use; hearing:
+  any of them), and the local engine is the last resort. With the local one
+  chosen, it goes first and the hosted ones stand in only if it fails. A
+  provider that failed rests two minutes, so a spent account no longer costs
+  a failed request ahead of every sentence.
+- **Esc and the esc button didn't stop Regent anywhere.** A question's call
+  takes a moment to open (longer while the voice engine starts). Esc in that
+  moment closed the pop-up, but the call opened anyway and lived on unseen:
+  mic on, answering out loud, and nothing left for Esc or the button to
+  close. A call that arrives after its session ended is now closed at once,
+  and so is a hold's mic still opening when you let go. Checked in the real
+  App: Esc right after asking leaves no mic and no audio on.
+- **Replies took 10-30 s, in chat, the CLI, Butler and Ctrl + Alt alike.**
+  Every turn goes to the model through OpenRouter, which has 34 hosts for
+  GLM 5.3 Flash and by default picks by price. The cheapest was slow: one
+  real voice turn, replayed, took 16-20 s there and 1.3-2.2 s on the fastest
+  host. Regent now asks OpenRouter for the fastest host (this only reorders
+  hosts, so no model loses one); for GLM 5.3 Flash it costs about 25% more
+  per token, still well under a tenth of a cent per turn. Live small talk
+  went from 10-30 s to 1.4-4.6 s of model time.
+- **Ctrl + Alt's screen read is quicker.** The vision model now reads a
+  1600 px copy of the screenshot instead of the full 2560 x 1600 one: 4.6-5.2 s
+  instead of 3.8-10.1 s, with the same text read off it. The full shot is
+  kept for pointing.
+- **Regent anywhere (Ctrl + Alt) only looked; now it acts too.** Every
+  question you ask it carries a short note about your screen, and the note
+  said "answer from it". So "open Notepad and type this" got an explanation
+  instead of the doing. The note now says to do it with `computer_use`, and
+  the permission card still asks you first. The voice server's cap on that
+  note went from 300 to 400 characters to fit it.
+- **The Esc button in the Ctrl + Alt pop-up is smaller:** 20 px tall instead
+  of 26, like a keycap hint, so it no longer outweighs the words.
+- **The diagrams failed a blind review, so we fixed what it found.** One
+  reviewer saw every kind at stage and card size, with no other context, and
+  said "would not ship". Fixed:
+  - **Figures say what they draw.** A free label that repeats a side's own
+    ("hyp" beside "hypotenuse", a second "θ") is drawn once. A point already
+    named by a label ("P (1,1)") gets no second letter. Curves are smooth,
+    not a string of straight pieces. On Butler's stage the formula stands
+    beside the figure, so the figure keeps its height. A long label whose
+    every spot was on an axis number slides off it, and no point's dot sits
+    on a word.
+  - **Regent is told to keep figures honest.** A side labelled "run = 1" is
+    1 unit long, a tangent it mentions is drawn, and a triangle's sides are
+    named opposite their corners.
+  - **A repeating process is a ring.** The four-stroke engine drew as a
+    list; it is now a ring of boxes with arrows running round.
+  - **Fractions are written stacked** (2 over 3), and the sign between two
+    fractions is large and dark, because it is the answer.
+  - **"x > 2" runs off the end** of the number line in an arrowhead, so it
+    no longer reads as stopping at 6.
+  - **Molecules have real subscripts:** CH₃, C₂H₅OH.
+  - **Charts and maps in readable colours.** A mindmap's centre was pure
+    #0000ff and is now a neutral hub. Section text was white on lavender
+    (2.3:1). Pie slices were faded to 70%, under the white numbers. A
+    traffic light's "Red" state was painted blue. Bar charts lost their
+    white box, show each value in white on its bar, keep the unit off the
+    axis numbers and the month names inside the frame.
+
+- **Math figures were clipped, and their words sat on each other.** In the
+  Regent anywhere card, where a figure's words are drawn larger, a label
+  near the edge ran off the frame ("opposite" was cut). Everywhere, labels
+  landed on the axis numbers ("adjacent" between 0.4 and 0.6), a point's
+  letter on a label ("A" on "run = 1"), and two labels of one side merged
+  into one ("hyphypnuse"). Every word is now placed before drawing: the
+  more important first, the rest moved to a free spot nearby and kept off
+  the lines, an axis number dropped rather than printed over a label, and
+  the frame grows to hold it all. The formula no longer outgrows the figure
+  in the card.
+
+- **Your words were dropped while Regent was thinking.** After a pause of
+  about a second, the turn was sent; anything you said before Regent began
+  to answer was thrown away as room noise. "Would you please…" then "…pull
+  up Anna's Archive" got an answer to the first half only. Those words are
+  now caught, checked for noise by the voice server like an interruption,
+  and joined to what you said before, so the agent hears one request.
+- **A long question was cut off at 12 seconds.** The limit meant for a TV
+  playing in the background ended any turn at about 12 seconds; the rest
+  arrived as an interruption that cancelled the first part. It is now about
+  28 seconds, still inside what Whisper hears in one pass.
+
+- **`regent keys set ELEVENLABS_API_KEY` was refused.** The CLI's key list
+  never got the call-voice keys the App accepts. It has them now, with Fish's
+  and Deepgram's, and the check that compares the two lists runs again (it
+  broke when the list was split in two files).
+
+- **Running the App and the CLI together broke Butler.** The voice server
+  kept one call session for everyone. Starting another (the CLI's call page,
+  or Regent anywhere next to Butler) interrupted whoever was mid-answer, and
+  all of them then talked into one conversation. Now:
+  - **Every caller has its own session.** Butler, Regent anywhere and the
+    call page each name theirs on every request; starting one interrupts no
+    one.
+  - **The voice server drives only sessions it started.** A request naming
+    any other is refused.
+  - **A server the CLI starts now accepts the App.** It never got the App's
+    origin grant, so Butler was refused until that server was killed. The
+    App's own origins are now always allowed: exact strings only its window
+    sends, the same grant it always gave itself.
+
+- **A follow-up in Regent anywhere showed the last answer first.** After
+  today's change, the pill stays open for follow-ups. The next question
+  started with the previous caption still in place, so it showed again as
+  soon as Regent began to speak, until the new reply's first words arrived.
+  The old drawing never went away: the pill keeps the first drawing of an
+  answer, and the old one still counted as first. Each new question now
+  starts from a clean pill.
+
+- **Regent could loop for minutes without answering.** Asked to restart the
+  voice server, GLM 5.3 Flash spent 54 rounds, then 88, re-calling
+  `current_time`, `skill_view`, `memory_search` and `load_tools` with the same
+  arguments, and never replied. Two causes, two fixes:
+  - **`load_tools` listed a tool only from the next turn.** The model couldn't
+    see the tool it had just loaded, so it loaded it again: 76 times in one
+    turn. What `load_tools` brings in is now offered on the very next model
+    call.
+  - **The loop guard only caught one call repeated three times running.**
+    Alternating repeats slipped past it. A lookup repeated with the same
+    arguments now isn't run again; the model is told to use the result it
+    already has. Two rounds of nothing but repeats, or 8 repeats in a turn,
+    end the turn with one last call that has no tools: Regent says what it
+    tried and what's in the way.
+  Replayed against a week of sessions, the rule stopped only turns that were
+  already loops with no reply (5 of 58 sessions), and none that answered.
+
+- **A figure lost labels placed by coordinates.** The derivative figure
+  showed 3 of its 5 shapes. The model put "y = x²" at `[0.35, 1.5]`, but a
+  label's `at` only accepted a point's name, and the validator drops a shape
+  it can't read without a word. A label now takes either one, and its spot
+  counts toward the figure's fit, so it lands on the stage. The math in that
+  figure was right throughout.
+
+- **Butler's flowcharts had every node cut in half.** The fade-in nudged each
+  node up 4 px with GSAP's `y`, and on an SVG node that replaces the node's
+  own transform. Every Mermaid node lost its position and jumped to the top
+  edge: `translate(128, 114)` became `matrix(1,0,0,1,128,0)`, so the top half
+  went above the stage. This was hidden until the rebuild fix above, because
+  the next rebuild put the nodes back. The fade now animates opacity only,
+  and a probe of the same diagram in the App confirms every node keeps its
+  place.
+
+- **Butler's diagrams flickered and never finished drawing.** While Regent
+  spoke, the figure kept restarting: one live answer rebuilt it 13 times in
+  10 s, so only the first two strokes ever showed. React 19 compares
+  `dangerouslySetInnerHTML` by object identity, so each caption update wrote
+  the same SVG again and restarted its drawing. A shared `useInnerHtml` hook
+  keeps the object stable while the markup is the same. It covers Butler's
+  stage, the Regent anywhere card, and chat's diagrams, lightbox and code
+  blocks. The lightbox had been re-parsing its SVG on every drag frame. Turn
+  end also no longer swaps in a re-parsed copy of the same diagram, which
+  redrew it from blank once more.
+
+- **The pointer missed a button it could have found exactly.** Asked how to
+  sign up on a web page, Regent pointed at the browser's title bar, about
+  200 px from the "Get started free" button. The model put the button's text
+  in quotes inside `target` but left out `name`, so UI Automation never
+  searched. Vision guessed alone, and GLM 5.3 Flash was off. Now quoted text
+  in the target counts as the name. With no name at all, the text vision read
+  off the thing is searched once vision answers. Either way, a near miss
+  snaps to the element's exact rectangle. UI Automation found this button in
+  78 ms.
+
+- **Choosing a call voice in the App failed with "invalid method".** The save
+  and test commands were named `voice.call_voice.set` and
+  `voice.call_voice.test`. The App only carries names with one dot, so it
+  refused them before they reached the deacon. They are now
+  `voice.call_voice_set` and `voice.call_voice_test` in the deacon, App and
+  CLI. A new test fails on any command name the App can't carry.
+
+- **Jev in Watch only now records what it would have said.** Turned on,
+  Jev showed 6 decisions, all "fell back (timeout) · 0 ms", and taught
+  nothing: from this computer Jev (via OpenRouter) answers in 0.9 to 1.3 s
+  and the turn-setup deadline is 0.45 s, so every answer was thrown away,
+  and a timeout recorded no time at all. Watch only now waits up to 2.5 s
+  (it never holds up your turn), keeps Jev's answers and real speed, and
+  marks an answer slower than the deadline as "answered, too late to use":
+  still a fallback for "would it have helped", but its answers stay in the
+  record to be checked. A timeout records how long it waited. Measured on
+  your last 14 days: a turn opened with a `load_tools` step 8 times in 95
+  (about 2 s each), so having every turn wait on Jev to skip it would cost
+  more than it saves; that is not switched on.
+- **Vision now referees every name match, so the arrow can't fly to a
+  hidden element.** Asked where VS Code's Extensions are, the arrow went to
+  the top right: VS Code has an invisible element named exactly
+  "Extensions" there, and an exact name used to win outright. The real icon
+  is on the Activity Bar ("Extensions (Ctrl+Shift+X)"). Now UI Automation
+  and vision always run together, and the pointer snaps to the named element
+  nearest vision's answer (within 320 px), at that element's exact
+  rectangle. With none that near, vision's own answer stands. On your
+  screenshot GLM landed 66 to 279 px off the icon, an icon or two away, and
+  each of its answers now snaps to the right one. Pointing takes about as
+  long as one vision look (~3 s) rather than ~1 s, and lands on the right
+  thing.
+- **Screen reads and pointing stop timing out on a thinking vision model.**
+  With GLM 5.3 Flash as the vision model, 3 of 4 held-key screen reads came
+  back empty: it spent all 2,000 answer tokens thinking about the screenshot
+  (9-12 s for nothing), so Regent read the screen again itself (19-33 s
+  more). Vision calls through OpenRouter now ask for low reasoning effort and
+  leave room for the answer: on the same screenshot, 3.7-5.7 s with a full
+  description, and pointing at 3.0 s a look instead of 4.6 s, just as
+  precise. Other providers get the larger cap only.
+- **Every point now carries its sentence.** `say` is required: on your real
+  turns, GLM filled it 6 of 6 times (2 of 6 when it was optional), so each
+  "where is…" ends on the spoken sentence without a second model call.
+- **The mark lands first, then Regent speaks.** The voice could start before
+  the pointer had flown in and drawn its circle: a mark waited for the
+  sentence naming it, then showed as that sentence began. Now the answer's
+  first point shows the moment it arrives, and each sentence's voice starts
+  1.2 s after its mark went up (the arrow flies for up to 0.9 s, then the
+  circle draws). The caption waits the same way, so neither the words on
+  screen nor the voice beat the mark. Further points still appear with the
+  words that name them.
+- **"Where is…" is answered in one model call, not two.** Pointing itself
+  was down to about a second, but asking still took 11 to 60 seconds before
+  Regent spoke. Your own turns showed why: the call model was asked twice per
+  question, once to decide where to point (5 to 21 s, with up to 1,700
+  characters of thinking) and once more to say it (4 to 17 s). The "point
+  first, then speak" instruction was making it plan everything up front.
+  - `point_at` now carries `say`: the sentence to speak as the mark appears.
+    When every point lands and says something, that is the answer and the
+    turn ends there. Replaying your real questions on GLM 5.3 Flash: 8 of 8
+    pointed with a sentence, about 2.5 s for the whole decision. A point that
+    misses still goes back to the model, so it can tell you.
+  - The words come from the model's own call, never from what a tool
+    returned, so nothing a tool reads can end a turn or put words in its
+    mouth.
+  - "c" no longer finds a window's Close button: a partial UI Automation
+    match has to be a whole word (seen live, the hypotenuse labelled c).
+  - Nor the taskbar's weather widget: asked for the hypotenuse, labelled c,
+    Regent circled "Widgets 27°C" (the °C made it a whole word). A name of a
+    letter or two now only matches exactly, and a partial name match only
+    stands where vision sees the same thing; otherwise vision's answer wins.
+    On that screenshot vision put the line's ends within 5 to 11 px of the
+    real ones. An exact name ("Layout", "Start") still answers at once.
+- **Pointing lands on the thing, in a few seconds.** Asked where something
+  was, Regent's pointer could land a tab or two away, or on the wrong control
+  entirely, and took 5 to 15 seconds to get there. Measured on your own
+  screenshots: the vision model placed things 224 px off on average, and the
+  two closer looks added to rescue it still left it 62 px off.
+  - `point_at` now has its own model: `speech.vision.point_model`, on the same
+    provider as vision (empty = the vision model). On the same screenshots,
+    `anthropic/claude-haiku-5.5` lands within 4 px on average, every target
+    found, about 3 s a look. One look is enough, so the closer looks are gone.
+  - UI Automation finds named controls exactly again. The model was passing
+    sentences ("the Layout tab in the Word ribbon") that no control is named,
+    so it always missed and burned up to 4 s. `point_at` now takes the visible
+    text as `name`, and only searches a short target or that name.
+  - UI Automation and vision run side by side, so the slower one sets the
+    time rather than both added up. UI Automation's exact rectangle wins when
+    it finds one.
+  - Vision is told where your mouse pointer is, so when two things share a
+    name (Word has two "Editing"s) it picks the one you're near.
+- **Pointing missed what it was meant to show.** Seen live: asked for "File"
+  in Google Docs, the circle landed on the taskbar's File Explorer, then on
+  the doc's title; the hypotenuse in a picture got a flat underline 250
+  pixels too low. Now:
+  - **Named things are found in the window you're in first.** Windows' own
+    list of buttons and menus is searched there before the taskbar, and only
+    an exact name ends the search early. Before, the first partial match
+    anywhere won. Those are pixel-exact.
+  - **Things inside pictures get a sharp look.** The vision model now first
+    looks at a full-resolution area around your pointer, instead of the
+    whole screen shrunk to 1,366 pixels wide. When the thing isn't there, it
+    checks the whole screen and then takes a close look at its first guess.
+  - **A line is traced along itself.** Ask about a side of a shape and Regent
+    draws along that side, end to end, instead of a box or underline beside
+    it.
+  - Regent now passes a button's label exactly as shown ("File", not "the
+    File menu"), which is what the exact search needs.
+  - **Type instead of talking: Ctrl + Alt + Space.** In any app, the pill
+    opens by your pointer as a box to type in; Enter sends, Esc or × drops
+    it. Already holding Ctrl + Alt to talk? Press Space to switch to typing.
+    The overlay borrows the keyboard only while the box is open and gives
+    it straight back to your app when you send. The answer is spoken, drawn
+    and pointed exactly as for a spoken question.
+  - **"Didn't catch that."** When Regent anywhere hears nothing it can use
+    (silence or noise), the pill says so and asks you to hold Ctrl + Alt and
+    ask again, instead of just vanishing. A quick tap still closes quietly.
+  - **Marks now arrive with the words.** A circle or trace waits until the
+    sentence that names it starts playing, instead of appearing before
+    Regent said anything. Talking through several parts ("side a ... side
+    b"), the arrow moves from one to the next as each is named. A mark the
+    reply never names still shows, at the first sentence or after the reply.
+
+- **Regent anywhere's drawing never moved, and every answer came twice.**
+  Seen live:
+  - **The drawing stuck on its first frame.** The widget showed axes and dots
+    with no lines or labels. Each new piece of the caption rebuilt the
+    drawing, so it restarted from nothing again and again. The first drawing
+    now stays for the whole answer and draws itself through once.
+  - **Two Regents both answered.** With the installed App and a dev build
+    both running, each heard Ctrl + Alt and asked its own question; the second
+    cut the first off. Now only one Regent owns hold to talk. Another one
+    waits and takes over when the first quits.
+  - **The page showed through the widget.** The widget and pill are solid
+    now. A see-through card let the lines of the page behind it show through
+    the drawing.
+  - **It answered under your app.** Making the close button clickable went
+    through the window toolkit, which rewrote the overlay's styles from what
+    it thought the window was, and the overlay fell under Brave and VS Code.
+    The switch now flips just that one style on the window, and every time
+    the overlay shows it is raised above everything without taking focus.
+  - **Esc couldn't clear it.** A stopped answer still sent its last updates,
+    which brought the pill back after Esc with nothing left to clear it. Only
+    the current answer can touch the pill now.
+  - **Asking again mid-answer broke the new question.** The first answer, as
+    it stopped, still counted itself as the current one and wrapped up a few
+    seconds later. That turned off screen sharing for the new question, so
+    pointing failed with "the screen is not shared", and marked the pill
+    closed, so the × and Esc did nothing.
+
+- **One stopped coding task blocked every later one.** Stopping a turn while
+  `code_task` ran left its "already running" flag set, so every later
+  `code_task` refused until Regent restarted. The flag is now freed however the
+  run ends.
+- **Edits failed with "not found" on Windows files.** A Windows checkout saves
+  lines as CRLF and the model writes LF, so `file_edit` missed every multi-line
+  snippet and `apply_patch` missed every hunk (it joined hunk lines with LF).
+  Both now share one matcher (`regent-tools` `domain::edit_match`) that tries,
+  strictest first: exact; the snippet's line endings as the file's; then whole
+  lines ignoring trailing spaces and curly quotes or dashes, where a block
+  quoted without its indent is found and the replacement gets the indent
+  back. Each try needs exactly one hit, an ambiguous exact hit is never
+  retried looser, and indentation that drifts unevenly still fails rather
+  than writing misindented code. Text written into a CRLF file stays CRLF,
+  and `file_edit` reports `match` when its snippet had drifted. The
+  fallback chain follows Hermes Agent's `tools/fuzzy_match.py` (MIT), cut to
+  the strategies that cannot land on the wrong lines.
+- **The App's microphone and camera could stay blocked for good.** Regent's
+  window is a WebView2. It asked its own "allow microphone?" question per page
+  and remembered a "Block" inside the app's profile, and nothing in the App
+  could ask again. One mis-click left Butler and dictation dead, while Windows'
+  privacy page said access was on. The App now allows the microphone and camera
+  for its own pages only; every other permission, and every other page (a
+  YouTube embed included), keeps WebView2's default. Windows' own privacy
+  switches still apply.
+- **Every capture failure said "access denied".** A missing, unplugged or busy
+  device was reported as a denial, and the App opened the microphone privacy
+  page, which could not fix it. Failures are now named for their fix:
+  - **Blocked by Windows:** opens the right privacy page, microphone or camera.
+    There was no route to the camera page at all.
+  - **No device found.**
+  - **In use by another app.**
+
+  The Settings → Voice "Enable microphone/camera" buttons no longer fail
+  silently: a block shows **Open Windows settings** and **Try again**.
+- **Butler listened forever to a microphone that sent nothing.** On the
+  machine that reported it, the Windows default recording device was a
+  phone-as-webcam virtual mic (Iriun) with no phone connected. It delivers
+  exact digital silence: 30 s of capture measured 0.0000 while speech played
+  in the room, and the laptop's real microphone array was never opened.
+  Nothing in the App said so. Butler and dictation now notice three running
+  seconds of exact silence (a real mic never reads zero; that array's floor
+  was 0.000025) and name the device, with the fix: pick your microphone in
+  Settings → Voice. Mute and a paused audio engine never count as silence.
+- **An unplugged headset broke Butler until you re-picked a mic.** A saved
+  device was required (`exact`), so its absence failed capture outright. It is
+  now preferred (`ideal`), and the system default fills in while it's gone.
+- **Butler said "missing or wrong call token" after the voice engine
+  restarted.** The App restarts the voice engine itself when it finds it
+  stale, and every restart issues a new call token, but the App kept the
+  first one it saw until it was closed. A failed first fetch was kept too, so
+  opening Butler before the engine was up left it broken for the whole run.
+  Butler now asks for a fresh token on every opening and never keeps a failed
+  one.
+- **A screenshot is always looked at.** `computer_use` only ran vision when the
+  model passed a question, and models often don't: the screenshot came back
+  blank to them and they took it again. Without a question it now reads the
+  whole screen, transcribing any text, formulas or code.
+- **On a call, "what's on my screen?" got a screenshot it wasn't allowed to
+  read.** `computer_use` saved screenshots to the system temp folder, outside
+  the folder a Butler call (or any jailed session) may read, so the vision
+  step was refused. Screenshots now move into the session's own scratch area
+  first.
+
+### Docs
+
+- **Plan: making the App and CLI the better choice than Hermes**
+  (`docs/plans/app-cli-vs-hermes.md`). From Hermes's source: where Regent already
+  leads (it sees, talks, points and draws), where Hermes leads (a typed floating
+  composer, wake word, 103 commands to our 34), and the order to close it.
+- **Plan: Butler drawing** (`docs/plans/butler-drawing-plan.md`). Written
+  before any code: math figures on Butler's screen (a labelled right
+  triangle for "explain the hypotenuse", a function's curve on axes), then
+  circle, box and underline marks on your real screen.
+  Then Regent anywhere, the Clicky way: hold Ctrl + Alt in any app (or say
+  "Hey Regent"), ask about what you're looking at, and Regent answers out loud
+  with explanation widgets drawn beside the thing on your screen.
+- **Plan: Butler Point, then the gaps a blind critic finds**
+  (`docs/plans/regent-lead-plan.md`). Written before any code: a Clicky-style
+  screen companion for Butler (UI Automation first, vision as the fallback),
+  native image input for the main model, and the order the remaining work goes in.
 
 ## 0.1.6 - rebuilt 2026-09-19 - The user outranks the agent
 
@@ -4157,7 +7374,7 @@ code), CLI 41 bun tests + tsc clean, desktop tsc clean, `regent mom` /
 real `regent code` dogfood run, butler voice-call behavior (needs voice-server
 restart), and a real PDF through the model-direct rung (needs credit).
 
-**Goal:** the plan's P1 and P2 waves ([docs/plans/regent-code-v2.md](plans/regent-code-v2.md)
+**Goal:** the plan's P1 and P2 waves ([docs/plans/regent-code-v2.md](../plans/regent-code-v2.md)
 §Wave 2–3), same session as Wave 1.
 
 - **2a — fix-retry on red verify (gap H4)**: a red verify now feeds its failure
@@ -4237,7 +7454,7 @@ restart), and a real PDF through the model-direct rung (needs credit).
 
 ## 2026-07-13 — regent-code v2 Wave 1 shipped: safe tool dispatch, edit-time diagnostics, bundled skills, coding system prompt
 
-**Goal:** implement all four P0 items of [docs/plans/regent-code-v2.md](plans/regent-code-v2.md)
+**Goal:** implement all four P0 items of [docs/plans/regent-code-v2.md](../plans/regent-code-v2.md)
 (Wave 1 — feedback and voice), leaving `regent code` strictly better.
 
 - **1a — safe tool dispatch (gap L3, the latent correctness bug)**: the turn
@@ -6022,7 +9239,7 @@ daemon-spawn paths, and the `REGENT_DAEMON_PATH` → `REGENT_DEACON_PATH` overri
 Four reported bugs:
 1. **TTS read symbols aloud** ("asterisk", "slash", …). Added `_speakable()` to
    the voice server — strips markdown/structural symbols (`*_~#>|`, backticks,
-   `/`, bullets, headings, numbered lists, `[label](url)`→label) before synthesis;
+   `/`, bullets, headings, numbered lists, `label`→label) before synthesis;
    applied in both Kokoro + Piper TTS wrappers (one chokepoint).
 2. **Welcome art dwarfed by long left column.** `WelcomePanel` now caps category
    rows (6/section) and items per line (6) and collapses overflow to "…" — the
@@ -6288,7 +9505,7 @@ Four reported bugs:
 ## 2026-06-30 — docs(proposal): full next-batch implementation plan
 
 - Detailed, build-ready plan for the TO-ADD batch (plan-only, per the task):
-  [`docs/proposal/regent-next-batch-full-plan-v1.md`](proposal/regent-next-batch-full-plan-v1.md),
+  `docs/proposal/regent-next-batch-full-plan-v1.md`,
   companion to the overview (`regent-next-batch-v1.md`). Written through four
   lenses — **Rust-engineer** (types/traits/errors/validation gates), **RAG-architect**
   (skills-as-RAG + code-context retrieval with eval thresholds), **ML-pipeline**
@@ -6690,7 +9907,7 @@ Four reported bugs:
 Goal: replace the Python *live-call* path with **LiveKit (Rust)** and ship a
 **Next.js** frontend for live calls — a Regent-branded "Jarvis" UI with a
 braille-dot voice animation. Lands ADR-021 R2 ("LiveKit + web client"); see
-[ADR-024](adr/ADR-024-livekit-rust-transport-and-nextjs-call-frontend.md). The
+[ADR-024](../adr/ADR-024-livekit-rust-transport-and-nextjs-call-frontend.md). The
 turn-based `python-voice-server` is untouched (different purpose).
 
 - **feat(web): the Jarvis live-call frontend** (`src/regent-web`, new). Next.js 16 /
@@ -6973,7 +10190,7 @@ daemon.
 - **`/` command autocomplete menu (Claude-Code-style).** Typing `/` in chat opens
   a filtered, keyboard-navigable picker (↑↓ select · ⇥ complete · ↵ run · esc
   dismiss) with command descriptions; `voice` added to the Commands list.
-- **Developer setup docs.** New [`docs/development/`](development/README.md):
+- **Developer setup docs.** New [`docs/development/`](../development/README.md):
   building the Rust core (cargo), the TypeScript CLI (bun), and how voice/API
   calls are configured and made — including the fix for "regent-daemon not found"
   (`cargo build -p regent-daemon`).
@@ -7004,9 +10221,9 @@ actively building it; the one remaining unwired daemon method (`voice.test`) is 
 ## 2026-06-22 — docs: plan for voice/video calls + real-time vision
 
 - **Proposal + phased plan for voice/video calls and real-time vision.** Full design
-  in [`docs/proposal/realtime-av-vision-v1.md`](proposal/realtime-av-vision-v1.md) with
+  in `docs/proposal/realtime-av-vision-v1.md` with
   an atomic-change sequence in
-  [`docs/realtime-av-implementation-plan.md`](realtime-av-implementation-plan.md). Key
+  `docs/realtime-av-implementation-plan.md`. Key
   decisions: (1) **turn-based first, real-time later** — voice *messages* ride the
   Telegram Bot API today (the `twilio_voice` turn shape); true duplex calls are isolated
   in a later `regent-realtime` crate (WebRTC, then Telegram MTProto). (2) A **pluggable
@@ -7024,11 +10241,11 @@ actively building it; the one remaining unwired daemon method (`voice.test`) is 
   `voice_compatible`), **`command`-type providers** (wrap any CLI via a shell template),
   and a robustness layer (Whisper hallucination filter, oversized-file chunking, energy
   VAD, 20 MB Telegram `getFile` cap, OGG/Opus voice notes). ADRs:
-  [016](adr/ADR-016-media-capable-gateway-envelope.md) (envelope),
-  [017](adr/ADR-017-pluggable-speech-stack-disabled-by-default.md) (speech stack),
-  [018](adr/ADR-018-realtime-calls-transport.md) (calls transport),
-  [019](adr/ADR-019-vision-routing.md) (vision), and
-  [020](adr/ADR-020-call-model-tiering.md) (model tiering). **Plan only — no code yet;
+  [016](../adr/ADR-016-media-capable-gateway-envelope.md) (envelope),
+  [017](../adr/ADR-017-pluggable-speech-stack-disabled-by-default.md) (speech stack),
+  [018](../adr/ADR-018-realtime-calls-transport.md) (calls transport),
+  [019](../adr/ADR-019-vision-routing.md) (vision), and
+  [020](../adr/ADR-020-call-model-tiering.md) (model tiering). **Plan only — no code yet;
   awaiting "go".**
 
 ## 2026-06-22 — feat: app control · thinking indicator on chat platforms
@@ -7071,7 +10288,7 @@ actively building it; the one remaining unwired daemon method (`voice.test`) is 
   system prompts, so the agent describes what it can do accurately instead of inventing commands.
 - **chat platforms get plain text.** Replies over Telegram/Discord/etc. are flattened from markdown
   to readable plain text at the gateway (`**bold**`→bold, pipe tables→spaced rows,
-  `[text](url)`→`text (url)`, headings/bullets/fences de-marked); the CLI still renders rich
+  `text`→`text (url)`, headings/bullets/fences de-marked); the CLI still renders rich
   markdown.
 - **fix: duplicated final answer.** The TUI could render a reply twice (a mid-turn-committed partial
   plus the authoritative `message.complete` reply); it now commits the reply once and collapses a
@@ -7283,7 +10500,7 @@ list→disable→(○)→enable round-trip.
 
 ## 2026-06-18 — feat: CLI parity B0 — status, profile, config set, sessions resume
 
-First batch of the [CLI parity plan](cli-command-parity-plan.md). Real logic, no stubs.
+First batch of the CLI parity plan. Real logic, no stubs.
 
 - **`status`** — new daemon method `status.get` (+ `version`) returning active model, live in-memory
   session count, and a cron summary (jobs/enabled/next run). New `SessionManager::active_sessions`.
@@ -7567,7 +10784,7 @@ Defense in depth across both the in-process file tools and shell command executi
   `is_secret_env_var`, so a tool command (or a prompt injection) can't exfiltrate Regent's provider
   keys or platform tokens through the shell. Replicates Hermes's "API keys stripped from the child
   env".
-- **Design doc:** new [`docs/SANDBOXING.md`](SANDBOXING.md) — threat model, the five layers, the
+- **Design doc:** new [`docs/SANDBOXING.md`](../others/SANDBOXING.md) — threat model, the five layers, the
   architecture mapping, and a capability comparison against a leading agent's sandbox runtime and the
   Hermes Agent's terminal backends, plus deliberate non-goals/future work.
 - **Wiring fix:** `terminal_backend_from_env` was exported but never called — every composition root

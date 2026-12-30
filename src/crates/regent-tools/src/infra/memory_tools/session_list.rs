@@ -45,13 +45,20 @@ pub(super) fn sessions_json(store: &Store, limit: usize, day: Option<&str>) -> S
                 })
                 .take(limit)
                 .map(|s| {
-                    json!({
+                    let mut row = json!({
                         "session_id": s.id,
                         "title": s.title,
                         "surface": s.source,
                         "started_local": local_stamp(s.started_at),
                         "messages": s.message_count,
-                    })
+                    });
+                    if regent_store::is_imported_source(&s.source) {
+                        row["imported_from"] = json!(s.source);
+                    }
+                    if regent_store::is_chat_app(&s.source) {
+                        row["chat_app"] = json!(s.source);
+                    }
+                    row
                 })
                 .collect();
             json!({"sessions": rows, "count": rows.len()}).to_string()

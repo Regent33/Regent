@@ -1,20 +1,24 @@
 // `regent ask` — one question, one answer, exit (plan Phase E).
 //
-// The whole front door is two forms:
+// The whole front door is three forms:
 //   regent ask "what changed in this repo today"
 //   echo "summarise this" | regent ask
+//   git diff | regent ask "review this"
 //
 // Everything else is behind flags most people never type. The machine contract
 // (exit codes, stream discipline, the terminal event) is in ../domain/askRun.ts
 // so it can be tested without a provider.
 //
 // Approvals: without `--yes`, every action that REACHES THE APPROVAL GATE is
-// denied and the run continues. That is all it means. It is not a read-only
-// mode, not a dry run and not a sandbox: file writes never reach the gate at all
-// (docs/audits/approval-sandbox-boundary-2026-07-31.md §2).
+// denied and the run continues; with it, all but what costs money is allowed.
+// It isn't a read-only mode, a dry run or a sandbox: file writes never reach the
+// gate at all (docs/audits/approval-sandbox-boundary-2026-07-31.md §2).
+
 import { parseFlags, unknownFlags } from "@app/cli/args.ts";
 import { err, out, printError } from "@app/cli/runtime.ts";
+import { COPY } from "@app/config/brand.ts";
 import { buildContainer } from "@app/di/container.ts";
+import { asPrompt, readPiped, runTurn } from "@features/ask/cli/askTurn.ts";
 import {
   ASK_EXIT,
   ASK_INITIAL,
@@ -23,7 +27,13 @@ import {
   reduceAsk,
   resolveApproval,
   terminalEvent,
+  yesCovers,
 } from "@features/ask/domain/askRun.ts";
+import { nothingYet } from "@features/inspect/cli/nothingYet.ts";
+import { chatId, latestChat } from "@features/sessions/data/chats.ts";
+
+/** This run takes one answer and closes the engine: nothing may be left for later. */
+const ONE_ANSWER = ["one_answer"];
 
 const SPEC = {
   json: { type: "boolean" },
@@ -34,14 +44,6 @@ const SPEC = {
   continue: { type: "boolean", alias: "c" },
 } as const;
 
-/** Read all of stdin when it is a pipe. Never waits on an interactive terminal. */
-async function readStdin(): Promise<string> {
-  if (process.stdin.isTTY === true) return "";
-  const chunks: Uint8Array[] = [];
-  for await (const chunk of process.stdin) chunks.push(chunk as Uint8Array);
-  return Buffer.concat(chunks).toString("utf8");
-}
-
 export async function askCommand(profile: string, args: string[]): Promise<number> {
   const bad = unknownFlags(args, SPEC);
   if (bad.length > 0) {
@@ -49,16 +51,12 @@ export async function askCommand(profile: string, args: string[]): Promise<numbe
     return ASK_EXIT.usage;
   }
   const { values, positionals } = parseFlags(args, SPEC);
-  const piped = await readStdin();
-  const positional = positionals.join(" ").trim();
-
-  // Both at once is a usage error with a message that says so — clearer than a
-  // --stdin flag nobody would need to learn.
-  if (positional !== "" && piped.trim() !== "") {
-    printError("give a prompt OR pipe one in, not both");
-    return ASK_EXIT.usage;
+  const words = positionals.join(" ").trim();
+  const piped = await readPiped(words !== "");
+  if (piped === undefined) {
+    err("nothing came through the pipe within 3 seconds, so only your question is asked");
   }
-  const prompt = positional !== "" ? positional : piped.trim();
+  const prompt = asPrompt(words, piped ?? "");
   if (prompt === "") {
     printError('usage: regent ask "<question>"   (or pipe the question in)');
     return ASK_EXIT.usage;
@@ -86,12 +84,6 @@ export async function askCommand(profile: string, args: string[]): Promise<numbe
     if (events) out(JSON.stringify(obj));
   };
 
-  const deps = await buildContainer(profile);
-  if (!deps.ok) {
-    printError(deps.error.message);
-    return ASK_EXIT.unavailable;
-  }
-  const { client } = deps.value;
   let state: AskState = ASK_INITIAL;
   let sessionId = "";
   // A run is not a session: `-c` and `--session` deliberately reuse one, so
@@ -99,34 +91,57 @@ export async function askCommand(profile: string, args: string[]): Promise<numbe
   // "unique" id. The deacon has no per-turn id yet (tracked), so this identifies
   // the INVOCATION and nothing more.
   const runId = `run_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  // Why it failed goes to a person on stderr, and to a program in the document.
+  const failed = (error: string, status: AskState["status"] = "failed"): void => {
+    printError(error);
+    state = { ...state, done: true, status, error };
+  };
+  const document = (): string => {
+    const { answer } = state;
+    return JSON.stringify({ ...terminalEvent(state, { runId, sessionId }), answer }, null, 2);
+  };
+  const unavailable = (error: string): number => {
+    failed(error);
+    if (json) out(document());
+    return ASK_EXIT.unavailable;
+  };
 
+  const deps = await buildContainer(profile);
+  if (!deps.ok) return unavailable(deps.error.message);
+  const { client } = deps.value;
   try {
     const health = await client.call("health", {}, 15_000);
-    if (!health.ok) {
-      printError(`deacon health check failed: ${health.error.message}`);
-      return ASK_EXIT.unavailable;
+    if (!health.ok) return unavailable(`Regent's engine doesn't answer: ${health.error.message}`);
+    if (await nothingYet(client)) {
+      return unavailable("no model is set up yet: `regent setup` chooses one");
     }
     // `-c` is the common "keep going" case; `--session <id>` is the scripted
     // one. Both resume; the difference is only how the id is found.
-    let resume = typeof values.session === "string" ? values.session : "";
-    if (resume === "" && values.continue === true) {
-      const recent = await client.call<Array<{ session_id: string }>>(
-        "session.list",
-        { limit: 1 },
-        15_000,
-      );
-      if (!recent.ok || recent.value.length === 0) {
-        printError("no session to continue — run `regent ask` once first");
-        return ASK_EXIT.unavailable;
-      }
-      resume = recent.value[0]?.session_id ?? "";
+    let resume: string | undefined;
+    if (typeof values.session === "string") {
+      resume = await chatId(client, values.session);
+      if (!resume) return ASK_EXIT.usage;
+    } else if (values.continue === true) {
+      resume = await latestChat(client);
+      if (!resume) return unavailable("there is no earlier chat to go on with");
     }
     const created = resume
-      ? await client.call<{ session_id: string }>("session.resume", { session_id: resume }, 30_000)
-      : await client.call<{ session_id: string }>("session.create", {}, 30_000);
+      ? await client.call<{ session_id: string }>(
+          "session.resume",
+          { session_id: resume, capabilities: ONE_ANSWER },
+          30_000,
+        )
+      : await client.call<{ session_id: string }>(
+          "session.create",
+          { capabilities: ONE_ANSWER },
+          30_000,
+        );
     if (!created.ok) {
-      printError(created.error.message);
-      return ASK_EXIT.unavailable;
+      const { message } = created.error;
+      if (resume && message.includes("unknown session")) {
+        return unavailable(COPY.noSuchChat(resume));
+      }
+      return unavailable(message);
     }
     sessionId = created.value.session_id;
     // The session id never goes to answer stdout — a script reading the answer
@@ -135,12 +150,14 @@ export async function askCommand(profile: string, args: string[]): Promise<numbe
       emit({ type: "run.started", schema_version: 1, run_id: runId, session_id: sessionId });
     else if (!json) err(`session ${sessionId}`);
 
+    const gaveUp = Promise.withResolvers<void>();
     const finished = new Promise<void>((resolve) => {
       let printed = 0;
       client.onNotification(({ method, params }) => {
         const before = state;
         state = reduceAsk(state, method, params ?? {});
-        if (events && method !== "message.delta") {
+        // Thinking is private, and comes word by word.
+        if (events && method !== "message.delta" && method !== "thinking.delta") {
           // Canonical fields go LAST: a daemon param named `type` or
           // `schema_version` must not be able to overwrite the envelope.
           emit({ ...(params ?? {}), type: method, schema_version: 1, run_id: runId });
@@ -151,11 +168,11 @@ export async function askCommand(profile: string, args: string[]): Promise<numbe
           process.stdout.write(state.answer.slice(printed));
           printed = state.answer.length;
         }
-        // A headless run must never prompt. An approval is answered by policy
-        // and the run continues; the denial is reported, not swallowed.
+        // A headless run never prompts: policy answers, and a no is reported.
         if (state.pendingApproval !== null && before.pendingApproval === null) {
-          const approved = values.yes === true;
-          const { tool, action } = state.pendingApproval;
+          const { tool, action, card } = state.pendingApproval;
+          const covered = yesCovers(state.pendingApproval);
+          const approved = covered && values.yes === true;
           state = resolveApproval(state, approved);
           if (events) {
             emit({
@@ -167,82 +184,53 @@ export async function askCommand(profile: string, args: string[]): Promise<numbe
               run_id: runId,
             });
           } else if (!approved) {
-            err(`denied: ${tool} (${action}) — pass --yes to allow it`);
+            const fix = covered
+              ? "pass --yes to allow it"
+              : "it takes your own yes: use regent chat";
+            err(`denied: ${tool} (${action}): ${fix}`);
           }
           // NOT fire-and-forget: if this never lands, the deacon stays blocked
           // on the approval and the run waits forever for a completion that
           // cannot come. Failing it here is the only way out.
           void client
-            .call("approval.respond", { session_id: sessionId, approved }, 15_000)
+            .call("approval.respond", { session_id: sessionId, approved, card }, 15_000)
             .then((r) => {
-              if (!r.ok) {
-                state = { ...state, done: true, status: "failed" };
-                printError(`could not answer the approval: ${r.error.message}`);
-                resolve();
-              }
+              if (r.ok) return;
+              failed(`could not answer the approval: ${r.error.message}`);
+              gaveUp.resolve();
             });
         }
         if (state.done) resolve();
       });
     });
 
-    async function waitForRun(): Promise<void> {
-      if (timeoutMs > 0) {
-        // The loser of this race must be cleared, or a completed run keeps the
-        // process alive until a long --timeout elapses.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const timedOut = await Promise.race([
-          finished.then(() => false),
-          new Promise<boolean>((r) => {
-            timer = setTimeout(() => r(true), timeoutMs);
-          }),
-        ]).finally(() => {
-          if (timer !== undefined) clearTimeout(timer);
-        });
-        if (timedOut) {
-          // Cancellation is scoped to this run's session; nothing else is touched.
-          await client.call("turn.interrupt", { session_id: sessionId }, 10_000);
-          state = { ...state, status: "timed_out" };
-        }
-      } else {
-        await finished;
-      }
+    const end = await runTurn(client, {
+      sessionId,
+      prompt,
+      timeoutMs,
+      finished,
+      gaveUp: gaveUp.promise,
+    });
+    // NOT early returns. The event stream has already started, and a consumer
+    // must be able to tell a finished-but-failed stream from a process that was
+    // cut off mid-write — so these fall through to the single terminal event.
+    if (end.kind === "timed_out") {
+      failed(`there was no whole answer after ${values.timeout} seconds`, "timed_out");
     }
-
-    const submitted = await client.call(
-      "prompt.submit",
-      { session_id: sessionId, text: prompt },
-      30_000,
-    );
-    if (submitted.ok) {
-      await waitForRun();
-    } else {
-      // NOT an early return. The event stream has already started, and a
-      // consumer must be able to tell a finished-but-failed stream from a
-      // process that was cut off mid-write — so this falls through to the
-      // single terminal event below.
-      printError(submitted.error.message);
-      state = { ...state, done: true, status: "failed" };
-    }
+    if (end.kind === "failed") failed(end.message);
   } finally {
     await client.close();
   }
 
   if (json) {
-    out(
-      JSON.stringify(
-        { ...terminalEvent(state, { runId, sessionId }), answer: state.answer },
-        null,
-        2,
-      ),
-    );
+    out(document());
   } else if (events) {
     emit(terminalEvent(state, { runId, sessionId }));
   } else {
     // The streaming default can leave a PARTIAL answer on stdout after a
     // failure; scripts that need all-or-nothing use --json.
-    if (!state.answer.endsWith("\n")) process.stdout.write("\n");
-    if (state.status !== "completed") err(`run ${state.status}`);
+    if (state.answer !== "" && !state.answer.endsWith("\n")) process.stdout.write("\n");
+    if (state.status !== "completed" && !state.error) err("the answer was stopped before its end");
   }
   return askExitCode(state);
 }

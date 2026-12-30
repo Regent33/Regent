@@ -9,8 +9,11 @@
 //! (`speech.enabled: false`) — nothing here loads or downloads a model until
 //! `regent voice setup` turns it on.
 
+pub mod call_voices;
 pub mod catalog;
+pub mod factory;
 pub mod infra;
+pub mod live;
 pub mod models;
 pub mod registry;
 pub mod robustness;

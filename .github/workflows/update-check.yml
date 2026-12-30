@@ -1,0 +1,26 @@
+# The real 0.1.6, updated to the newest release with the install line, on three
+# computers that never had Regent. Started by hand after a release is published,
+# or by pushing update-check/<anything>. release.yml does the same with the
+# archive it has just built, before anybody can get it.
+name: update check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["update-check/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - shell: bash
+        run: bash scripts/tools/update-check.sh

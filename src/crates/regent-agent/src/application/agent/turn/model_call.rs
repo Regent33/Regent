@@ -6,8 +6,9 @@ use super::output_check::{
 };
 use crate::application::agent::Agent;
 use crate::application::agent::telemetry::elapsed_ms;
+use crate::application::used;
 use or_core::TokenUsage;
-use regent_kernel::{ChatMessage, RegentError, ToolDefinition};
+use regent_kernel::{ChatMessage, Picture, RegentError, ToolDefinition};
 use regent_providers::{ChatRequest, ChatResponse};
 use std::sync::Arc;
 use std::time::Instant;
@@ -17,11 +18,13 @@ impl Agent {
     /// usage into the per-turn counters and notes a mid-turn failover.
     pub(super) async fn call_model(
         &mut self,
-        definitions: &[ToolDefinition],
+        definitions: &mut Vec<ToolDefinition>,
         retry: &RetryState,
         start_model: &str,
     ) -> Result<ChatResponse, RegentError> {
         let mut request_messages = self.transcript.messages().to_vec();
+        // Request-local, like the repairs below: never in the transcript.
+        self.context_notes.apply(&mut request_messages);
         if retry.repair_reasoning_only {
             request_messages.push(ChatMessage::user(REASONING_ONLY_REPAIR));
         }
@@ -31,44 +34,18 @@ impl Agent {
         if retry.repair_promised_work {
             request_messages.push(ChatMessage::user(PROMISED_WORK_REPAIR));
         }
-        let mut request = ChatRequest::new(self.system_prompt.clone(), request_messages)
-            .with_tools(definitions.to_vec());
-        if let Some(budget) = self.config.thinking_budget {
-            request = request.with_thinking(budget);
+        if let Some(go_on) = retry.go_on {
+            request_messages.push(ChatMessage::user(go_on));
         }
-        // SPL P2: opt into explicit prompt-cache breakpoints when the
-        // session's cadence policy asks for them (deacon sets it per source).
-        // `None` = today's request, no breakpoints; non-Anthropic providers
-        // ignore it either way.
-        if let Some(policy) = self.config.cache_policy {
-            request = request.with_cache(policy);
-        }
-        // Bounded completions for internal turns (see `max_output_tokens`).
-        // Unset for chat, so a long answer is never clipped.
-        if let Some(limit) = self.config.max_output_tokens {
-            request.max_tokens = Some(limit);
-        }
+        let picture = self.context_notes.picture();
+        let mut request = self.request(request_messages, definitions.clone(), picture);
 
         // The provider round trip alone: everything before it is request
         // assembly and everything after is accounting, and the whole point of
         // the breakdown is to say which of the three the user is waiting on.
         let clock = Instant::now();
-        let response = match &self.delta_sink {
-            Some(sink) => {
-                let sink = Arc::clone(sink);
-                let on_delta = move |fragment: &str| sink(fragment);
-                tokio::select! {
-                    biased;
-                    () = self.cancel.cancelled() => return Err(RegentError::Interrupted),
-                    result = self.provider.complete_streaming(&request, &on_delta) => result?,
-                }
-            }
-            None => tokio::select! {
-                biased;
-                () = self.cancel.cancelled() => return Err(RegentError::Interrupted),
-                result = self.provider.complete(&request) => result?,
-            },
-        };
+        let mut response = self.ask_model(&mut request, definitions).await?;
+        response.message.reasoning_ms = request.on_thinking.and_then(|sink| sink.ms());
         let model_ms = elapsed_ms(clock);
         self.timings.model_ms = self.timings.model_ms.saturating_add(model_ms);
         self.account_usage(&response.usage).await?;
@@ -84,6 +61,41 @@ impl Agent {
             self.note_cache_reset("failover");
         }
         Ok(response)
+    }
+
+    /// What it was told, and the model it is right now. Every model keeps a
+    /// cache of its own, so none is lost to this.
+    pub(super) fn instructions(&self) -> String {
+        ChatRequest::instructions(&self.system_prompt, self.provider.model())
+    }
+
+    /// One request with this session's settings on it.
+    pub(in crate::application::agent) fn request(
+        &self,
+        messages: Vec<ChatMessage>,
+        tools: Vec<ToolDefinition>,
+        picture: Option<Picture>,
+    ) -> ChatRequest {
+        let mut request = ChatRequest::new(self.instructions(), messages).with_tools(tools);
+        request.picture = picture;
+        request.chat = Some(self.session_id.to_string());
+        self.think_as_set(&mut request);
+        if let Some(budget) = self.config.thinking_budget {
+            request = request.with_thinking(budget);
+        }
+        // SPL P2: opt into explicit prompt-cache breakpoints when the
+        // session's cadence policy asks for them (deacon sets it per source).
+        // `None` = today's request, no breakpoints; non-Anthropic providers
+        // ignore it either way.
+        if let Some(policy) = self.config.cache_policy {
+            request = request.with_cache(policy);
+        }
+        // Bounded completions for internal turns (see `max_output_tokens`).
+        // Unset for chat, so a long answer is never clipped.
+        if let Some(limit) = self.config.max_output_tokens {
+            request.max_tokens = Some(limit);
+        }
+        request
     }
 
     /// Store writes are blocking SQLite calls — bridged off the runtime in
@@ -119,20 +131,12 @@ impl Agent {
         // usage object, so those fields cannot prove input/output reporting.
         let reported = usage.prompt_tokens > 0;
         self.turn_api_calls = self.turn_api_calls.saturating_add(1);
-        self.record_usage(
-            i64::from(usage.prompt_tokens),
-            i64::from(usage.completion_tokens),
-            reported,
-        )
-        .await?;
-        self.last_turn_usage_complete &= reported;
+        self.record_usage(usage).await?;
+        self.spent.add(usage);
+        if !reported {
+            self.spent.missed_one();
+        }
         self.last_request_input_tokens = reported.then_some(usage.prompt_tokens);
-        self.last_turn_input_tokens = self
-            .last_turn_input_tokens
-            .saturating_add(usage.prompt_tokens);
-        self.last_turn_output_tokens = self
-            .last_turn_output_tokens
-            .saturating_add(usage.completion_tokens);
         if let Some(read) = usage.cache_read_tokens {
             self.last_turn_cache_read =
                 Some(self.last_turn_cache_read.unwrap_or(0).saturating_add(read));
@@ -147,17 +151,14 @@ impl Agent {
         Ok(())
     }
 
-    async fn record_usage(
-        &mut self,
-        input: i64,
-        output: i64,
-        reported: bool,
-    ) -> Result<(), RegentError> {
+    async fn record_usage(&mut self, usage: &TokenUsage) -> Result<(), RegentError> {
         let store = Arc::clone(&self.store);
         let session_id = self.session_id.clone();
+        let (model, kind) = (self.provider.model().to_owned(), self.config.source.clone());
+        let usage = usage.clone();
         let clock = Instant::now();
         let recorded = tokio::task::spawn_blocking(move || {
-            store.record_usage(&session_id, input, output, reported)
+            store.record_usage(&session_id, &used(&model, &kind, &usage))
         })
         .await;
         self.timings.store_ms = self.timings.store_ms.saturating_add(elapsed_ms(clock));

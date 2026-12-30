@@ -2,9 +2,34 @@ use crate::types::error::RegentError;
 use crate::types::message::{ChatMessage, Role};
 use std::collections::HashSet;
 
-/// Stands in for the reply a stopped turn never produced. Parenthetical so it
-/// reads as a note about the transcript rather than as something Regent said.
-pub const NO_REPLY: &str = "(no reply — this turn was stopped before I answered)";
+/// Stands in for the reply a turn never produced: an error, or Regent was
+/// closed. It said "stopped", which nobody had done. Parenthetical so it reads
+/// as a note about the transcript rather than as something Regent said.
+pub const NO_REPLY: &str = "(no reply: this turn ended before I answered)";
+
+/// Ends the words of an answer that was stopped half-way: by the owner, or
+/// because it broke off. The model is told, and a person sees the words.
+const CUT_OFF: &str = "\n\n(stopped here: ";
+
+/// `said` as it is kept, with who stopped it.
+#[must_use]
+pub fn cut_off(said: &str, by_user: bool) -> String {
+    let who = if by_user {
+        "the user interrupted me"
+    } else {
+        "the answer broke off"
+    };
+    format!("{}{CUT_OFF}{who})", said.trim_end())
+}
+
+/// The words without that ending, and whether the owner stopped them. `None`
+/// for an answer that was given to its end.
+#[must_use]
+pub fn split_cut_off(kept: &str) -> Option<(&str, bool)> {
+    let (said, who) = kept.rsplit_once(CUT_OFF)?;
+    who.ends_with(')')
+        .then_some((said, who.contains("interrupted")))
+}
 
 /// Conversation history that can only be appended to in provider-legal
 /// order (the alternation invariant, enforced by construction):
@@ -78,6 +103,13 @@ impl Transcript {
             return None;
         }
         let message = ChatMessage::assistant(Some(note.to_owned()), Vec::new());
+        self.push(message.clone()).ok()?;
+        Some(message)
+    }
+
+    /// Recovery: the words of an answer that was stopped on its way are kept.
+    pub fn close_half_said(&mut self, said: &str, by_user: bool) -> Option<ChatMessage> {
+        let message = ChatMessage::assistant(Some(cut_off(said, by_user)), Vec::new());
         self.push(message.clone()).ok()?;
         Some(message)
     }

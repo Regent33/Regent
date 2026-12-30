@@ -54,3 +54,15 @@ test("painted cells do not break alignment", () => {
   const widths = new Set(lines.map(visible));
   expect(widths.size).toBe(1);
 });
+
+// At 60 columns the borders of a table with whole ids wrapped onto lines of
+// their own (blind test, 2026-12-30).
+test("a window too narrow for the ids gets a line for each cell", () => {
+  process.stdout.columns = 40;
+  const row = { id: "task_0123456789abcdef0123456789abcdef", title: "Fold the list" };
+  const lines = renderTable([row, row], COLS);
+  expect(lines).toHaveLength(5);
+  expect(lines[0]).toContain(row.id);
+  expect(lines[1]).toContain(row.title);
+  expect(lines.join("")).not.toContain("│");
+});

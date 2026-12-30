@@ -7,14 +7,18 @@
 //! (username `api`) and a form body. Parse/verify/build are pure — unit-testable
 //! without a live account; only the send needs credentials.
 
-use crate::domain::contracts::{SendAuth, SendBody, SendRequest, WebhookAdapter};
+use crate::domain::contracts::{SendAuth, SendBody, SendRequest, WebhookAdapter, WebhookRequest};
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::domain::gate::sent_since;
 use hmac::digest::KeyInit;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
+
+/// Mailgun tries again for eight hours while nobody answers.
+const OLDEST: u64 = 60 * 60 * 9;
 
 pub struct EmailAdapter {
     signing_key: String,
@@ -64,6 +68,9 @@ impl WebhookAdapter for EmailAdapter {
         let (Some(timestamp), Some(token), Some(signature)) = (timestamp, token, signature) else {
             return false; // missing fields → deny
         };
+        if !sent_since(&timestamp, OLDEST) {
+            return false; // seen somewhere a while ago, and sent again
+        }
         let Ok(expected) = hex::decode(&signature) else {
             return false;
         };
@@ -72,6 +79,24 @@ impl WebhookAdapter for EmailAdapter {
         };
         mac.update(format!("{timestamp}{token}").as_bytes());
         mac.verify_slice(&expected).is_ok() // constant-time
+    }
+
+    /// Mailgun's token is made for one post, and its signature says nothing
+    /// about the words: whoever saw one post could send any words with it, as
+    /// often as they liked (blind audit 2026-12-28). It counts once.
+    fn inbound_message_ids(&self, body: &[u8]) -> Vec<(String, String)> {
+        let token = form_urlencoded::parse(body).find(|(key, _)| key == "token");
+        token
+            .map(|(_, token)| ("signature".to_owned(), token.into_owned()))
+            .into_iter()
+            .collect()
+    }
+
+    /// `verify` has checked it; here it keeps out what no longer fits in the
+    /// memory of tokens, which a stranger can fill with mails of their own.
+    fn written_at(&self, request: &WebhookRequest<'_>) -> Option<u64> {
+        let time = form_urlencoded::parse(request.body).find(|(key, _)| key == "timestamp");
+        time?.1.parse().ok()
     }
 
     fn parse_webhook(&self, body: &[u8]) -> Result<Vec<MessageEvent>, GatewayError> {
@@ -99,6 +124,7 @@ impl WebhookAdapter for EmailAdapter {
             chat_id: sender.clone(),
             user_id: sender,
             text,
+            private: true,
         }])
     }
 
@@ -120,6 +146,10 @@ impl WebhookAdapter for EmailAdapter {
 
     fn signature_header(&self) -> Option<&str> {
         None // Mailgun signs in the body, not a header.
+    }
+
+    fn max_text(&self) -> usize {
+        500_000
     }
 }
 

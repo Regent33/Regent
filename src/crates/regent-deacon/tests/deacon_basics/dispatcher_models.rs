@@ -25,6 +25,19 @@ async fn dispatcher_model_list_and_set() {
     let v: Value = serde_json::from_str(&out_rx.recv().await.unwrap()).unwrap();
     let items = v["result"].as_array().unwrap();
     assert!(items.iter().any(|m| m["id"] == "claude-sonnet-4-6"));
+    // The menu is the Anthropic catalog itself (it was a hand-kept copy that
+    // stopped at Opus 5 while the catalog had moved on to the 5.5 family).
+    let named = |id: &str| {
+        items
+            .iter()
+            .find(|m| m["id"] == id)
+            .map(|m| m["display_name"].clone())
+    };
+    assert_eq!(named("claude-opus-5-6"), Some(json!("Claude Opus 5.6")));
+    assert_eq!(named("claude-opus-5-5"), Some(json!("Claude Opus 5.5")));
+    assert_eq!(named("claude-fable-5-2"), Some(json!("Claude Fable 5.2")));
+    assert_eq!(named("claude-haiku-4-5"), Some(json!("Claude Haiku 4.5")));
+    assert_eq!(named("claude-fable-5"), Some(json!("Claude Fable 5")));
 
     // set switches the active model for new sessions
     d.handle(regent_deacon::RpcRequest {
@@ -170,7 +183,7 @@ async fn dispatcher_providers_models_merges_config_with_kind_defaults() {
     // Configured model first, kind defaults after, no duplicates.
     let groq = map["groq"].as_array().unwrap();
     assert_eq!(groq[0], json!("my-custom-model"));
-    assert!(groq.iter().any(|m| m == "llama-3.3-70b-versatile"));
+    assert!(groq.iter().any(|m| m == "openai/gpt-oss-120b"));
     // Empty config models → the kind catalog appears (non-empty, curated ids).
     let claude = map["claude"].as_array().unwrap();
     assert!(

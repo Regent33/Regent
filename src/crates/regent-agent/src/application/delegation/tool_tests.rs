@@ -45,6 +45,7 @@ fn tool_at(depth: usize, max_depth: usize) -> DelegateTool {
             ..DelegationConfig::default()
         },
         depth,
+        spent: Spent::default(),
     }
 }
 
@@ -66,6 +67,39 @@ fn at_cap_children_get_leaf_only() {
         !has(&grandchild, "delegate_task"),
         "at cap → recursion stops"
     );
+}
+
+/// A worker carried every tool there is with each request (2026-12-28).
+#[tokio::test]
+async fn a_worker_starts_with_what_work_begins_with_and_loads_the_rest_for_itself() {
+    let mut tool = tool_at(1, 2);
+    let mut leaf = ToolCatalog::new();
+    let rare = (0..9).map(|n| format!("rare_{n}"));
+    for name in ["read_file", "terminal"]
+        .map(String::from)
+        .into_iter()
+        .chain(rare)
+    {
+        let def = ToolDefinition {
+            name,
+            description: "leaf tool".into(),
+            parameters: json!({"type": "object"}),
+            toolset: "leaf".into(),
+        };
+        leaf.register(def, Arc::new(Noop)).unwrap();
+    }
+    tool.leaf_catalog = Arc::new(leaf);
+    let (one, other) = (tool.child_catalog(), tool.child_catalog());
+    for name in ["read_file", "terminal", "delegate_task", "load_tools"] {
+        assert!(has(&one, name), "{name}");
+    }
+    assert!(!has(&one, "rare_3"));
+
+    let ctx = ToolContext::new(std::env::temp_dir(), Arc::new(DenyAll));
+    one.dispatch("load_tools", r#"{"names": ["rare_3"]}"#, &ctx)
+        .await;
+    assert!(has(&one, "rare_3"), "loaded");
+    assert!(!has(&other, "rare_3"), "but not for the worker beside it");
 }
 
 #[test]

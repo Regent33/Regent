@@ -4,7 +4,7 @@ use crate::infra::schema::{
     SCHEMA_VERSION,
 };
 use rand::RngExt;
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -53,55 +53,20 @@ impl Store {
     }
 
     fn init(conn: Connection) -> Result<Self, StoreError> {
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "NORMAL")?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
-        conn.execute_batch(SCHEMA_SQL)?;
-        conn.execute_batch(crate::infra::schema_jobs::JOBS_SCHEMA_SQL)?;
-        reconcile_columns(&conn)?;
-        let version: Option<i64> = conn
-            .query_row("SELECT version FROM schema_version LIMIT 1", [], |r| {
-                r.get(0)
-            })
-            .map(Some)
-            .or_else(|e| match e {
-                rusqlite::Error::QueryReturnedNoRows => Ok(None),
-                other => Err(other),
-            })?;
-        match version {
-            None => {
-                conn.execute(
-                    "INSERT INTO schema_version (version) VALUES (?1)",
-                    [SCHEMA_VERSION],
-                )?;
-            }
-            Some(v) if v == SCHEMA_VERSION => {}
-            Some(v) if v < SCHEMA_VERSION => {
-                // Most steps are purely additive (reconcile + IF NOT EXISTS
-                // above) and need nothing here. Data migrations that DO need a
-                // statement run below, each idempotent so an interrupted
-                // upgrade can be re-run safely.
-                if v < 9 {
-                    conn.execute(MIGRATE_V9_BACKGROUND_SOURCE, [])?;
-                }
-                if v < 11 {
-                    conn.execute(MIGRATE_V11_USAGE_GAPS, [])?;
-                }
-                conn.execute("UPDATE schema_version SET version = ?1", [SCHEMA_VERSION])?;
-            }
-            Some(v) => {
-                tracing::warn!(
-                    found = v,
-                    expected = SCHEMA_VERSION,
-                    "database is newer than this build"
-                );
-            }
-        }
         let store = Self {
             conn: Mutex::new(conn),
             read_conn: None,
         };
+        // SQLite doesn't wait by itself where another program does the same.
+        store.patiently(|conn| {
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            conn.pragma_update(None, "synchronous", "NORMAL")?;
+            conn.pragma_update(None, "foreign_keys", "ON")
+        })?;
+        // In one step: the App, the terminal and the gateway start together,
+        // and two that added the same column ended one of them (2026-12-28).
+        store.with_write(|tx| set_up(tx))?;
         store.seed_persona()?; // soul/about rows always exist (DB-backed persona)
         Ok(store)
     }
@@ -112,15 +77,21 @@ impl Store {
         &self,
         f: impl Fn(&rusqlite::Transaction<'_>) -> Result<T, rusqlite::Error>,
     ) -> Result<T, StoreError> {
+        self.patiently(|conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let value = f(&tx)?;
+            tx.commit()?;
+            Ok(value)
+        })
+    }
+
+    fn patiently<T>(
+        &self,
+        f: impl Fn(&mut Connection) -> Result<T, rusqlite::Error>,
+    ) -> Result<T, StoreError> {
         for attempt in 1..=WRITE_MAX_RETRIES {
             let mut guard = self.conn.lock().expect("store mutex poisoned");
-            let result = guard
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .and_then(|tx| {
-                    let value = f(&tx)?;
-                    tx.commit()?;
-                    Ok(value)
-                });
+            let result = f(&mut guard);
             drop(guard);
             match result {
                 Ok(value) => return Ok(value),
@@ -152,10 +123,56 @@ impl Store {
     }
 }
 
+/// Creates what is missing and brings an older database up to this build.
+fn set_up(conn: &Connection) -> Result<(), rusqlite::Error> {
+    conn.execute_batch(SCHEMA_SQL)?;
+    conn.execute_batch(crate::infra::schema_jobs::JOBS_SCHEMA_SQL)?;
+    conn.execute_batch(crate::infra::schema_board::BOARD_SCHEMA_SQL)?;
+    conn.execute_batch(crate::infra::schema_gatekeeper::GATEKEEPER_SCHEMA_SQL)?;
+    conn.execute_batch(crate::infra::schema_imports::IMPORTS_SCHEMA_SQL)?;
+    reconcile_columns(conn)?;
+    let version: Option<i64> = conn
+        .query_row("SELECT version FROM schema_version LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    match version {
+        None => {
+            conn.execute(
+                "INSERT INTO schema_version (version) VALUES (?1)",
+                [SCHEMA_VERSION],
+            )?;
+        }
+        Some(v) if v == SCHEMA_VERSION => {}
+        Some(v) if v < SCHEMA_VERSION => {
+            // Most steps are purely additive (reconcile + IF NOT EXISTS above)
+            // and need nothing here. Data migrations that DO need a statement
+            // run below, each idempotent.
+            if v < 9 {
+                conn.execute(MIGRATE_V9_BACKGROUND_SOURCE, [])?;
+            }
+            if v < 11 {
+                conn.execute(MIGRATE_V11_USAGE_GAPS, [])?;
+            }
+            conn.execute("UPDATE schema_version SET version = ?1", [SCHEMA_VERSION])?;
+        }
+        Some(v) => {
+            tracing::warn!(
+                found = v,
+                expected = SCHEMA_VERSION,
+                "database is newer than this build"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Adds any column listed in `RECONCILE_COLUMNS` that the live table lacks.
 /// Idempotent — runs on every open.
-fn reconcile_columns(conn: &Connection) -> Result<(), StoreError> {
-    for (table, column, declaration) in RECONCILE_COLUMNS {
+fn reconcile_columns(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let jobs = crate::infra::schema_jobs::JOBS_RECONCILE_COLUMNS;
+    let board = crate::infra::schema_board::BOARD_RECONCILE_COLUMNS;
+    for (table, column, declaration) in RECONCILE_COLUMNS.iter().chain(jobs).chain(board) {
         let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
         let existing: Vec<String> = stmt
             .query_map([], |row| row.get::<_, String>(1))?
@@ -164,7 +181,8 @@ fn reconcile_columns(conn: &Connection) -> Result<(), StoreError> {
             conn.execute_batch(&format!(
                 "ALTER TABLE {table} ADD COLUMN {column} {declaration}"
             ))?;
-            tracing::info!(table, column, "reconciled missing column");
+            // A new store gets some twenty of these: nothing to read in the logs.
+            tracing::debug!(table, column, "reconciled missing column");
         }
     }
     Ok(())
@@ -190,3 +208,7 @@ pub fn now_epoch() -> f64 {
 #[cfg(test)]
 #[path = "db_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/open_together.rs"]
+mod open_together;

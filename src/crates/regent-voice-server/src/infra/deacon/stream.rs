@@ -8,25 +8,31 @@ impl DeaconRpc {
     /// the turn ends. Latest-wins: any in-flight turn is interrupted first so
     /// an abandoned turn can never block the next.
     pub async fn stream_turn(&self, text: &str, deltas: mpsc::UnboundedSender<String>) {
-        self.stream_turn_with_questions(text, deltas, None).await;
+        self.stream_turn_with_questions(None, text, deltas, None)
+            .await;
     }
 
-    /// As [`stream_turn`], plus a channel for structured questions the agent
-    /// asks mid-turn. `None` drops them, which is what a caller that cannot
-    /// render one should do — the deacon then times the question out and the
-    /// model proceeds on its own judgment.
+    /// As [`stream_turn`], plus a channel for the call's own stream lines that
+    /// are not reply text: `{"question": …}` for a structured question the
+    /// agent asks mid-turn, `{"point": …}` for where Butler Point pointed.
+    /// `None` drops them, which is what a caller that cannot render one
+    /// should do — the deacon then times a question out and the model
+    /// proceeds on its own judgment.
     ///
     /// [`stream_turn`]: DeaconRpc::stream_turn
     pub async fn stream_turn_with_questions(
         &self,
+        // The caller's own session (see `caller_session`); `None` = latest.
+        session: Option<&str>,
         text: &str,
         deltas: mpsc::UnboundedSender<String>,
         questions: Option<mpsc::UnboundedSender<Value>>,
     ) {
         let questions = questions.unwrap_or_else(|| mpsc::unbounded_channel().0);
-        let Some(sid) = self.ensure_session().await else {
+        let Some(sid) = self.caller_session(session).await else {
             return;
         };
+        let inbox = self.events.open(&sid);
         let resp = self
             .call(
                 "turn.interrupt",
@@ -40,21 +46,28 @@ impl DeaconRpc {
             .and_then(|r| r.get("cancelled"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let mut events = self.events.lock().await;
+        let mut events = inbox.rx.lock().await;
+        if self.is_dead() {
+            return;
+        }
         drain(&mut events, cancelled).await;
         let id = self.next_id();
+        inbox.prompt.store(id, Ordering::Release);
+        let mut params = json!({"session_id": sid, "text": text});
+        let (names, paths) = self.take_files(&sid);
+        if !paths.is_empty() {
+            params["attachments"] = json!(paths);
+            questions.send(json!({"files": names})).ok();
+        }
         if self
-            .write(
-                "prompt.submit",
-                &json!({"session_id": sid, "text": text}),
-                Some(id),
-            )
+            .write("prompt.submit", &params, Some(id))
             .await
             .is_err()
         {
             return;
         }
         let mut spoke = false;
+        let mut waiting = false;
         let mut full = String::new();
         // Only OUR session's stream feeds the call: a background job or cron
         // turn in the same deacon streams deltas too, and speaking those would
@@ -68,6 +81,9 @@ impl DeaconRpc {
                 return; // deacon stalled — stop rather than hang the call
             };
             match event {
+                Some(RpcEvent::Credit(s, text)) if s == sid && !text.is_empty() => {
+                    deltas.send(format!("{text} ")).ok();
+                }
                 Some(RpcEvent::Delta(s, d)) if ours(&s) && !d.is_empty() => {
                     spoke = true;
                     deltas.send(d).ok();
@@ -78,8 +94,12 @@ impl DeaconRpc {
                 // speaks the prompt — the mic stays open throughout, so
                 // answering out loud is always available.
                 Some(RpcEvent::Question(s, q)) if ours(&s) => {
-                    questions.send(q).ok();
+                    questions.send(json!({"question": q})).ok();
                 }
+                Some(RpcEvent::Show(s, line)) if ours(&s) => {
+                    questions.send(line).ok();
+                }
+                Some(RpcEvent::Waiting(s)) if s == sid => waiting = true,
                 Some(RpcEvent::End(s, err)) if ours(&s) => {
                     if !spoke && !full.is_empty() {
                         deltas.send(full).ok(); // provider didn't stream → once
@@ -91,6 +111,10 @@ impl DeaconRpc {
                         if let Some(reason) = err.filter(|e| !e.trim().is_empty()) {
                             deltas.send(reason).ok();
                         }
+                    }
+                    drop(deltas); // the answer is whole: say it, and ask after it
+                    if waiting && let Some(line) = self.to_keep(&sid).await {
+                        questions.send(line).ok();
                     }
                     return;
                 }

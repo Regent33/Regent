@@ -6,9 +6,9 @@
 /// Public so the deacon's `env.list` surfaces the same managed set (tagging
 /// each with [`key_group`]); the shape stays `(var, label)` for the tool.
 pub const MANAGED: &[(&str, &str)] = &[
-    // LLM provider keys (the main model). REGENT_API_KEY is the generic
-    // fallback but stays PROTECTED below (can't be set via this tool); the
-    // provider-specific keys here are settable and preferred.
+    // LLM provider keys (the main model). Each belongs to its own provider's
+    // host. REGENT_API_KEY (a custom endpoint's key) stays PROTECTED below
+    // (can't be set via this tool).
     ("ANTHROPIC_API_KEY", "Anthropic key"),
     ("OPENAI_API_KEY", "OpenAI key"),
     ("OPENROUTER_API_KEY", "OpenRouter key"),
@@ -25,7 +25,7 @@ pub const MANAGED: &[(&str, &str)] = &[
     ("FIREWORKS_API_KEY", "Fireworks key"),
     ("CEREBRAS_API_KEY", "Cerebras key"),
     ("PERPLEXITY_API_KEY", "Perplexity key"),
-    ("MINIMAX_API_KEY", "MiniMax key"),
+    ("MINIMAX_API_KEY", "MiniMax key (or its Token Plan's)"),
     ("NVIDIA_API_KEY", "NVIDIA NIM key"),
     // Open-weights hosts — same OpenAI-compatible wire, HF-style model ids.
     ("SAMBANOVA_API_KEY", "SambaNova key"),
@@ -38,6 +38,11 @@ pub const MANAGED: &[(&str, &str)] = &[
     ("VENICE_API_KEY", "Venice AI key"),
     ("COHERE_API_KEY", "Cohere key"),
     ("GITHUB_TOKEN", "GitHub Models token (PAT)"),
+    // Flat-rate plans with a key of their own.
+    ("OPENCODE_API_KEY", "OpenCode Go plan key"),
+    ("ALIBABA_TOKEN_PLAN_API_KEY", "Alibaba Token Plan key"),
+    ("XIAOMI_API_KEY", "Xiaomi MiMo Token Plan key"),
+    ("STEPFUN_API_KEY", "StepFun Step Plan key"),
     // Servers you run yourself: usually keyless, listed so an authenticated
     // proxy (LiteLLM master key, a locked-down vLLM) has somewhere to put one.
     ("LMSTUDIO_API_KEY", "LM Studio key (usually none)"),
@@ -48,7 +53,6 @@ pub const MANAGED: &[(&str, &str)] = &[
         "REGENT_SEARCH_PROVIDER",
         "search provider (brave|tavily|serpapi|exa|google_cse|duckduckgo)",
     ),
-    ("REGENT_SEARCH_API_KEY", "search key (generic fallback)"),
     ("BRAVE_API_KEY", "Brave Search key"),
     ("TAVILY_API_KEY", "Tavily key"),
     ("SERPAPI_API_KEY", "SerpAPI key"),
@@ -58,7 +62,7 @@ pub const MANAGED: &[(&str, &str)] = &[
     ("REGENT_TELEGRAM_TOKEN", "Telegram bot token"),
     (
         "REGENT_TELEGRAM_ALLOWED_USERS",
-        "Telegram allowed user ids (comma-sep)",
+        "Telegram: who may write (their numbers, with commas)",
     ),
     ("REGENT_DISCORD_TOKEN", "Discord bot token"),
     ("DISCORD_PUBLIC_KEY", "Discord interactions public key"),
@@ -127,20 +131,21 @@ pub const MANAGED: &[(&str, &str)] = &[
         "REGENT_SPEECH_PROVIDER",
         "speech provider (for voice calls)",
     ),
-    ("REGENT_SPEECH_API_KEY", "speech API key (for voice calls)"),
+    ("REGENT_SPEECH_API_KEY", "Custom speech endpoint key"),
     // Speech (ASR/TTS) providers whose key is not already listed above.
     ("LEMONFOX_API_KEY", "Lemonfox speech key"),
+    // Hosted voices a call can speak with (Settings, Voice → Call voice).
+    ("ELEVENLABS_API_KEY", "ElevenLabs key (call voice)"),
+    ("CARTESIA_API_KEY", "Cartesia key (call voice)"),
+    ("FISH_API_KEY", "Fish Audio key (call voice)"),
+    ("DEEPGRAM_API_KEY", "Deepgram key (call voice)"),
     ("AIMLAPI_API_KEY", "AI/ML API key"),
     ("AZURE_OPENAI_API_KEY", "Azure OpenAI key"),
     ("RUNPOD_API_KEY", "RunPod key"),
-    (
-        "REGENT_VISION_API_KEY",
-        "vision API key (image analysis; falls back to REGENT_API_KEY)",
-    ),
-    (
-        "REGENT_IMAGE_API_KEY",
-        "image generation API key (falls back to REGENT_API_KEY)",
-    ),
+    // Written by routing for the routed provider; listed (env.list) only for a
+    // custom vision/image endpoint, which has no provider key of its own.
+    ("REGENT_VISION_API_KEY", "Custom vision endpoint key"),
+    ("REGENT_IMAGE_API_KEY", "Custom image endpoint key"),
     // Image-generation credentials. These rows are credential management,
     // not a claim that every provider shares Regent's OpenAI-compatible
     // `image_generation` wire format.
@@ -167,7 +172,7 @@ pub const MANAGED: &[(&str, &str)] = &[
     ("DID_API_KEY", "D-ID key (Regent slot)"),
     ("TAVUS_API_KEY", "Tavus key"),
     ("VIDU_API_KEY", "Vidu key"),
-    ("HIGGSFIELD_API_KEY", "Higgsfield key (Regent slot)"),
+    ("HIGGSFIELD_API_KEY", "Higgsfield key (ID:secret)"),
     // ByteDance's Seedance. Its first-party home is Volcengine/BytePlus Ark,
     // which issues an Ark key rather than a Seedance-branded one — and the
     // model is also served through fal and Replicate, whose keys are already
@@ -183,6 +188,14 @@ pub const MANAGED: &[(&str, &str)] = &[
         "REGENT_BROWSER_MCP_URL",
         "browser automation endpoint (Playwright MCP)",
     ),
+    // The Gatekeeper layer (ADR-047). The dedicated OpenRouter key is optional:
+    // unset, the layer uses OPENROUTER_API_KEY. A separate key can carry its
+    // own credit limit on OpenRouter.
+    (
+        "GATEKEEPER_OPENROUTER_API_KEY",
+        "OpenRouter key for Jev (optional)",
+    ),
+    ("TYPESAFE_API_KEY", "TypeSafe key (Jev)"),
 ];
 
 /// Never writable here: the AI-model secret + runtime/config vars (avoid the
@@ -227,141 +240,4 @@ pub(super) fn is_managed_key(name: &str) -> bool {
         return false;
     };
     canonical_slot(suffix).is_some() && MANAGED.iter().any(|(managed, _)| *managed == base)
-}
-
-/// Extra UI groups a key also belongs to beyond [`key_group`]'s primary one.
-/// Some providers sell both image and video products under one account; the
-/// UI therefore shows each provider's one stored variable in both places.
-#[must_use]
-pub fn extra_key_groups(name: &str) -> &'static [&'static str] {
-    match name {
-        // Each account/key covers both product APIs. Keep one stored secret,
-        // but show it anywhere a user would reasonably look for it.
-        "KLING_API_KEY" | "LUMAAI_API_KEY" | "HAIPER_API_KEY" => &["image"],
-        // OpenAI and Google sell image and video generation on the SAME key as
-        // their chat models (gpt-image / Sora; Imagen / Veo). Nothing new to
-        // store — but a user opening "Image generation" and finding neither of
-        // the two biggest names there reasonably concludes Regent cannot use
-        // them. One secret, listed in all three places it is looked for.
-        "OPENAI_API_KEY" | "GEMINI_API_KEY" => &["image", "video"],
-        // Local Ollama and Ollama Cloud share ONE variable (`ProviderKind`
-        // maps both to it), so the catalog can only ever draw one row for it —
-        // and filing that row under "LLM providers" left "Local & self-hosted"
-        // listing LM Studio, llama.cpp, vLLM and LiteLLM while the most widely
-        // used local runner of the four was nowhere on the page. It belongs in
-        // both: the paid cloud credential, and the optional key a self-run
-        // server may sit behind.
-        "OLLAMA_API_KEY" => &["local"],
-        _ => &[],
-    }
-}
-
-/// Wording for a key's row in an [`extra_key_groups`] section, where repeating
-/// the primary row's label would be wrong for the place it lands. Only Ollama
-/// needs it today: the same variable is the paid "Ollama Cloud key" under LLM
-/// providers, and the optional key for a server you run under Local. `None`
-/// means the primary label already reads correctly in both.
-#[must_use]
-pub fn extra_key_label(name: &str, group: &str) -> Option<&'static str> {
-    match (name, group) {
-        ("OLLAMA_API_KEY", "local") => Some("Ollama (local) — only if your server needs a key"),
-        _ => None,
-    }
-}
-
-/// Classify a managed key into a UI group for the API Keys page:
-/// `"llm" | "local" | "messaging" | "search" | "speech" | "vision" |
-/// "image" | "video" | "integrations"`.
-/// Matched by name substring so every [`MANAGED`] key (and the generic LLM
-/// fallback) buckets deterministically; anything unrecognised falls back to
-/// `"llm"` (the flat default).
-#[must_use]
-pub fn key_group(name: &str) -> &'static str {
-    const IMAGE: &[&str] = &[
-        "STABILITY",
-        "REPLICATE",
-        "FAL_",
-        "LEONARDO",
-        "IDEOGRAM",
-        "BFL_",
-        "RECRAFT",
-        "CLIPDROP",
-        "SEGMIND",
-        "DEEPAI",
-    ];
-    const VIDEO: &[&str] = &[
-        "RUNWAY",
-        "LUMAAI",
-        "KLING",
-        "PIKA_",
-        "HAIPER",
-        "HEYGEN",
-        "SYNTHESIA",
-        "DID_",
-        "TAVUS",
-        "VIDU_",
-        "HIGGSFIELD",
-        "SEEDANCE",
-    ];
-    // OLLAMA is deliberately absent. Local Ollama is keyless — the registry
-    // treats an unset var as "no key needed" — so the ONLY thing that ever
-    // needs `OLLAMA_API_KEY` is the hosted service, which is a paid API
-    // provider like every other row under "LLM providers". Filing the key
-    // under "Local & self-hosted" put the one credential a user buys from
-    // ollama.com in the section for servers that need no credential at all.
-    const LOCAL: &[&str] = &["LMSTUDIO", "LLAMACPP", "VLLM", "LITELLM"];
-    if name == "REGENT_IMAGE_API_KEY" {
-        return "image";
-    }
-    if name == "REGENT_VISION_API_KEY" {
-        return "vision";
-    }
-    if name == "REGENT_BROWSER_MCP_URL" {
-        return "integrations";
-    }
-    if IMAGE.iter().any(|part| name.contains(part)) {
-        return "image";
-    }
-    if VIDEO.iter().any(|part| name.contains(part)) {
-        return "video";
-    }
-    if LOCAL.iter().any(|p| name.contains(p)) {
-        return "local";
-    }
-    const MESSAGING: &[&str] = &[
-        "TELEGRAM",
-        "DISCORD",
-        "SLACK",
-        "WHATSAPP",
-        "MESSENGER",
-        "LINE_CHANNEL",
-        "MATTERMOST",
-        "TWILIO",
-        "TEAMS",
-        "FEISHU",
-        "WECHAT",
-        "WECOM",
-        "MAILGUN",
-        "JIRA",
-        "AZURE_DEVOPS",
-        "TRELLO",
-        "GCHAT",
-    ];
-    const SEARCH: &[&str] = &["SEARCH", "BRAVE", "TAVILY", "SERPAPI", "EXA_", "GOOGLE_CSE"];
-    // AIMLAPI / AZURE_OPENAI / RUNPOD sit under this file's own "Speech
-    // (ASR/TTS) providers" comment in MANAGED, but the classifier did not list
-    // them — so the page filed them under LLM providers, contradicting the
-    // comment that put them there. `AZURE_OPENAI` cannot collide with
-    // `AZURE_DEVOPS`: messaging is matched first and neither prefix is a
-    // substring of the other.
-    const SPEECH: &[&str] = &["SPEECH", "LEMONFOX", "AIMLAPI", "AZURE_OPENAI", "RUNPOD"];
-    if MESSAGING.iter().any(|p| name.contains(p)) {
-        "messaging"
-    } else if SEARCH.iter().any(|p| name.contains(p)) {
-        "search"
-    } else if SPEECH.iter().any(|p| name.contains(p)) {
-        "speech"
-    } else {
-        "llm"
-    }
 }

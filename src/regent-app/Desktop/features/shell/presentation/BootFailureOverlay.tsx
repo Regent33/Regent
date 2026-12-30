@@ -15,11 +15,10 @@ export function BootFailureOverlay({ message }: { message?: string }) {
       role="alertdialog"
       aria-modal="true"
       aria-label={s.title}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-scrim p-6 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-scrim p-6"
     >
       <div
-        className="flex max-w-md flex-col items-center gap-3 rounded-xl border border-stroke-secondary bg-surface p-8 text-center motion-safe:animate-[fadeIn_150ms_ease-out]"
-        style={{ boxShadow: 'var(--shadow-elev)' }}
+        className="flex max-w-md flex-col items-center gap-3 pop-sheet rounded-2xl p-8 text-center pop-dialog"
       >
         <ErrorIcon className="size-6 text-danger" />
         <p className="text-sm font-semibold text-text-primary">{s.title}</p>

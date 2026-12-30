@@ -1,82 +1,157 @@
-# Building the Rust core (cargo)
+# Rust engine
 
-The Rust side is a cargo **workspace** (`Cargo.toml` at the repo root, members
-under `src/crates/`). All commands run from the repo root.
+Everything written in Rust lives in `src/crates/`. A crate is Rust's word for a package. Together they
+form one workspace, so you run every command below from the repository root.
 
-## Binaries
-| Binary | Crate | What it is |
-|---|---|---|
-| `regent-deacon` | `regent-deacon` | the JSON-RPC core the CLI talks to (sessions, agent turns, memory, voice). `regent-deacon mcp` also serves the MCP surface — what `regent mcp serve` spawns |
-| `regent-gateway` | `regent-gateway` | the messaging gateway (Telegram, …) — separate long-running process |
-| `regent-voice-server` | `regent-voice-server` | local ASR/TTS (whisper + Kokoro) — what the mic and Butler Mode spawn. **Links sherpa-onnx dynamically**, so `sherpa-onnx-c-api` and `onnxruntime` must sit beside it; its `build.rs` sets an `$ORIGIN`/`@loader_path` rpath so a copied-anywhere binary finds them |
+The desktop App and Setup have Rust code too, in their own `src-tauri` folders. They are not part of this
+workspace. See [Desktop App](desktop.md) and
+[Building Regent Setup](../../src/regent-app/Installer/docs/BUILDING.md).
 
-Built binaries land in `target/debug/<name>(.exe)` (or `target/release/…` with `--release`).
+## The programs you can build
 
-All three ship in the release archive, along with the shared libraries the
-voice server loads. Every one of those used to be missing, which is why this
-list is worth keeping accurate: `regent-voice-server` was never packaged (voice
-failed on every install), neither was `regent-gateway` (`regent gateway start`
-reported "not found"), and when the voice server finally did ship it still
-could not start, because its libraries did not come with it — exit 0xC0000135
-on Windows, with no message. The MCP server was a fourth binary with the same
-packaging gap; it is a deacon subcommand now because it lives in that crate
-anyway and cost 49MB to ship separately.
+| Program | What it is |
+|---|---|
+| `regent-deacon` | The engine. `regent-deacon mcp` is the same program acting as an MCP server, and `regent mcp serve` starts it |
+| `regent-gateway` | Answers in the messaging apps, with the same engine inside. Built with `-p regent-deacon`. Starts with `regent gateway start` |
+| `regent-voice-server` | Speech on your own computer, and voice calls |
+| `regent-sandbox-bridge` | A small helper for the Linux sandbox. Only shipped on Linux |
+| `regent-guest` | Runs inside the sandbox's virtual machine. See the Windows VM guide |
 
-The release job now starts the packaged voice server and fails if it exits,
-which is the only check in this repo that would have caught the library gap:
-existence checks all passed while the binary could not load.
+A build puts them in `target/debug/`, or in `target/release/` with `--release`.
 
 ## Everyday commands
+
 ```bash
-cargo build -p regent-deacon      # build just the daemon (what the CLI needs)
-cargo build --workspace           # build everything (all crates + binaries)
-cargo build --release             # optimized build → target/release/
-cargo build -p regent-gateway     # build the gateway binary
+cargo build -p regent-deacon        # the engine only
+cargo build --release -p regent-deacon -p regent-gateway
+cargo build --workspace             # everything
+cargo check --workspace --exclude regent-voice-server   # find type errors without building programs
 
-cargo test --workspace            # run all tests
-cargo test -p regent-speech       # test one crate
-cargo test -p regent-embed -- --ignored   # run the #[ignore] tests (real model download)
-
-cargo clippy --workspace --all-targets     # lint (warnings are not allowed in CI)
-cargo fmt                                   # format
-cargo fmt --check                           # CI-style format check
-
-cargo check --workspace           # fast type-check without producing binaries
+cargo test -p regent-speech         # test one crate
+cargo clippy -p regent-speech --all-targets   # look for mistakes
+cargo fmt --all                     # format
 ```
 
-## Clean / rebuild
+Tests that need the network, a real browser or your own desktop are marked `#[ignore]`, so a normal run
+skips them. This one downloads a model of about 90 MB:
+
 ```bash
-cargo clean                       # delete target/ entirely (full rebuild next time)
-cargo clean -p regent-deacon      # clean just one crate's artifacts
+cargo test -p regent-embed -- --ignored
 ```
-> After `cargo clean`, `regent` will report "regent-deacon not found" until you
-> `cargo build -p regent-deacon` again — the CLI loads the compiled binary.
 
-## Running the binaries directly
+If a test build runs out of memory, test the two biggest crates one at a time with fewer jobs:
+
 ```bash
-cargo run -p regent-deacon                    # run the daemon in the foreground
-cargo run -p regent-gateway                    # run the Telegram gateway (needs env, see voice-and-api-calls.md)
-./target/debug/regent-deacon                   # run the built binary directly
-```
-Normally you don't run the daemon by hand — `regent` (the CLI) spawns it. Run it
-directly only for debugging.
-
-## Crate map (where things live)
-```
-regent-kernel     contracts + shared types (the only freely-imported layer)
-regent-store      SQLite (sessions/messages/FTS5)        regent-graph    graph memory
-regent-embed      local ONNX embeddings                  regent-speech   ASR/TTS stack
-regent-providers  LLM chat providers (OpenAI-compat/Anthropic)
-regent-tools      agent tools                            regent-skills   skills loader
-regent-cron       scheduler                              regent-agent    the agent loop
-regent-gateway    messaging surface (+ regent-gateway bin)
-regent-deacon     JSON-RPC core (+ regent-deacon bin, which also serves `mcp`)
+cargo test -p regent-tools -j 4
+cargo test -p regent-deacon -j 4
 ```
 
-## CI gate (what "green" means)
-Run each in turn — separate lines so it also works in PowerShell (no `&&`):
+## The voice server's libraries
+
+`regent-voice-server` uses a speech library called sherpa-onnx. It comes ready-made: the first build
+downloads it, and ONNX Runtime from Microsoft with it, and checks both. The first build needs the internet,
+later ones don't.
+
+The finished program loads two libraries when it starts, `sherpa-onnx-c-api` and `onnxruntime`. Cargo puts
+them beside it. If you copy the program somewhere else, copy them too, or it closes straight away. Windows
+then reports 0xC0000135 and no other message.
+
+Why sherpa-onnx stays at 1.13: from version 2 it can no longer work out how a word is pronounced, and Kokoro,
+Regent's voice, would say nothing.
+
+## Clean up
+
 ```bash
-cargo fmt --check
-cargo clippy --workspace --all-targets
-cargo test --workspace
+cargo clean                         # delete the whole target/ folder
+cargo clean -p regent-deacon        # delete one crate's files
 ```
+
+After a full clean, `regent` can't find the engine until you build it again.
+
+## What CI checks
+
+GitHub runs [`ci.yml`](../../.github/workflows/ci.yml) on every pull request and on every push to `main`.
+It has nine jobs. Warnings count as errors.
+
+| Job | Runs on | What it checks |
+|---|---|---|
+| `rust` | Linux | Format, clippy and all tests, without the voice server |
+| `rust-windows` | Windows | Tests of `regent-gatekeeper` and `regent-tools` |
+| `sandbox-linux` | Linux | The bubblewrap sandbox, live. Also builds the VM guest |
+| `sandbox-macos` | macOS | The Seatbelt sandbox, live |
+| `supply-chain` | Linux | Known security notices and licences, in Rust and JavaScript packages |
+| `cli` | Linux, Windows | The terminal app: types, lint, build, tests |
+| `desktop` | Linux | The App's web part: types, tests, build |
+| `parity` | Linux, Windows | Values written in several places still match: versions, the call protocol, key names, question cards |
+| `scripts` | Linux, Windows | The install and uninstall scripts |
+
+To run the `rust` job yourself:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --exclude regent-voice-server --all-targets
+cargo test --workspace --exclude regent-voice-server
+```
+
+And `parity`, which needs Python:
+
+```bash
+python scripts/tests/verify-versions.py
+python scripts/tests/verify-key-catalog.py
+python scripts/tests/verify-questionnaire-schema.py
+python -m unittest discover -s scripts/tests -p "test_*.py"
+```
+
+CI never builds the voice server. The release does. A separate workflow,
+[`macos.yml`](../../.github/workflows/macos.yml), builds and tests everything on two versions of macOS. You
+start it by hand, or by pushing a branch named `mac-check/` plus anything.
+
+## From source to a release
+
+Pushing a tag that starts with `v` runs [`release.yml`](../../.github/workflows/release.yml) and
+[`installer.yml`](../../.github/workflows/installer.yml). Both put their files on a draft that only the owner sees. Check
+it, then publish it on GitHub: from then on the install line and `regent update` take it.
+
+```mermaid
+flowchart LR
+    Rust["Engine, Telegram gateway, voice server"] --> Archive["Archive for each system"]
+    CLI["Terminal app"] --> Archive
+    Archive --> Start["Does the voice server start?"]
+    Start --> Release["GitHub release"]
+    Rust --> Setup["Regent Setup"]
+    CLI --> Setup
+    App["Desktop App"] --> Setup
+    Setup --> Release
+```
+
+- Archives are made for Windows (x86_64), Linux (x86_64) and macOS (Apple silicon). There is none for Intel
+  Macs, because the ONNX library Regent uses has no ready-made build for them.
+- Regent Setup is made for Windows and Linux.
+- Every file gets a SHA-256 checksum, which the install scripts check. The list of them is signed
+  ([ADR-041](../adr/ADR-041-cross-component-update-system.md)).
+- The release job starts the packaged voice server for six seconds. An earlier release shipped one that was
+  missing its libraries, and only starting it would have shown that.
+
+## Which crate does what
+
+| Crate | What it holds |
+|---|---|
+| `regent-kernel` | Types the others share. It depends on none of them |
+| `regent-deacon` | The engine: settings, sessions, chat app webhooks |
+| `regent-agent` | One turn of a conversation: ask the model, run tools, repeat |
+| `regent-tools` | The tools the model can use |
+| `regent-providers` | Connections to model providers |
+| `regent-code` | Coding tasks: plan, edit, check, undo |
+| `regent-sandbox` | Where commands run, and what they may reach |
+| `regent-gatekeeper` | Optional small decisions by a second model. Off by default |
+| `regent-store`, `regent-graph`, `regent-embed` | The database, memory, and search by meaning |
+| `regent-skills` | Skills: finding, loading and looking after them |
+| `regent-cron`, `regent-jobs` | Scheduled jobs, and the record of every background job |
+| `regent-media` | Video for Regent Create: drawing, editing, export |
+| `regent-speech`, `regent-voice-server` | Speech providers, and the server for calls |
+| `regent-gateway` | The connections to the messaging apps. The program of that name is in `regent-deacon` |
+| `regent-realtime` | An early engine for real-time calls. Nothing uses it yet |
+| `or-core`, `or-mcp`, `paddle-ocr-rs` | Copies of libraries that are developed elsewhere |
+
+Most crates have the same three folders inside. `domain` holds the rules, `application` puts them to work,
+and `infra` talks to the outside world. More in the [architecture](../architecture-design/README.md).

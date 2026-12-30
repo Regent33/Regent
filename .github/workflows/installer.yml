@@ -35,6 +35,8 @@ jobs:
         with:
           toolchain: stable
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
 
       # The installer crate opts out of the workspace, so the main CI never
       # compiles or tests it — this is the only place its tests run in CI.
@@ -128,14 +130,22 @@ jobs:
           "$hash  $(Split-Path -Leaf $path)" | Out-File -Encoding ascii $sha
           "path=$sha" >> $env:GITHUB_OUTPUT
 
+      - name: Stash the checksum for signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: setup-sum-windows
+          path: ${{ steps.sum.outputs.path }}
+          if-no-files-found: error
+
       - name: Upload to the release
         if: ${{ github.ref_type == 'tag' || inputs.release_tag != '' }}
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          tag_name: ${{ inputs.release_tag || github.ref_name }}
-          files: |
-            ${{ steps.ship.outputs.path }}
-            ${{ steps.sum.outputs.path }}
+        shell: bash
+        run: bash scripts/release/upload.sh "$TAG" "$PACKAGE" "$CHECKSUM"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+          PACKAGE: ${{ steps.ship.outputs.path }}
+          CHECKSUM: ${{ steps.sum.outputs.path }}
 
   # Same Setup, bundled as an AppImage. No signing step: Linux has no
   # SmartScreen/Authenticode gate — the Sigstore attestation is the provenance
@@ -148,6 +158,8 @@ jobs:
         with:
           toolchain: stable
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
 
       # What Tauri needs to compile (webkit webview) and to bundle an AppImage.
       # Before `cargo test` too: the installer crate links tauri even for tests.
@@ -178,13 +190,6 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
 
-      # The payload now carries regent-voice-server, and building it runs
-      # bindgen. Without this the step failed with only "exit code 1" — the
-      # build inherited the Windows LIBCLANG_PATH from .cargo/config.toml.
-      # Same action release.yml uses, so the fix cannot drift between them.
-      - name: libclang for bindgen
-        uses: ./.github/actions/libclang
-
       - name: Build Regent Setup
         working-directory: src/regent-app/Installer
         run: sh scripts/build-setup.sh
@@ -192,7 +197,9 @@ jobs:
       - name: Locate the artifact
         id: artifact
         run: |
-          appimage=$(find src/regent-app/Installer/src-tauri/target/release/bundle/appimage -name '*.AppImage' | head -1)
+          # Tauri keeps its own packing tools in a folder below, as AppImages too.
+          appimage=$(find src/regent-app/Installer/src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -1)
+          test -n "$appimage"
           echo "path=$appimage" >> "$GITHUB_OUTPUT"
 
       # A checksum beside the AppImage so anyone downloading it from the
@@ -216,11 +223,47 @@ jobs:
           path: ${{ steps.artifact.outputs.path }}
           if-no-files-found: error
 
+      - name: Stash the checksum for signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: setup-sum-linux
+          path: ${{ steps.sum.outputs.path }}
+          if-no-files-found: error
+
       - name: Upload to the release
         if: ${{ github.ref_type == 'tag' || inputs.release_tag != '' }}
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        shell: bash
+        run: bash scripts/release/upload.sh "$TAG" "$PACKAGE" "$CHECKSUM"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+          PACKAGE: ${{ steps.artifact.outputs.path }}
+          CHECKSUM: ${{ steps.sum.outputs.path }}
+
+  # The App only opens a Setup whose checksum file is signed. A job of its own:
+  # the two above run the code of every dependency, and must never see the key.
+  sign:
+    name: sign the checksums
+    needs: [windows-setup, linux-setup]
+    if: ${{ github.ref_type == 'tag' || inputs.release_tag != '' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          tag_name: ${{ inputs.release_tag || github.ref_name }}
-          files: |
-            ${{ steps.artifact.outputs.path }}
-            ${{ steps.sum.outputs.path }}
+          path: sums
+          pattern: setup-sum-*
+          merge-multiple: true
+      - name: Sign them
+        run: bash scripts/release/sign.sh sums/*.sha256
+        env:
+          REGENT_SIGNING_KEY: ${{ secrets.REGENT_SIGNING_KEY }}
+      - name: Upload to the release
+        shell: bash
+        run: bash scripts/release/upload.sh "$TAG" sums/*
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}

@@ -3,7 +3,7 @@
 
 use super::*;
 // `assess`/`take_slot` moved to the runner module in the file-size split.
-use crate::application::background_task_run::{assess, take_slot};
+use crate::application::background_task_run::{assess, take_slot, with_unread};
 use regent_jobs::{Fact, JobLedger, JobState};
 use regent_store::Store;
 
@@ -183,4 +183,18 @@ fn wrap_prompt_forbids_reporting_unfinished_work_as_done() {
         "{wrapped}"
     );
     assert!(wrapped.ends_with("how's it going?"), "{wrapped}");
+}
+
+/// Told "sent" a moment before the job ended: the report owns up to it.
+#[test]
+fn a_message_the_job_never_read_is_in_its_report() {
+    assert_eq!(with_unread("done".into(), &[]), "done");
+    let late = regent_store::domain::job_entities::JobMessage {
+        text: "and the French one".into(),
+        by_owner: true,
+        source: None,
+    };
+    let report = with_unread("done".into(), &[late]);
+    assert!(report.starts_with("done\n\nNot done:"), "{report}");
+    assert!(report.ends_with("- and the French one"), "{report}");
 }

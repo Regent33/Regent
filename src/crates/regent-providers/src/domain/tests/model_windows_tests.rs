@@ -35,6 +35,10 @@ fn known_families_resolve_to_documented_windows() {
         window_for_model("deepseek/deepseek-v4-flash"),
         Some(1_048_576)
     );
+    // 2026-12: named without a number, or with a new one.
+    assert_eq!(window_for_model("deepseek-flash"), Some(1_048_576));
+    assert_eq!(window_for_model("google/gemini-helium"), Some(1_048_576));
+    assert_eq!(window_for_model("mistral-5-flash"), Some(1_048_576));
     assert_eq!(window_for_model("z-ai/glm-5.2"), Some(1_000_000));
     assert_eq!(window_for_model("z-ai/glm-5.3"), Some(1_000_000));
     assert_eq!(window_for_model("glm-5.3-flash"), Some(1_000_000));
@@ -151,4 +155,43 @@ fn unknown_models_return_none() {
     assert_eq!(window_for_model("gpt-4"), None); // ambiguous base — not guessed
     assert_eq!(window_for_model("phi-4"), None); // small local families stay on config
     assert_eq!(window_for_model(""), None);
+}
+
+#[test]
+fn the_2026_12_releases_get_their_documented_windows() {
+    // Checked 2026-12-16 against OpenRouter's live listing and the labs' pages.
+    // Haiku 5.5 is a 1M model; it used to fall to the 200k Haiku floor.
+    assert_eq!(window_for_model("claude-haiku-5-5"), Some(1_000_000));
+    assert_eq!(
+        window_for_model("anthropic/claude-haiku-5.5"),
+        Some(1_000_000)
+    );
+    assert_eq!(window_for_model("claude-fable-5-2"), Some(1_000_000));
+    assert_eq!(window_for_model("claude-opus-5-5"), Some(1_000_000));
+    assert_eq!(window_for_model("gpt-6.3-astra"), Some(1_050_000));
+    assert_eq!(window_for_model("google/gemini-4-neon"), Some(1_048_576));
+    assert_eq!(window_for_model("glm-5.4"), Some(1_000_000));
+    assert_eq!(window_for_model("grok-4.7"), Some(500_000));
+    assert_eq!(window_for_model("qwen4-max"), Some(991_808));
+    assert_eq!(window_for_model("MiniMax-M4"), Some(1_000_000));
+    assert_eq!(
+        window_for_model("minimax/minimax-m3.1-flash"),
+        Some(1_000_000)
+    );
+    assert_eq!(window_for_model("kimi-k3.1-pro"), Some(1_048_576));
+    assert_eq!(window_for_model("deepseek-v4.1-flash"), Some(1_048_576));
+    assert_eq!(window_for_model("meta/muse-ember"), Some(1_048_576));
+    assert_eq!(window_for_model("mistral-large-4-0"), Some(1_048_576));
+    // Never larger than the real window: Command A Plus is 128k.
+    assert_eq!(window_for_model("command-a-plus-05-2026"), Some(128_000));
+    assert_eq!(
+        window_for_model("nvidia/nemotron-3.5-lightning-30b-a3b"),
+        Some(262_144)
+    );
+    assert_eq!(window_for_model("xiaomi/mimo-v2.6-pro"), Some(1_048_576));
+    assert_eq!(
+        window_for_model("thinkingmachines/inkling-2-small"),
+        Some(1_048_576)
+    );
+    assert_eq!(window_for_model("tencent/hy4-flash"), Some(524_288));
 }

@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 mod approvals;
 mod messaging;
+mod roles;
 
 /// Test adapter: captures outbound messages; inbound is driven by calling
 /// `dispatch` directly.
@@ -91,14 +92,14 @@ pub fn event(user: &str, text: &str) -> MessageEvent {
         chat_id: "chat1".into(),
         user_id: user.into(),
         text: text.into(),
+        private: true,
     }
 }
 
 pub fn allow(users: &[&str]) -> Arc<AuthPolicy> {
     Arc::new(AuthPolicy::new(AuthSnapshot {
-        allow_all: false,
         allowlist: users.iter().map(|u| format!("mock:{u}")).collect(),
-        paired: Default::default(),
+        ..AuthSnapshot::default()
     }))
 }
 

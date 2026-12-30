@@ -148,3 +148,61 @@ async fn a_barged_in_question_is_still_in_context_for_the_follow_up() {
     );
     assert_eq!(sent.last().map(String::as_str), Some("proceed"));
 }
+
+/// Says a few words, then hangs.
+struct SaysHalf;
+
+#[async_trait]
+impl ChatProvider for SaysHalf {
+    async fn complete(&self, _: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        unreachable!("this turn streams")
+    }
+
+    async fn complete_streaming(
+        &self,
+        _: &ChatRequest,
+        on_delta: regent_providers::domain::contracts::DeltaSink<'_>,
+    ) -> Result<ChatResponse, ProviderError> {
+        on_delta("Once upon ");
+        on_delta("a time");
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        Ok(text_response("never"))
+    }
+
+    fn model(&self) -> &str {
+        "says-half"
+    }
+}
+
+/// They read these words. A chat opened again said "Stopped" and nothing else.
+#[tokio::test]
+async fn the_words_of_a_stopped_answer_stay_in_the_chat() {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let heard = Arc::new(Mutex::new(String::new()));
+    let sink = Arc::clone(&heard);
+    let mut agent = Agent::new(
+        Arc::new(SaysHalf),
+        echo_catalog(),
+        Arc::clone(&store),
+        test_context(),
+        "system",
+        AgentConfig::default(),
+    )
+    .unwrap()
+    .with_delta_sink(Arc::new(move |words: &str| {
+        sink.lock().unwrap().push_str(words);
+    }));
+    let session = agent.session_id().clone();
+    let cancel = agent.cancel_handle();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        cancel.cancel();
+    });
+    agent.run_turn("a story, please").await.unwrap_err();
+    assert_eq!(*heard.lock().unwrap(), "Once upon a time");
+    let rows = store.get_conversation(&session).unwrap();
+    assert_eq!(rows.len(), 2);
+    let kept = rows[1].message.content.as_deref().unwrap();
+    let cut = regent_kernel::split_cut_off(kept);
+    assert_eq!(cut, Some(("Once upon a time", true)), "{kept}");
+}

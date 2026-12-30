@@ -17,7 +17,8 @@ use rusqlite::{OptionalExtension, params};
 
 pub(crate) const COLUMNS: &str = "id, kind, label, task, idempotency_key, state, session_id, attempts, \
      max_attempts, deadline_at, cancel_requested, process_completed, artifact_produced, \
-     result_validated, outcome_achieved, result, error, delivered_at, created_at, updated_at";
+     result_validated, outcome_achieved, result, error, delivered_at, created_at, updated_at, \
+     parent_session_id, workspace, step, last_activity, last_activity_at, pause_requested, paused_at";
 
 pub(crate) fn row_to_job(row: &rusqlite::Row<'_>) -> Result<JobRow, rusqlite::Error> {
     Ok(JobRow {
@@ -41,6 +42,13 @@ pub(crate) fn row_to_job(row: &rusqlite::Row<'_>) -> Result<JobRow, rusqlite::Er
         delivered_at: row.get(17)?,
         created_at: row.get(18)?,
         updated_at: row.get(19)?,
+        parent_session_id: row.get(20)?,
+        workspace: row.get(21)?,
+        step: row.get(22)?,
+        last_activity: row.get(23)?,
+        last_activity_at: row.get(24)?,
+        pause_requested: row.get(25)?,
+        paused_at: row.get(26)?,
     })
 }
 
@@ -60,6 +68,8 @@ impl Store {
         idempotency_key: &str,
         max_attempts: i64,
         deadline_at: Option<f64>,
+        parent_session_id: Option<&str>,
+        workspace: Option<&str>,
     ) -> Result<(String, bool), StoreError> {
         self.with_write(|tx| {
             let existing: Option<String> = tx
@@ -71,13 +81,30 @@ impl Store {
                 )
                 .optional()?;
             if let Some(id) = existing {
-                return Ok((id, false));
+                return Ok(Ok((id, false)));
+            }
+            // One live job per folder (T6): a second runner on the same tree
+            // overlapped the first on 2026-11-19. Refused in the same
+            // transaction as the insert, so two claims cannot both pass.
+            if let Some(folder) = workspace {
+                let busy: Option<String> = tx
+                    .query_row(
+                        "SELECT id FROM jobs WHERE workspace = ?1
+                         AND state IN ('queued', 'running') LIMIT 1",
+                        params![folder],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if let Some(running) = busy {
+                    return Ok(Err(running));
+                }
             }
             let now = now_epoch();
             tx.execute(
                 "INSERT INTO jobs (id, kind, label, task, idempotency_key, state, max_attempts,
-                                   deadline_at, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?8)",
+                                   deadline_at, created_at, updated_at, parent_session_id,
+                                   workspace)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?8, ?9, ?10)",
                 params![
                     id,
                     kind,
@@ -86,11 +113,14 @@ impl Store {
                     idempotency_key,
                     max_attempts,
                     deadline_at,
-                    now
+                    now,
+                    parent_session_id,
+                    workspace
                 ],
             )?;
-            Ok((id.to_owned(), true))
-        })
+            Ok(Ok((id.to_owned(), true)))
+        })?
+        .map_err(StoreError::FolderBusy)
     }
 
     /// Moves a job to `running` and opens an attempt row. Conditional on the
@@ -108,6 +138,7 @@ impl Store {
             let now = now_epoch();
             let changed = tx.execute(
                 "UPDATE jobs SET state = 'running', attempts = attempts + 1,
+                        pause_requested = 0, paused_at = NULL,
                         session_id = COALESCE(?2, session_id), updated_at = ?3
                  WHERE id = ?1 AND state IN ('queued', 'interrupted')
                    AND attempts < max_attempts",

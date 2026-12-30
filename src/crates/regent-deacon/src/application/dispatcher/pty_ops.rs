@@ -8,7 +8,8 @@
 //! exposed over a socket, `pty.*` becomes a remote shell and must be gated at
 //! that boundary.
 //!
-//! No `pty` tool is registered anywhere, so the agent cannot reach any of this.
+//! No `pty` tool is registered, and the agent's `regent` tool — which CAN name
+//! any dispatcher method — is refused all four by `domain::admin_policy`.
 
 use super::Dispatcher;
 use crate::domain::entities::{RpcRequest, err_response, ok_response};

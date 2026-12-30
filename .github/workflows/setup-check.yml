@@ -1,0 +1,86 @@
+# Regent's installers on computers that never had Regent, clicked through with a
+# picture of every step. Started by hand, or by pushing setup-check/<anything>.
+name: setup check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["setup-check/**"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Build Regent Setup
+        shell: pwsh
+        working-directory: src/regent-app/Installer
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-setup.ps1
+      - name: Click through it
+        timeout-minutes: 25
+        shell: bash
+        run: bash scripts/tools/setup-check/windows.sh "$(ls "$PWD"/src/regent-app/Installer/src-tauri/target/release/bundle/nsis/*.exe | head -1)" "$PWD/pictures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: setup-on-windows
+          path: pictures
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf bubblewrap xvfb openbox xdotool imagemagick desktop-file-utils
+      - name: Build Regent Setup
+        working-directory: src/regent-app/Installer
+        run: sh scripts/build-setup.sh
+      - name: Click through it
+        timeout-minutes: 25
+        run: bash scripts/tools/setup-check/linux.sh "$(ls "$PWD"/src/regent-app/Installer/src-tauri/target/release/bundle/appimage/*.AppImage | head -1)" "$PWD/pictures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: setup-on-linux
+          path: pictures
+
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Build the App with everything inside
+        run: sh scripts/build-mac.sh
+      - name: Install it, use it, throw it away
+        timeout-minutes: 25
+        run: bash scripts/tools/setup-check/mac.sh "$(ls "$PWD"/src/regent-app/Desktop/src-tauri/target/release/bundle/dmg/*.dmg | head -1)" "$PWD/pictures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: regent-app-on-a-mac
+          path: pictures

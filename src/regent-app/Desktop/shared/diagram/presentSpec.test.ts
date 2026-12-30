@@ -168,3 +168,24 @@ describe('stripPresentTail', () => {
     expect(stripPresentTail('{"type":"pie","title":"Bud')).toBe('');
   });
 });
+
+describe('figure specs (Butler drawing)', () => {
+  test('a math figure comes through extraction, block stripped from the text', () => {
+    const { spec, text } = extractPresentSpec(
+      fenced({
+        type: 'figure',
+        title: 'Pythagoras',
+        points: { A: [0, 0], B: [4, 0], C: [0, 3] },
+        shapes: [{ kind: 'polygon', through: ['A', 'B', 'C'] }],
+        formula: 'a² + b² = c²',
+      }),
+    );
+    expect(spec?.type).toBe('figure');
+    expect(text).toBe('Here is how it works.');
+  });
+
+  test('a broken figure is no diagram, so Butler just talks', () => {
+    const { spec } = extractPresentSpec(fenced({ type: 'figure', title: 'x', shapes: [{ kind: 'curve' }] }));
+    expect(spec).toBeNull();
+  });
+});

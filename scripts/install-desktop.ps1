@@ -2,7 +2,9 @@
 #   irm https://raw.githubusercontent.com/Regent33/Regent/main/scripts/install-desktop.ps1 | iex
 # The desktop app is experimental and source-built: it needs the regent-deacon
 # agent core (built here into ~/.regent/bin) plus a native Windows installer
-# produced by Tauri. Run from a repo checkout, or it clones one to ~/.regent/src.
+# produced by Tauri. It clones the source to ~/.regent/src. Started as a file from
+# a checkout (scripts\install-desktop.ps1) it builds that one, and with
+# -Source <folder> the one you name.
 # Toolchains are checked (with install URLs), never silently installed.
 $ErrorActionPreference = "Stop"
 
@@ -23,19 +25,23 @@ Need git   "https://git-scm.com"
 Need cargo "https://rustup.rs"
 Need bun   "https://bun.sh"
 
-# Locate the source: this checkout if we're in one, else clone/update ~/.regent/src.
-function Test-RepoRoot($d) { Test-Path (Join-Path $d "src\regent-app\Desktop\src-tauri\tauri.conf.json") }
-$here = (Get-Location).Path
+# The source: the folder you name, the checkout this file lies in, else a clone.
+# Never the folder you happen to stand in. What is built here runs with all your
+# rights, and a stranger's project can look like Regent's.
+function Test-RepoRoot($d) { Test-Path -LiteralPath (Join-Path $d "src\regent-app\Desktop\src-tauri\tauri.conf.json") }
 $root = $null
-$probe = $here
-while ($probe) {
-  if (Test-RepoRoot $probe) { $root = $probe; break }
-  $parent = Split-Path $probe -Parent
-  if ($parent -eq $probe) { break }
-  $probe = $parent
+$named = [Array]::FindIndex([object[]]$args, [Predicate[object]]{ param($a) "$a" -match '^--?source$' })
+if ($named -ge 0) {
+  $root = if ($named + 1 -lt $args.Count) { "$($args[$named + 1])" } else { "" }
+  if (-not $root -or -not (Test-RepoRoot $root)) { Write-Host "-Source needs a folder with Regent's source; this is none: $root" -ForegroundColor Red; exit 1 }
+  $root = (Resolve-Path -LiteralPath $root).Path
+} elseif ($PSCommandPath -and (Split-Path $PSCommandPath -Leaf) -eq "install-desktop.ps1") {
+  # Piped into iex there is no such file.
+  $own = Split-Path (Split-Path $PSCommandPath -Parent) -Parent
+  if ($own -and (Test-RepoRoot $own)) { $root = $own }
 }
 if (-not $root) {
-  Write-Host "-> no local checkout found; cloning $repo -> $srcDir" -ForegroundColor Cyan
+  Write-Host "-> cloning $repo -> $srcDir" -ForegroundColor Cyan
   if (Test-Path (Join-Path $srcDir ".git")) { git -C $srcDir pull --ff-only }
   else { git clone --depth 1 "https://github.com/$repo" $srcDir }
   $root = $srcDir
@@ -66,7 +72,7 @@ $desktop = Join-Path $root "src\regent-app\Desktop"
 Write-Host "-> building the desktop app (this takes a few minutes)..." -ForegroundColor Cyan
 Push-Location $desktop
 try {
-  bun install
+  bun install --frozen-lockfile
   bun run tauri build
 } finally { Pop-Location }
 

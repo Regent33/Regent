@@ -1,6 +1,6 @@
 # ADR-015: Gateway control from the CLI — process lifecycle + auth file, not IPC
 
-**Status:** Accepted — 2026-06-18
+**Status:** Accepted — 2026-06-18. Parts 1 and 2 were replaced by [ADR-053](ADR-053-the-gateway-is-the-same-engine.md).
 
 **Context:** `regent-gateway` is a separate long-running binary (its own composition root) with no
 JSON-RPC/IPC surface back to the daemon or CLI. It reads credentials from the environment, persists

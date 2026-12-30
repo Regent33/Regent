@@ -10,12 +10,18 @@ export type OverlayId = 'settings' | 'skills' | 'palette';
 
 interface OverlayState {
   readonly current: OverlayId | null;
+  /** The page it should open on, when something asked for one. */
+  readonly page?: string | undefined;
 }
 
 const store: Store<OverlayState> = createStore<OverlayState>({ current: null });
 
-export function open(id: OverlayId): void {
-  store.setState({ current: id });
+export function open(id: OverlayId, page?: string): void {
+  store.setState({ current: id, page });
+}
+
+export function askedPage(): string | undefined {
+  return store.getState().page;
 }
 
 export function close(): void {
@@ -24,7 +30,7 @@ export function close(): void {
 
 /** ⌘K-style toggle: open `id`, or close if it is already the current overlay. */
 export function toggle(id: OverlayId): void {
-  store.setState((s) => ({ current: s.current === id ? null : id }));
+  store.setState((s) => ({ current: s.current === id ? null : id, page: undefined }));
 }
 
 export function useCurrentOverlay(): OverlayId | null {

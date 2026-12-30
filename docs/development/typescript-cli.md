@@ -1,64 +1,89 @@
-# Building the TypeScript CLI (bun)
+# Terminal app
 
-The CLI lives in [`src/regent-cli/`](../../src/regent-cli/) and runs on **Bun**.
-It is a thin JSON-RPC client + Ink terminal UI; it does no agent work itself —
-it spawns the `regent-deacon` binary (see [rust-cargo.md](rust-cargo.md)).
+The `regent` command lives in [`src/regent-cli/`](../../src/regent-cli/). It is TypeScript, runs on
+[Bun](https://bun.sh) and draws its chat screen with Ink, which is React for the terminal.
 
-All commands run from `src/regent-cli/`.
+It doesn't think for itself. It starts the engine and shows what the engine sends back, so
+[build the engine](rust-cargo.md) first. The commands below run from `src/regent-cli/`.
 
-## Scripts (`package.json`)
+## Run it from source
+
 ```bash
-bun install            # install deps (first time)
-
-bun run dev            # run from source: `bun run src/main.tsx` (opens chat)
-bun run src/main.tsx chat        # dev with args (any subcommand)
-
-bun run typecheck      # tsc --noEmit (no JS emitted; type check only)
-bun run test           # bun test (unit tests)
-bun run lint           # biome check src
-bun run lint:fix       # biome check --write src (auto-fix + sort imports)
-
-bun run compile        # build the single-binary → dist/regent-cli(.exe)
+bun install                 # once, and after the packages change
+bun run dev                 # open a chat
+bun run dev voice status    # any other command: put it after "dev"
 ```
 
-## Dev vs. compiled
-- **Dev (fast iteration):** `bun run src/main.tsx <cmd>` runs straight from
-  TypeScript — your edits take effect immediately, no rebuild.
-- **Compiled (`regent`):** `bun run compile` bundles everything into
-  `dist/regent-cli.exe`. The `regent` command on your `PATH` is this compiled
-  binary — **source edits do NOT appear until you re-run `bun run compile`.**
-  (If `regent` seems to ignore a change, you forgot to recompile.)
+Your edits count the next time you start it. There is nothing to build in between.
 
-## Making `regent` available globally
-After `bun run compile`, expose `dist/regent-cli(.exe)` as `regent`:
+## Check your work
+
 ```bash
-bun link                       # from src/regent-cli — links the `regent` bin onto PATH (~/.bun/bin)
-# or add src/regent-cli/dist to PATH, or copy/rename the exe to `regent`
+bun run typecheck
+bun run lint
+bun run lint:fix            # repair what can be repaired, and sort imports
+bun run compile
+bun test
 ```
-Run `regent` from **inside the repo** so it can find `target/debug/regent-deacon`
-(it walks up from the current directory). From elsewhere, set
-`REGENT_DEACON_PATH` (see [README](README.md)).
 
-## Document renderer (`__render`)
-The CLI doubles as the document render sidecar for `create_document` (ADR-040):
-`features/documents/runtime/` holds a hidden `regent __render` subcommand that
-reads one JSON job on stdin and writes one JSON result (bytes base64) on stdout —
-themed HTML→PDF via headless Chromium, and PptxGenJS decks. `bun run compile`
-bundles PptxGenJS into the binary (verified). The Rust side prefers dev source
-over `dist/`, so a renderer change is picked up without recompiling in a checkout;
-in production it uses the compiled `regent` on PATH (or `REGENT_CLI_PATH`).
+CI runs these on Linux and Windows. Compile before you test: the tests named `*.int.test.ts` start the
+finished program, and some of them need the engine as well. Without those they are skipped.
 
-## Tests / lint targets
+To run part of the tests, give a folder: `bun test src/features/voice`.
+
+## Install your build
+
 ```bash
-bun test src/features/voice         # one folder
-bun test src/app/config             # the slash-command picker tests
+bun run install-cli
 ```
-The repo's bar: `bun run typecheck` + `bun run test` + `bun run lint` all clean.
 
-## Layout (feature-based clean architecture)
-```
+This compiles everything into one program, `dist/regent-cli`, and puts a `regent` command on your computer
+that points at it. The command goes in `~/.bun/bin` on Windows and in `~/.local/bin` on macOS and Linux.
+To choose another folder, run `bun run link --dir <path>` after compiling.
+
+The installed command is the compiled program. When you change the source, run `bun run compile` again.
+
+## Folders
+
+```text
 src/
-  app/        cli router, config (commands, brand), di, presentation shell
-  features/   chat, voice, gateway, cron, memory, … (each: cli/ domain/ data/ presentation/)
-  shared/     kernel (Result, contracts), infrastructure (daemon locate/spawn, rpc client), ui
+  main.tsx    where it starts
+  app/        reads the command, holds the settings and list of commands, opens the chat screen
+  features/   one folder per subject: chat, voice, keys, memory, library, sandbox and more
+  shared/     used by many features: finding and calling the engine, colours, tables
 ```
+
+A feature has up to four folders inside. `cli` holds its commands, `domain` its rules, `data` its calls to
+the engine and `presentation` its screens. Most need only `cli`.
+
+A new command needs three things: its own file in `features/<name>/cli/`, a `case` in `app/cli/router.ts`
+to run it, and an entry in `app/config/commands/`. Help, completions and the welcome screen all read that
+entry, and a test fails when the router and the entries disagree.
+
+## It also draws documents
+
+When Regent makes a PDF, a PowerPoint or a Word file, the engine starts this program with a hidden
+command, `regent __render`. It sends one job in as JSON and gets the finished file back.
+
+```mermaid
+flowchart LR
+    Engine --> Job["regent __render"]
+    Job --> Lock["Locked page in Edge or Chrome"]
+    Lock --> PDF
+    Lock --> PPTX["PowerPoint file"]
+    Lock --> Measured["Positions of everything on the page"]
+    Measured --> Engine
+```
+
+- The page may repeat text from a website, so it is locked. No script of its own runs, and it can't load
+  anything from the web or read a file. The rules are in `lockdown.ts`.
+- For a PDF, the browser prints the page.
+- For PowerPoint and Word, the browser lays the page out and `pageScript.ts` writes down where everything
+  landed. PowerPoint is built here (`htmlDeck.ts`). For Word, the positions go back to the engine, which
+  builds the file (`flow_docx.rs` in `regent-tools`).
+- The `page*.ts` files run inside the page and are sent there as text, so they can't use anything from the
+  file around them.
+
+In a checkout with Bun installed, the engine runs this code straight from the source, so a change to the
+renderer needs no compile. An installed Regent uses the `regent-cli` program beside the engine. You can
+point it somewhere else with `REGENT_CLI_PATH`.

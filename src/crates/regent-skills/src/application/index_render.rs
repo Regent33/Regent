@@ -67,8 +67,10 @@ impl SkillLibrary {
             Self::apply_mru_cap(&mut summaries, &usage);
         }
         let mut out = String::from(
-            "## Skills\nBefore acting, scan this index. If a skill clearly matches the task, \
-             load it with skill_view(name) and follow it.\n<available_skills>\n",
+            "## Skills\nGuides for whole kinds of work. When the task is one of them and big \
+             enough that a guide changes what you do, or the user asks for it, load it with \
+             skill_view(name) and follow it. A question, a small change or a file to write needs \
+             none: each one costs the user time.\n<available_skills>\n",
         );
         for summary in &summaries {
             // The index is paid for on every request — cap each hook; the full
@@ -113,6 +115,10 @@ impl SkillLibrary {
         name: &str,
         bump: impl FnOnce(&mut crate::domain::entities::UsageRecord),
     ) -> Result<(), SkillError> {
+        // Two skills opened at once each wrote what they had read: one count
+        // was lost.
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = ONE_AT_A_TIME.lock();
         let mut usage = self.repository.load_usage()?;
         usage.touch(name, (self.now)(), bump);
         self.repository.save_usage(&usage)

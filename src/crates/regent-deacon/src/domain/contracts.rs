@@ -1,5 +1,6 @@
+use regent_kernel::RegentError;
 use regent_providers::ChatProvider;
-use regent_tools::{DeliverySink, ReactionSink};
+use regent_tools::{ApprovalHandler, DeliverySink, ReactionSink, ToolCatalog};
 use std::sync::Arc;
 
 /// Outbound write handle — cheaply cloneable and Send. Shared between the
@@ -26,6 +27,35 @@ pub trait PlatformDelivery: Send + Sync {
     /// catalog.
     fn reaction_sink_for(&self, _conversation_key: &str) -> Option<Arc<dyn ReactionSink>> {
         None
+    }
+
+    /// Whether a file can be sent there. `false` leaves `send_file` out.
+    fn sends_files(&self, _conversation_key: &str) -> bool {
+        false
+    }
+
+    /// Who says yes or no to a risky action, when the people in that chat can
+    /// (`/approve`). `None`: the card in the App.
+    fn approver_for(&self, _conversation_key: &str) -> Option<Arc<dyn ApprovalHandler>> {
+        None
+    }
+
+    /// Whether the people in that chat can answer such a question in it.
+    fn asks_there(&self, _conversation_key: &str) -> bool {
+        false
+    }
+
+    /// Somebody who may said yes or no there. False when nothing was asked.
+    fn decide(&self, _conversation_key: &str, _yes: bool) -> bool {
+        false
+    }
+
+    /// A new message there: what was allowed for the last one isn't any more.
+    fn new_message(&self, _conversation_key: &str) {}
+
+    /// Tools only that conversation has: a reminder that comes back to it.
+    fn own_tools(&self, _key: &str, _catalog: &mut ToolCatalog) -> Result<(), RegentError> {
+        Ok(())
     }
 }
 

@@ -30,7 +30,7 @@ export function LogView({ lines, empty }: { lines: readonly OutputLine[]; empty:
   }, [lines]);
 
   if (lines.length === 0) {
-    return <p className="p-3 text-[12px] text-text-tertiary">{empty}</p>;
+    return <p className="p-3 text-xs text-text-tertiary">{empty}</p>;
   }
   return (
     <div

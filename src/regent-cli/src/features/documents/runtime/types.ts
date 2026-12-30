@@ -3,23 +3,29 @@
 // result leaves on stdout. Binary output (PDF/PPTX bytes) crosses the boundary
 // base64-encoded — nothing else is ever written to stdout.
 
-export type RenderJob = PdfJob | PptxJob | PreviewJob;
+export type RenderJob = PdfJob | PptxJob | PreviewJob | MeasureJob;
+
+/** A document as the model or a template wrote it: its markup, extra CSS, and the
+ * pictures it names (`<img src="hero">` → `images.hero`, a data: URI). Always
+ * rendered inside the locked page (lockdown.ts). */
+export interface Authored {
+  readonly html: string;
+  readonly css?: string;
+  readonly images?: Readonly<Record<string, string>>;
+}
 
 /** Screenshot HTML to a PNG for the vision feedback loop. Headless/background —
- * the report's own HTML, so the preview is faithful to the PDF. */
-export interface PreviewJob {
+ * the document's own HTML, so the preview is faithful to it. */
+export interface PreviewJob extends Authored {
   readonly kind: "preview";
-  readonly html: string;
   readonly width?: number;
   readonly height?: number;
 }
 
-/** Render a complete, self-contained HTML document to a PDF via headless
- * Chromium. The HTML (Tera template + inlined CSS + inlined SVG charts) is built
- * on the Rust side; the browser is a pure HTML-to-PDF function here. */
-export interface PdfJob {
+/** Print HTML to a PDF via headless Chromium: the Rust side's report template, or
+ * a document the model designed itself. */
+export interface PdfJob extends Authored {
   readonly kind: "pdf";
-  readonly html: string;
   readonly page?: PageOptions;
 }
 
@@ -27,11 +33,17 @@ export interface PageOptions {
   readonly landscape?: boolean;
 }
 
-/** Build an editable PowerPoint from a themed, multi-layout deck spec via
- * PptxGenJS. This is where deck-to-deck visual variety lives. */
-export interface PptxJob {
-  readonly kind: "pptx";
-  readonly deck: DeckSpec;
+/** Build an editable PowerPoint via PptxGenJS: from a themed, multi-layout deck spec,
+ * or from slides the model designed in HTML (`<section class="slide">` each). */
+export type PptxJob = { readonly kind: "pptx" } & (
+  | { readonly deck: DeckSpec; readonly html?: undefined }
+  | Authored
+);
+
+/** Lay a document out and give the measured layout back as JSON (`Measured`), for the
+ * Word writer on the Rust side. */
+export interface MeasureJob extends Authored {
+  readonly kind: "measure";
 }
 
 export interface DeckSpec {

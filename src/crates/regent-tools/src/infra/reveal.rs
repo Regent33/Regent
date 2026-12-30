@@ -3,8 +3,8 @@
 //! user automatically. Best-effort and fire-and-forget: a failure here never
 //! affects the tool that produced the file. Off with `REGENT_REVEAL_FILES=0`.
 
+use regent_kernel::helper::helper;
 use std::path::Path;
-use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -49,20 +49,20 @@ fn spawn_reveal(path: &Path) -> std::io::Result<()> {
         // 1 even on success, so we never check status. raw_arg keeps the path's
         // quoting intact (cmd-style escaping would mangle it — see the terminal).
         use std::os::windows::process::CommandExt;
-        let mut command = Command::new("explorer");
+        let mut command = helper("explorer");
         command.raw_arg(format!("/select,\"{}\"", path.display()));
         command.spawn().map(|_| ())
     }
     #[cfg(target_os = "macos")]
     {
-        Command::new("open").arg("-R").arg(path).spawn().map(|_| ())
+        helper("open").arg("-R").arg(path).spawn().map(|_| ())
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         // Prefer the FreeDesktop "show items" (selects the file in the active file
         // manager); fall back to opening the parent folder with xdg-open.
         let uri = format!("file://{}", path.display());
-        let shown = Command::new("dbus-send")
+        let shown = helper("dbus-send")
             .args([
                 "--dest=org.freedesktop.FileManager1",
                 "--type=method_call",
@@ -76,7 +76,7 @@ fn spawn_reveal(path: &Path) -> std::io::Result<()> {
             return Ok(());
         }
         let dir = path.parent().unwrap_or(path);
-        Command::new("xdg-open").arg(dir).spawn().map(|_| ())
+        helper("xdg-open").arg(dir).spawn().map(|_| ())
     }
 }
 

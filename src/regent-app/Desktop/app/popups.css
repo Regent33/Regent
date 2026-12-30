@@ -1,0 +1,153 @@
+/* How every pop-up comes and goes: the way the agent Look popover springs out
+   of its button, everywhere. Its spring is ScreenForge's popover spring
+   (stiffness 300, damping 25, read from its source 2026-12-15), sampled into
+   linear(): a 4% overshoot, settled by 500ms. CSS keyframes with fill both,
+   so the end state holds and nothing flashes on the frame an animation ends.
+   A pop-up that closes keeps `data-closing` for EXIT_MS (shared/ui/
+   usePresence) while it shrinks back.
+
+   - pop-spring, pop-menu, pop-dialog: popovers, menus, dialogs and overlays.
+     From half size, out of what opened them: menus and popovers set their
+     transform-origin to their control's corner; dialogs and overlays point
+     it at the press or focused control that opened them (shared/ui/popOrigin).
+   - pop-scrim: the dim layer behind a dialog, a fade.
+   - pop-panel: side panels, springing in from the edge they sit on.
+   - pop-page: pages and sub-pages (routes, Settings sections), a springy rise. */
+
+/* The curves. The spring for everything that opens; pop and glide for the
+   rest (every Tailwind transition uses pop, via globals.css). */
+:root {
+  --ease-spring: linear(0, 0.055, 0.182, 0.34, 0.5, 0.645, 0.767, 0.863, 0.933, 0.982, 1.013, 1.03, 1.037, 1.037,
+    1.034, 1.028, 1.022, 1.016, 1.011, 1.007, 1.004, 1.002, 1, 0.999, 1);
+  --ease-pop: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-glide: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes pop-fade-in { from { opacity: 0; } }
+@keyframes pop-fade-out { to { opacity: 0; } }
+@keyframes pop-spring-in { from { opacity: 0; transform: scale(0.5); } }
+@keyframes pop-spring-out { to { opacity: 0; transform: scale(0.5); } }
+@keyframes pop-panel-in { from { opacity: 0; transform: translateX(24px); } }
+@keyframes pop-panel-out { to { opacity: 0; transform: translateX(16px); } }
+@keyframes pop-page-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+
+.pop-scrim { animation: pop-fade-in 200ms var(--ease-pop) both; }
+.pop-spring,
+.pop-menu,
+.pop-dialog { animation: pop-spring-in 500ms var(--ease-spring) both; }
+.pop-panel { animation: pop-panel-in 500ms var(--ease-spring) both; }
+.pop-page { animation: pop-page-in 500ms var(--ease-spring) both; }
+
+.pop-scrim[data-closing] { animation: pop-fade-out 150ms var(--ease-pop) both; }
+.pop-spring[data-closing],
+.pop-menu[data-closing],
+.pop-dialog[data-closing] { animation: pop-spring-out 150ms cubic-bezier(0.4, 0, 1, 1) both; }
+.pop-panel[data-closing] { animation: pop-panel-out 120ms cubic-bezier(0.4, 0, 1, 1) both; }
+
+/* A menu's hover highlight (shared/ui/MenuGlide): glides between items with
+   ScreenForge's dropdown spring (stiffness 350, damping 35: nearly critically
+   damped), appears in place the first time, fades when the pointer leaves. */
+.menu-glide {
+  opacity: 0;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), height 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 120ms ease-out;
+}
+.menu-glide[data-on='1'] { opacity: 1; }
+.menu-glide[data-jump='1'] { transition: opacity 120ms ease-out; }
+
+/* The highlight of a row of pills (shared/ui/PillGlide): the edge in front is
+   there first, the one behind follows, so it stretches as it glides. `data-ink`
+   is a whole second row in the picked colours that shows only inside it, so a
+   word changes colour right at its edge. */
+@property --pill-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --pill-right { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --pill-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --pill-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.pill-glide {
+  --front: 220ms var(--ease-glide);
+  --behind: 420ms var(--ease-glide);
+  inset: var(--pill-top) var(--pill-right) var(--pill-bottom) var(--pill-left);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.pill-glide[data-ink] {
+  inset: 0 auto auto 0;
+  clip-path: inset(var(--pill-top) var(--pill-right) var(--pill-bottom) var(--pill-left) round var(--radius-md));
+}
+.pill-glide[data-on='1'] { opacity: 1; }
+.pill-glide[data-glides='1'] {
+  --left: var(--behind);
+  --right: var(--front);
+  --top: var(--behind);
+  --bottom: var(--front);
+  transition: --pill-left var(--left), --pill-right var(--right), --pill-top var(--top), --pill-bottom var(--bottom),
+    opacity 120ms ease-out;
+}
+.pill-glide[data-glides='1'][data-back='1'] { --left: var(--front); --right: var(--behind); }
+.pill-glide[data-glides='1'][data-up='1'] { --top: var(--front); --bottom: var(--behind); }
+/* The same for a list that changes the page (shared/ui/RailGlide), moved by the
+   compositor alone. `transform` carries the lower edge, `translate` the upper
+   one; the inner box takes the outer one's move back. */
+.rail-glide { opacity: 0; transition: opacity 120ms ease-out; }
+.rail-glide[data-on='1'] { opacity: 1; }
+.rail-glide[data-glides='1'] {
+  --lower: 220ms var(--ease-glide);
+  --upper: 420ms var(--ease-glide);
+  transition: transform var(--lower), opacity 120ms ease-out;
+}
+.rail-glide[data-glides='1'] > span { transition: transform var(--lower), translate var(--upper); }
+.rail-glide[data-up='1'] { --lower: 420ms var(--ease-glide); --upper: 220ms var(--ease-glide); }
+/* A closing pop-up is on its way out: it no longer takes clicks. */
+[data-closing] { pointer-events: none; }
+
+/* Reduced motion: still a fade, never a scale, spring or slide. */
+@media (prefers-reduced-motion: reduce) {
+  .pop-dialog,
+  .pop-spring,
+  .pop-menu,
+  .pop-panel,
+  .pop-page { animation-name: pop-fade-in; animation-timing-function: ease-out; }
+  .pop-dialog[data-closing],
+  .pop-spring[data-closing],
+  .pop-menu[data-closing],
+  .pop-panel[data-closing] { animation-name: pop-fade-out; }
+  .menu-glide,
+  .rail-glide,
+  .rail-glide > span,
+  .pill-glide[data-glides='1'] { transition: opacity 120ms ease-out !important; }
+}
+
+/* Soft ends: what scrolls fades out at an edge it goes on beyond, and stands
+   whole when it is scrolled there. Tied to the scrolling itself, so no script
+   runs. `.page` is a page on the paper (shared/ui/PageFrame). `--soft-under`:
+   how much of the bottom lies behind a floating bar; `--soft-bar`: the scroll
+   bar's width, which never fades. */
+@property --soft-under { syntax: "*"; inherits: false; }
+@property --last { syntax: "*"; inherits: false; }
+@property --soft-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --soft-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes soft-top { to { --soft-top: 30px; } }
+@keyframes soft-end { from { --soft-end: 30px; } }
+.soft-ends,
+.pop-page:has(> .page) {
+  --last: calc(100% - var(--soft-under, 0px));
+  mask:
+    linear-gradient(
+      transparent,
+      #000 var(--soft-top),
+      #000 calc(var(--last) - var(--soft-end)),
+      transparent var(--last)
+    ),
+    linear-gradient(#000 0 0) right / var(--soft-bar, 12px) 100% no-repeat;
+  animation: soft-top linear both, soft-end linear both;
+  animation-timeline: scroll(self), scroll(self);
+  animation-range: 0 40px, calc(100% - 40px) 100%;
+}
+.pop-page:is(.soft-ends, :has(> .page)) {
+  animation: pop-page-in 500ms var(--ease-spring) both, soft-top linear both, soft-end linear both;
+  animation-timeline: auto, scroll(self), scroll(self);
+  animation-range: normal, 0 40px, calc(100% - 40px) 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop-page:is(.soft-ends, :has(> .page)) { animation-name: pop-fade-in, soft-top, soft-end; }
+}

@@ -1,0 +1,26 @@
+export const callVoice = {
+  title: 'Texto a voz',
+  hint: 'La voz con la que hablan Butler y Regent en todas partes (Ctrl + Alt). Kokoro funciona en este equipo y es gratis; una voz en línea suena más natural y usa tu propia clave.',
+  providerLabel: 'Habla con',
+  kokoroNote: 'Usa la voz y la velocidad de Kokoro de abajo.',
+  privacy: 'Las respuestas habladas de Regent se envían a {provider} para convertirlas en voz.',
+  ends: '{provider} apagará sus voces el {day}. Elige otra antes; si no, hablará Kokoro. Un modelo en vivo de {provider} conserva su voz (IA en vivo, arriba).',
+  noKey: 'Añade arriba tu clave de {provider} y elige una voz. Se guarda con tus otras claves API ({var}).',
+  // " {n}" keeps its space: the first key is shown without a number.
+  keyRow: 'Clave de {provider} {n}',
+  keyLabel: 'Clave',
+  keyHint: 'La clave que la llamada prueba primero.',
+  switchLabel: 'Cambiar de clave si una falla',
+  switchHint: 'Si una clave es rechazada, se queda sin saldo o llega a su límite, habla la siguiente.',
+  voiceLabel: 'Voz',
+  voicePick: 'Elige una voz',
+  voicesLoading: 'Cargando voces…',
+  voicesNone: 'No llegó ninguna voz. Revisa la clave de arriba.',
+  modelLabel: 'Modelo',
+  testLabel: 'Prueba',
+  testHint: 'Dice una frase corta con {provider} e informa de cuánto tardó. No se reproduce nada.',
+  testButton: 'Probar voz',
+  testOk: '{provider} respondió en {ms} ms',
+  fallback:
+    'Si {provider} falla durante la llamada, habla otra voz de la que tengas clave (NVIDIA, OpenAI o Deepgram) y, en último lugar, Kokoro.',
+} as const;
