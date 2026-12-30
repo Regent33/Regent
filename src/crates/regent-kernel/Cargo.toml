@@ -21,7 +21,7 @@ unicode-normalization = "0.1"
 # MCP sign-ins with, and the cipher library already in the tree. Windows needs
 # none of it.
 [target.'cfg(not(windows))'.dependencies]
-keyring-core = "=1.1.0"
+keyring-core = "=1.1.1"
 ring = "0.17"
 
 [target.'cfg(target_os = "macos")'.dependencies]

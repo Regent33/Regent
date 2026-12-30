@@ -31,10 +31,10 @@ uuid.workspace = true
 walkdir.workspace = true
 or-mcp.workspace = true
 # OAuth discovery, PKCE, refresh and native credential storage for MCP.
-rmcp = { version = "=3.16.0", default-features = false, features = ["client", "auth", "reqwest"] }
+rmcp = { version = "=3.17.0", default-features = false, features = ["client", "auth", "reqwest"] }
 # The second lock on a saved sign-in (`auth/half.rs`): already in the tree.
 ring = "0.17"
-keyring-core = "=1.1.0"
+keyring-core = "=1.1.1"
 futures.workspace = true
 # `read_document` (office/PDF text extraction — no Python dependency).
 zip = { version = "9.1", default-features = false, features = ["deflate"] }
