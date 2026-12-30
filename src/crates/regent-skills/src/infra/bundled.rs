@@ -1,61 +1,39 @@
 //! Skills compiled into the binary (`include_str!`) — always available, no
 //! install step. They ride the normal SKILL.md pipeline (same frontmatter
 //! codec) and the library merges them UNDER the disk repository: a user skill
-//! directory with the same name overrides the bundled copy entirely.
+//! directory with the same name overrides the bundled copy entirely, its
+//! supporting files included.
 
 use crate::domain::entities::SkillRecord;
 use crate::infra::frontmatter;
 
-const BUNDLED_RAW: &[(&str, &str)] = &[
-    ("ponytail", include_str!("../../skills/ponytail/SKILL.md")),
-    (
-        "code-reviewer",
-        include_str!("../../skills/code-reviewer/SKILL.md"),
-    ),
-    (
-        "secure-code-guardian",
-        include_str!("../../skills/secure-code-guardian/SKILL.md"),
-    ),
-    ("documents", include_str!("../../skills/documents/SKILL.md")),
-    ("research", include_str!("../../skills/research/SKILL.md")),
-    // Ported from Hermes Agent (MIT, © 2025 Nous Research) — 2026-07-16.
-    ("humanizer", include_str!("../../skills/humanizer/SKILL.md")),
-    (
-        "systematic-debugging",
-        include_str!("../../skills/systematic-debugging/SKILL.md"),
-    ),
-    (
-        "test-driven-development",
-        include_str!("../../skills/test-driven-development/SKILL.md"),
-    ),
-    ("spike", include_str!("../../skills/spike/SKILL.md")),
-    ("sketch", include_str!("../../skills/sketch/SKILL.md")),
-    (
-        "github-pr-workflow",
-        include_str!("../../skills/github-pr-workflow/SKILL.md"),
-    ),
-    ("arxiv", include_str!("../../skills/arxiv/SKILL.md")),
-    ("maps", include_str!("../../skills/maps/SKILL.md")),
-    // Adapted from santifer/career-ops (MIT) — 2026-07-16.
-    (
-        "career-ops",
-        include_str!("../../skills/career-ops/SKILL.md"),
-    ),
-];
+/// One supporting file: `(relative path, contents)`.
+pub type BundledFile = (&'static str, &'static str);
+/// One bundled skill: `(name, SKILL.md, supporting files)`.
+pub type BundledSkill = (&'static str, &'static str, &'static [BundledFile]);
 
-/// The bundled skills, parsed. A malformed asset is skipped with an error log
-/// rather than failing the caller — the test below keeps that path dead.
+mod table;
+pub use table::BUNDLED_RAW;
+
+/// The bundled skills, parsed.
 #[must_use]
 pub fn bundled() -> Vec<SkillRecord> {
-    BUNDLED_RAW
+    parse(BUNDLED_RAW)
+}
+
+/// Parses a bundle table. A malformed asset is skipped with an error log
+/// rather than failing the caller; the unit test keeps that path dead.
+#[must_use]
+pub fn parse(table: &[BundledSkill]) -> Vec<SkillRecord> {
+    table
         .iter()
-        .filter_map(|(name, raw)| match frontmatter::parse(raw) {
+        .filter_map(|(name, raw, files)| match frontmatter::parse(raw) {
             Ok((mut meta, body)) => {
                 meta.name = (*name).to_owned();
                 Some(SkillRecord {
                     meta,
                     body,
-                    files: Vec::new(),
+                    files: files.iter().map(|(path, _)| (*path).to_owned()).collect(),
                 })
             }
             Err(error) => {
@@ -66,43 +44,23 @@ pub fn bundled() -> Vec<SkillRecord> {
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn all_bundled_skills_parse_with_bundled_provenance() {
-        let records = bundled();
-        let names: Vec<&str> = records.iter().map(|r| r.meta.name.as_str()).collect();
-        assert_eq!(
-            names,
-            [
-                "ponytail",
-                "code-reviewer",
-                "secure-code-guardian",
-                "documents",
-                "research",
-                "humanizer",
-                "systematic-debugging",
-                "test-driven-development",
-                "spike",
-                "sketch",
-                "github-pr-workflow",
-                "arxiv",
-                "maps",
-                "career-ops"
-            ]
-        );
-        for record in &records {
-            assert_eq!(record.meta.created_by, "bundled", "{}", record.meta.name);
-            assert!(record.meta.pinned, "{} must be pinned", record.meta.name);
-            assert!(!record.body.is_empty());
-            let desc = &record.meta.description;
-            assert!(
-                desc.chars().count() <= 60 && desc.ends_with('.'),
-                "{}: description breaks the hardline standard",
-                record.meta.name
-            );
-        }
-    }
+/// A supporting file of a skill in `table`. Exact relative-path match only,
+/// no normalisation: `../other/SKILL.md` and `./a.md` find nothing.
+#[must_use]
+pub fn lookup(table: &[BundledSkill], name: &str, relative: &str) -> Option<&'static str> {
+    let (_, _, files) = table.iter().find(|(n, ..)| *n == name)?;
+    files
+        .iter()
+        .find(|(path, _)| *path == relative)
+        .map(|(_, text)| *text)
 }
+
+/// A supporting file of a compiled-in skill.
+#[must_use]
+pub fn bundled_file(name: &str, relative: &str) -> Option<&'static str> {
+    lookup(BUNDLED_RAW, name, relative)
+}
+
+#[cfg(test)]
+#[path = "tests/bundled.rs"]
+mod tests;

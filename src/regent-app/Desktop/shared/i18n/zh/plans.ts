@@ -1,0 +1,15 @@
+export const plans = {
+  title: '你的订阅',
+  name: 'ChatGPT 套餐',
+  chatgpt: '用你的 Go、Plus、Pro 或 Business 套餐使用 OpenAI 的模型，不需要 API 密钥。',
+  signIn: '使用 ChatGPT 继续',
+  another: '其他账号',
+  waiting: '请在浏览器中完成登录。',
+  again: '重新打开页面',
+  signedIn: (who: string | undefined): string => `已登录${who === undefined ? '' : `：${who}`}。它的模型现在可以在“模型”页面选择。`,
+  usage: '管理用量',
+  signOut: '退出登录',
+  using: '正在使用你的 ChatGPT 套餐。',
+  others: '其他套餐',
+  othersHint: '每个套餐都附带自己的密钥。MiniMax 和 Ollama 的套餐使用其常规密钥，位于“LLM 提供商”下。',
+};

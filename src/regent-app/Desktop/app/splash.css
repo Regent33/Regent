@@ -1,0 +1,9 @@
+/* The shadow of the glasses on the startup screen, printed in dots like
+   everything else. (Their motion is in app/brand.css, the paper's dots in
+   app/presentation/SplashDots.) */
+.splash-shadow {
+  width: 132px;
+  height: 18px;
+  background: radial-gradient(circle, var(--text-primary) 1.5px, transparent 2px) 50% 50% / 6px 6px;
+  mask: radial-gradient(closest-side, rgb(0 0 0 / 0.75), transparent);
+}

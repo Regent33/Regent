@@ -171,12 +171,12 @@ export function QuestionCard({ questionnaire, answered, onRespond }: QuestionCar
           contract carries it and the CLI already draws it — this surface was
           dropping it silently. Model-authored, so it is text, never markdown. */}
       {question?.header !== undefined && question.header !== '' && (
-        <span className="mt-1.5 inline-block max-w-full truncate rounded-md border border-border-subtle bg-surface-raised px-1.5 py-0.5 text-[11px] text-text-secondary">
+        <span className="mt-1.5 inline-block max-w-full truncate rounded-md bg-well px-1.5 py-0.5 text-[11px] text-text-secondary">
           {question.header}
         </span>
       )}
       {/* Model-authored text, rendered as text — never markdown (§9). */}
-      <p id={`${questionnaire.id}-prompt`} className="mt-1 break-words text-sm text-text-primary">
+      <p id={`${questionnaire.id}-prompt`} className="mt-1 max-h-48 overflow-y-auto break-words text-sm text-text-primary">
         {question?.prompt}
       </p>
       {legend !== undefined && <p className="mt-0.5 text-[11px] text-text-tertiary">{legend}</p>}

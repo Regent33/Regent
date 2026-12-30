@@ -1,0 +1,15 @@
+export const plans = {
+  title: 'Deine Abos',
+  name: 'ChatGPT-Abo',
+  chatgpt: 'Nutze die Modelle von OpenAI mit deinem Go-, Plus-, Pro- oder Business-Abo, ohne API-Schlüssel.',
+  signIn: 'Weiter mit ChatGPT',
+  another: 'Anderes Konto',
+  waiting: 'Schließe die Anmeldung in deinem Browser ab.',
+  again: 'Seite noch einmal öffnen',
+  signedIn: (who: string | undefined): string => `Angemeldet${who === undefined ? '' : ` als ${who}`}. Die Modelle stehen jetzt auf der Seite Modell.`,
+  usage: 'Nutzung verwalten',
+  signOut: 'Abmelden',
+  using: 'Du nutzt dein ChatGPT-Abo.',
+  others: 'Andere Abos',
+  othersHint: 'Zu jedem davon gehört ein eigener Schlüssel. Die Abos von MiniMax und Ollama laufen mit ihrem üblichen Schlüssel, unter LLM-Anbieter.',
+};

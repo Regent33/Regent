@@ -10,6 +10,9 @@ pub trait SkillRepository: Send + Sync {
 
     fn exists(&self, name: &str) -> bool;
 
+    /// When the skill came here, in Unix epoch seconds, where that is known.
+    fn added_at(&self, name: &str) -> Option<u64>;
+
     fn load(&self, name: &str) -> Result<SkillRecord, SkillError>;
 
     /// Creates or overwrites SKILL.md for `name`.

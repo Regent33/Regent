@@ -167,6 +167,7 @@ impl StreamAccumulator {
                 // SPL P2: pass the split through (Anthropic always reports it).
                 cache_read_tokens: Some(self.cache_read),
                 cache_write_tokens: Some(self.cache_creation),
+                cost_nanos: None,
             },
             finish_reason: self.stop_reason,
         }

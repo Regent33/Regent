@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EXIT } from "@app/cli/exit.ts";
 import { out, printError } from "@app/cli/runtime.ts";
+import { openEditor } from "@shared/infrastructure/helper.ts";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 import { style } from "@shared/ui/style.ts";
 
@@ -39,12 +40,16 @@ export async function keyAction(
   }
   if (sub === "clear" || sub === "delete") return save(client, key, label, "");
   if (sub === "edit") return editInEditor(client, key, label);
+  if (sub !== "show") {
+    printError(`usage: regent ${cmd} [show | set "<text>" | add "<text>" | edit | clear]`);
+    return EXIT.usage;
+  }
 
   const content = await getKey(client, key);
   if (content === null) return 1;
   out(style.heading(label));
   out(content.trim() || style.grey("(empty)"));
-  out(style.grey(`  set · add · edit · clear   —   regent ${cmd} set "<text>"`));
+  out(style.grey(`  set · add · edit · clear: regent ${cmd} set "<text>"`));
   return 0;
 }
 
@@ -63,10 +68,10 @@ async function editInEditor(client: IRpcClient, key: string, label: string): Pro
   const editor = editorCommand();
   out(
     style.grey(
-      `  Opening ${style.value(editor)} — edit the text, ${style.bold("save")}, then close to apply.`,
+      `  Opening ${style.value(editor)}. Edit the text, ${style.bold("save")}, then close to apply.`,
     ),
   );
-  const result = spawnSync(`${editor} "${file}"`, { stdio: "inherit", shell: true });
+  const result = openEditor(`${editor} "${file}"`);
   if (result.error || (typeof result.status === "number" && result.status !== 0)) {
     printError(`couldn't run editor (${editor}).`);
     out(style.grey(`  Set a blocking editor:  $EDITOR="code --wait"  (or nano/vim)`));
@@ -75,7 +80,7 @@ async function editInEditor(client: IRpcClient, key: string, label: string): Pro
   }
   const after = readFileSync(file, "utf8").trim();
   if (after === before.trim()) {
-    out(style.grey("no changes detected — nothing saved. (Did you save before closing?)"));
+    out(style.grey("no changes detected: nothing saved. (Did you save before closing?)"));
     return 0;
   }
   return save(client, key, label, after);
@@ -89,10 +94,10 @@ function editorCommand(): string {
 
 function template(key: string): string {
   if (key === "soul") {
-    return "# Soul — how the agent should be\n\nName, tone, values, style.\ne.g. “Your name is Jepitot. Be concise and a little witty. No emojis.”\n";
+    return "# Soul: how Regent should be\n\nName, tone, values, style.\ne.g. “Your name is Jepitot. Be concise and a little witty. No emojis.”\n";
   }
   if (key.startsWith("about.")) {
-    return `# ${key.slice("about.".length)} — one facet of your profile\n\n`;
+    return `# ${key.slice("about.".length)}: one thing about you\n\n`;
   }
   return "# About me\n\nYour name, role, the projects you work on, and how you like to be helped.\n";
 }
@@ -109,7 +114,7 @@ async function save(
     return 1;
   }
   out(
-    `${style.pass("✓")} ${label} ${content ? "saved" : "cleared"} — applies on your next chat / \`/new\``,
+    `${style.pass("✓")} ${label} ${content ? "saved" : "cleared"}: applies on your next chat / \`/new\``,
   );
   return 0;
 }

@@ -12,7 +12,7 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: /
+    directories: ["/", "/src/regent-app/Desktop/src-tauri", "/src/regent-app/Installer/src-tauri"]
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -32,7 +32,7 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Four bun workspaces. `bun.lock` is read by dependabot's npm ecosystem.
+  # Three bun workspaces. `bun.lock` is read by dependabot's npm ecosystem.
   - package-ecosystem: npm
     directory: /src/regent-cli
     schedule:
@@ -58,13 +58,4 @@ updates:
     open-pull-requests-limit: 5
     groups:
       installer-deps:
-        update-types: [minor, patch]
-
-  - package-ecosystem: npm
-    directory: /src/regent-web
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      web-deps:
         update-types: [minor, patch]

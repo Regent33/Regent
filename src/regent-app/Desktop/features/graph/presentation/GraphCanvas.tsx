@@ -1,238 +1,130 @@
 'use client';
-// The galaxy renderer. One rAF loop paints the live layout every frame reading
-// positions/camera/selection from refs — zero React state per frame. Wheel
-// zooms toward the cursor, drag pans, a click hit-tests to the nearest dot.
-// `focusNode` GSAP-tweens the camera to centre a node (jumps under reduced
-// motion). Camera/draw math lives in ./camera and ./draw to keep this lean.
-import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from 'react';
-import gsap from 'gsap';
-import { type Camera, centerOn, fitToContent, screenToWorld, zoomAt } from './camera';
-import { drawScene } from './draw';
-import { kindColor, kindGlyph, type GraphEdge } from '@/features/graph/viewmodels/useGraphData';
+// The canvas the memory graph is drawn on, and what the pointer and keyboard
+// do to it: the wheel zooms where it points, a drag moves the page or a
+// memory, a click opens one. All state between frames is in GraphStage.
+import { useEffect, useImperativeHandle, useRef, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import type { ForceLayout, LayoutNode } from '@/features/graph/viewmodels/useForceLayout';
+import { paper } from '@/shared/ui/dots/paper';
+import type { Insets } from './camera';
+import { GraphStage, type Lit } from './stage';
 
 export interface GraphCanvasHandle {
-  focusNode(id: string): void;
+  /** Point at a memory, as if the pointer were on it. */
+  hover(id: string | undefined): void;
+  zoom(factor: number): void;
+  fit(): void;
+  focus(): void;
 }
 
 interface Props {
-  layoutRef: React.RefObject<LayoutNode[]>;
-  simRef: ForceLayout['simRef'];
-  edges: readonly GraphEdge[];
-  selectedId?: string;
-  onSelect: (id: string) => void;
-  ariaLabel: string;
+  layout: ForceLayout;
+  dark: boolean;
+  still: boolean;
+  selected?: string;
+  /** What a search or a kind keeps bright; undefined for everything. */
+  lit: Lit;
+  inset: Insets;
+  /** A memory was clicked, or empty space (undefined). */
+  onSelect: (id: string | undefined) => void;
+  label: string;
   ref?: Ref<GraphCanvasHandle>;
 }
 
-const FOCUS_K = 1.6; // comfortable zoom that also brings labels in
-const CLICK_SLOP = 4; // px of movement below which a pointer-up counts as a click
+const CLICK_SLOP = 4; // px a press may wander and still be a click
+const KEY_PAN = 64;
+const PANS: Record<string, readonly [number, number]> = {
+  ArrowLeft: [KEY_PAN, 0],
+  ArrowRight: [-KEY_PAN, 0],
+  ArrowUp: [0, KEY_PAN],
+  ArrowDown: [0, -KEY_PAN],
+};
 
-// Cheap per-frame theme probe: the data-theme attribute wins; absent means the
-// OS preference drives (mirrors shared/state/theme.ts). Reading .matches off a
-// cached MediaQueryList costs nothing.
-const systemDark =
-  typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : undefined;
-function isDarkTheme(): boolean {
-  const mode = document.documentElement.getAttribute('data-theme');
-  if (mode === 'dark') return true;
-  if (mode === 'light') return false;
-  return systemDark?.matches ?? true;
-}
+export function GraphCanvas({ layout, dark, still, selected, lit, inset, onSelect, label, ref }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<GraphStage | null>(null);
+  const drag = useRef<{ x: number; y: number; moved: number; node?: LayoutNode } | null>(null);
 
-export function GraphCanvas({ layoutRef, simRef, edges, selectedId, onSelect, ariaLabel, ref }: Props) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const cam = useRef<Camera>({ x: 0, y: 0, k: 0.9 });
-  const size = useRef({ w: 0, h: 0, dpr: 1 });
-  const fitted = useRef(false);
-  const firstSeen = useRef(0); // frame count since layout first had nodes
-  const userMoved = useRef(false); // true once the user pans/zooms — stops auto-fit
-  const edgesRef = useRef(edges);
-  const selRef = useRef(selectedId);
-  edgesRef.current = edges;
-  selRef.current = selectedId;
-  // Hover: the id under the cursor, plus a per-node scale (0→1) that eases
-  // toward 1 for the hovered node and back to 0 for the one just left — so the
-  // grow/shrink is fluid, and moving between two nodes cross-fades. Map holds
-  // only in-flight entries, so it's tiny.
-  const hoverId = useRef<string | undefined>(undefined);
-  const hoverScales = useRef<Map<string, number>>(new Map());
-  const hoverVel = useRef<Map<string, number>>(new Map()); // spring velocity per node
-  const reduceMotion =
-    typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  useEffect(() => {
+    const el = canvas.current!;
+    const box = el.parentElement!;
+    const made = new GraphStage(el, layout, still);
+    stage.current = made;
+    const size = new ResizeObserver(() => made.resize(box.clientWidth, box.clientHeight));
+    size.observe(box);
+    // Not passive: the wheel is the graph's, nothing else may scroll with it.
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const step = Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? 0.012 : 0.0036);
+      made.zoom(Math.exp(-step), e.offsetX, e.offsetY);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', wheel);
+      size.disconnect();
+      made.destroy();
+      stage.current = null;
+    };
+  }, [layout, still]);
 
-  const nodeAt = (sx: number, sy: number): LayoutNode | undefined => {
-    const w = screenToWorld(cam.current, sx, sy);
-    let best: LayoutNode | undefined;
-    let bestD = Infinity;
-    for (const n of layoutRef.current) {
-      if (n.x == null || n.y == null) continue;
-      const d = Math.hypot(n.x - w.x, n.y - w.y);
-      const hit = n.radius + 4 / cam.current.k;
-      if (d <= hit && d < bestD) {
-        best = n;
-        bestD = d;
-      }
-    }
-    return best;
-  };
+  useEffect(() => {
+    const css = getComputedStyle(document.documentElement);
+    const token = (name: string) => css.getPropertyValue(name).trim();
+    stage.current?.setTheme({
+      dark,
+      page: token('--surface'),
+      ink: token('--text-primary'),
+      muted: token('--text-secondary'),
+      accent: token('--accent'),
+    });
+  }, [layout, still, dark]);
 
-  // Frame the whole graph to the current viewport, zooming by node size so any
-  // graph reads at the same apparent scale. Returns false until there's a
-  // laid-out graph and a measured canvas to fit into.
-  const fitNow = useCallback((): boolean => {
-    const layout = layoutRef.current;
-    const { w, h } = size.current;
-    if (layout.length === 0 || w === 0 || h === 0) return false;
-    const pts = layout.filter((n) => n.x != null && n.y != null).map((n) => ({ x: n.x!, y: n.y! }));
-    if (pts.length === 0) return false;
-    const radii = layout.map((n) => n.radius).sort((a, b) => a - b);
-    const med = radii[radii.length >> 1] ?? 12;
-    Object.assign(cam.current, fitToContent(pts, w, h, med));
-    return true;
-  }, [layoutRef]);
+  const { top, right, bottom, left } = inset;
+  useEffect(() => {
+    stage.current?.setInset({ top, right, bottom, left });
+  }, [layout, still, top, right, bottom, left]);
+  useEffect(() => {
+    stage.current?.show(selected, lit);
+  }, [layout, still, selected, lit]);
+  useEffect(() => {
+    if (selected !== undefined) stage.current?.focusOn(selected);
+  }, [layout, still, selected]);
 
   useImperativeHandle(
     ref,
-    (): GraphCanvasHandle => ({
-      focusNode: (id) => {
-        const n = layoutRef.current.find((m) => m.id === id);
-        if (!n || n.x == null || n.y == null) return;
-        const target = centerOn(n.x, n.y, Math.max(cam.current.k, FOCUS_K), size.current.w, size.current.h);
-        gsap.killTweensOf(cam.current);
-        if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          Object.assign(cam.current, target);
-        } else {
-          gsap.to(cam.current, { ...target, duration: 0.6, ease: 'power2.inOut' });
-        }
-      },
+    () => ({
+      hover: (id) => stage.current?.hover(id),
+      zoom: (factor) => stage.current?.zoom(factor),
+      fit: () => stage.current?.fit(),
+      focus: () => canvas.current?.focus({ preventScroll: true }),
     }),
-    [layoutRef],
+    [],
   );
 
-  // Single rAF loop — reads everything from refs so it never restarts.
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    let raf = 0;
-    const frame = () => {
-      raf = requestAnimationFrame(frame);
-      const { w, h, dpr } = size.current;
-      if (w === 0 || h === 0) return;
-      const layout = layoutRef.current;
-      // Frame the whole galaxy once the force sim has spread it (~60 frames ≈
-      // 1s of ticks) — fitting at frame 0 would zoom into the seed spiral.
-      // Skipped once the user takes camera control (pan/zoom).
-      if (!fitted.current && !userMoved.current && layout.length > 0) {
-        firstSeen.current += 1;
-        if (firstSeen.current > 60 && fitNow()) fitted.current = true;
-      }
-      // Spring hover scales toward their targets (1 for the hovered node, 0 for
-      // the rest) — a critically-damped-ish spring gives a fluid grow with a
-      // hint of overshoot, far more alive than a linear ease. Entries that have
-      // fully settled at 0 are dropped so the maps stay tiny.
-      const hv = hoverScales.current;
-      const vel = hoverVel.current;
-      const hid = hoverId.current;
-      if (hid !== undefined && !hv.has(hid)) hv.set(hid, 0);
-      const STIFF = 0.14, DAMP = 0.76;
-      for (const [id, x] of hv) {
-        const target = id === hid ? 1 : 0;
-        if (reduceMotion) {
-          if (target === 0) { hv.delete(id); vel.delete(id); } else hv.set(id, target);
-          continue;
-        }
-        const v = (vel.get(id) ?? 0) + (target - x) * STIFF;
-        const nv = v * DAMP;
-        const nx = x + nv;
-        if (target === 0 && Math.abs(nx) < 0.004 && Math.abs(nv) < 0.004) {
-          hv.delete(id);
-          vel.delete(id);
-        } else {
-          hv.set(id, nx);
-          vel.set(id, nv);
-        }
-      }
-      drawScene({
-        ctx, width: w, height: h, dpr,
-        cam: cam.current, layout, edges: edgesRef.current,
-        selectedId: selRef.current, dark: isDarkTheme(), colorOf: kindColor, glyphOf: kindGlyph,
-        hoverScales: hv,
-      });
-    };
-    frame();
-    return () => cancelAnimationFrame(raf);
-  }, [layoutRef, fitNow]);
-
-  // Backing-store sizing at the device pixel ratio, kept in sync on resize.
-  // A resize re-frames the graph to the new viewport (so it stays fit as the
-  // window changes) — unless the user has already panned/zoomed to their own view.
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-    const apply = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      size.current = { w, h, dpr };
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      if (fitted.current && !userMoved.current) fitNow();
-      // Before the first auto-fit lands (~1s of sim ticks), keep the world
-      // origin — the sim's gravity well — in the middle of the viewport. The
-      // identity camera parked the young galaxy in the top-left corner.
-      else if (!userMoved.current) Object.assign(cam.current, centerOn(0, 0, cam.current.k, w, h));
-    };
-    apply();
-    const ro = new ResizeObserver(apply);
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [fitNow]);
-
-  // Zoom toward cursor — non-passive so we can preventDefault the page.
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      userMoved.current = true; // user owns the camera now — stop auto-fitting
-      const rect = canvas.getBoundingClientRect();
-      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-      Object.assign(cam.current, zoomAt(cam.current, e.clientX - rect.left, e.clientY - rect.top, factor));
-    };
-    canvas.addEventListener('wheel', onWheel, { passive: false });
-    return () => canvas.removeEventListener('wheel', onWheel);
-  }, []);
-
-  // A drag is either grabbing a NODE (pin it to the cursor, reheat the sim so
-  // the links spring its neighbours) or panning empty space.
-  const drag = useRef<{ x: number; y: number; moved: number; node?: LayoutNode } | null>(null);
-
-  const onPointerDown = (e: React.PointerEvent) => {
-    (e.target as Element).setPointerCapture(e.pointerId);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const node = nodeAt(e.clientX - rect.left, e.clientY - rect.top);
-    drag.current = { x: e.clientX, y: e.clientY, moved: 0, node };
-    if (node) {
-      // Warm the sim and pin the grabbed node under the cursor — the elastic
-      // web is just the links pulling everything else toward the pinned node.
-      simRef.current?.alphaTarget(0.3).restart();
-      node.fx = node.x;
-      node.fy = node.y;
-      hoverId.current = node.id; // keep it grown while held
-    }
+  /** The map lies on the paper: pulling one pulls the other along. */
+  const pan = (dx: number, dy: number) => {
+    stage.current?.pan(dx, dy);
+    paper.dots?.move(dx, dy);
   };
-  const onPointerMove = (e: React.PointerEvent) => {
+  const at = (e: PointerEvent): [number, number] => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return [e.clientX - box.left, e.clientY - box.top];
+  };
+  const cursor = (value: string) => {
+    canvas.current!.style.cursor = value;
+  };
+
+  const down = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const node = stage.current?.nodeAt(...at(e));
+    drag.current = { x: e.clientX, y: e.clientY, moved: 0, node };
+  };
+  const move = (e: PointerEvent) => {
     const d = drag.current;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!d) {
-      // Not dragging → track the hovered node (drives the grow) and the cursor.
-      const hit = nodeAt(e.clientX - rect.left, e.clientY - rect.top);
-      hoverId.current = hit?.id;
-      (e.currentTarget as HTMLElement).style.cursor = hit ? 'grab' : 'default';
+    if (d === null) {
+      const node = stage.current?.nodeAt(...at(e));
+      stage.current?.hover(node?.id);
+      cursor(node === undefined ? 'grab' : 'pointer');
       return;
     }
     const dx = e.clientX - d.x;
@@ -240,52 +132,45 @@ export function GraphCanvas({ layoutRef, simRef, edges, selectedId, onSelect, ar
     d.moved += Math.abs(dx) + Math.abs(dy);
     d.x = e.clientX;
     d.y = e.clientY;
-    if (d.node) {
-      // Steer the pinned node in WORLD space; the sim ticks its neighbours
-      // along elastically every frame (the "strings" springing).
-      const w = screenToWorld(cam.current, e.clientX - rect.left, e.clientY - rect.top);
-      d.node.fx = w.x;
-      d.node.fy = w.y;
-      (e.currentTarget as HTMLElement).style.cursor = 'grabbing';
-      return;
-    }
-    // Empty-space pan. Mutate in place (not replace) so an in-flight GSAP focus
-    // tween and the rAF loop keep sharing one camera object.
-    userMoved.current = true; // user owns the camera now — stop auto-fitting
-    gsap.killTweensOf(cam.current);
-    Object.assign(cam.current, { x: cam.current.x + dx, y: cam.current.y + dy });
+    if (d.moved <= CLICK_SLOP) return;
+    cursor('grabbing');
+    if (d.node === undefined) pan(dx, dy);
+    else stage.current?.drag(d.node, ...at(e));
   };
-  const onPointerLeave = () => {
-    hoverId.current = undefined;
-  };
-  const onPointerUp = (e: React.PointerEvent) => {
+  const up = () => {
     const d = drag.current;
     drag.current = null;
-    if (!d) return;
-    if (d.node) {
-      // Release the pin and let the sim settle back to rest.
-      d.node.fx = null;
-      d.node.fy = null;
-      simRef.current?.alphaTarget(0);
-      hoverId.current = undefined;
-      (e.currentTarget as HTMLElement).style.cursor = 'default';
-      // A grab that barely moved is a click → select.
-      if (d.moved <= CLICK_SLOP) onSelect(d.node.id);
-    }
+    if (d === null) return;
+    cursor(d.node === undefined ? 'grab' : 'pointer');
+    if (d.node !== undefined) stage.current?.release(d.node);
+    if (d.moved <= CLICK_SLOP) onSelect(d.node?.id);
   };
 
+  const press = (e: KeyboardEvent) => {
+    const { key } = e;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (key in PANS) pan(...PANS[key]);
+    else if (key === '+' || key === '=') stage.current?.zoom(1.25);
+    else if (key === '-') stage.current?.zoom(0.8);
+    else if (key === '0') stage.current?.fit();
+    else return;
+    e.preventDefault();
+  };
+
+  // The `!`: the App's focus ring is unlayered CSS, which outranks utilities.
   return (
-    <div ref={containerRef} className="relative h-full w-full overflow-hidden">
-      <canvas
-        ref={canvasRef}
-        role="img"
-        aria-label={ariaLabel}
-        className="h-full w-full touch-none select-none"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerLeave={onPointerLeave}
-      />
-    </div>
+    <canvas
+      ref={canvas}
+      tabIndex={0}
+      role="application"
+      aria-label={label}
+      className="absolute inset-0 size-full touch-none select-none focus-visible:-outline-offset-4!"
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onPointerLeave={() => drag.current === null && stage.current?.hover(undefined)}
+      onKeyDown={press}
+    />
   );
 }

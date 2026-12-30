@@ -1,0 +1,15 @@
+export const plans = {
+  title: '你的訂閱',
+  name: 'ChatGPT 方案',
+  chatgpt: '用你的 Go、Plus、Pro 或 Business 方案使用 OpenAI 的模型，不需要 API 金鑰。',
+  signIn: '使用 ChatGPT 繼續',
+  another: '其他帳號',
+  waiting: '請在瀏覽器中完成登入。',
+  again: '重新開啟頁面',
+  signedIn: (who: string | undefined): string => `已登入${who === undefined ? '' : `：${who}`}。它的模型現在可以在「模型」頁面選擇。`,
+  usage: '管理用量',
+  signOut: '登出',
+  using: '正在使用你的 ChatGPT 方案。',
+  others: '其他方案',
+  othersHint: '每個方案都附有自己的金鑰。MiniMax 和 Ollama 的方案使用其一般金鑰，位於「LLM 供應商」下。',
+};

@@ -1,0 +1,15 @@
+export const plans = {
+  title: 'Ваши подписки',
+  name: 'Подписка ChatGPT',
+  chatgpt: 'Модели OpenAI по вашей подписке Go, Plus, Pro или Business, без ключа API.',
+  signIn: 'Продолжить с ChatGPT',
+  another: 'Другой аккаунт',
+  waiting: 'Завершите вход в браузере.',
+  again: 'Открыть страницу ещё раз',
+  signedIn: (who: string | undefined): string => `Вход выполнен${who === undefined ? '' : `: ${who}`}. Модели уже есть на странице «Модель».`,
+  usage: 'Управлять расходом',
+  signOut: 'Выйти',
+  using: 'Используется ваша подписка ChatGPT.',
+  others: 'Другие подписки',
+  othersHint: 'К каждой прилагается собственный ключ. Подписки MiniMax и Ollama работают с их обычным ключом, в разделе «Провайдеры LLM».',
+};

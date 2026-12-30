@@ -4,18 +4,29 @@ use super::{AppState, err};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Multipart, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use std::sync::Arc;
 
 const MAX_TTS_CHARS: usize = 8_000;
 
+/// With a paid voice set up, any program here could spend the owner's credit
+/// (blind audit 2026-12-28).
+fn refused(state: &AppState, headers: &HeaderMap) -> Option<Response> {
+    let known = super::call::valid_token(state, headers);
+    (!known).then(|| err(StatusCode::UNAUTHORIZED, "missing or wrong call token"))
+}
+
 /// OpenAI-compatible: multipart `file` → `{"text": …}`.
 pub(super) async fn transcriptions(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Response {
+    if let Some(no) = refused(&state, &headers) {
+        return no;
+    }
     let engines = state.engines.read().await.clone();
     let Some(asr) = engines.asr else {
         return err(StatusCode::SERVICE_UNAVAILABLE, &engines.note);
@@ -48,8 +59,12 @@ pub(super) async fn transcriptions(
 /// local engines slice).
 pub(super) async fn speech(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
+    if let Some(no) = refused(&state, &headers) {
+        return no;
+    }
     let engines = state.engines.read().await.clone();
     let Some(tts) = engines.tts else {
         return err(StatusCode::SERVICE_UNAVAILABLE, &engines.note);

@@ -1,3 +1,5 @@
+use super::dispatch::{act_unless_human, is_blind_close_combo};
+use super::fakes::FakeEyes;
 use super::*;
 use crate::domain::contracts::{ApprovalDecision, ApprovalHandler, DenyAll};
 use serde_json::json;
@@ -36,6 +38,10 @@ fn screen_and_target_safety_are_explicit_in_the_schema() {
     assert!(def.description.contains("screen in ONE call"));
     assert!(def.description.contains("NEVER use blind alt+f4"));
     assert!(def.description.contains("NEVER ask permission"));
+    assert!(def.description.contains("every step you can plan now"));
+    assert!(def.description.contains("nothing for the window in front"));
+    let says = def.parameters["properties"]["say"].to_string();
+    assert!(says.contains("completes all they asked"), "{says}");
     let actions = def.parameters["properties"]["action"]["enum"]
         .as_array()
         .unwrap();
@@ -116,9 +122,16 @@ async fn feature_flag_then_approval_gating() {
         !catalog_has_computer_use(),
         "computer_use must be absent when the flag is unset"
     );
-    let tool = ComputerUseTool::new(Arc::new(MockBackend {
-        last: Mutex::new(None),
-    }));
+    let tool = ComputerUseTool::new(
+        Arc::new(MockBackend {
+            last: Mutex::new(None),
+        }),
+        // No display: a screenshot is the backend's.
+        Arc::new(FakeEyes {
+            capture_works: false,
+            ..FakeEyes::new()
+        }),
+    );
     let out = tool
         .execute(json!({"action": "screenshot"}), &ctx(Arc::new(DenyAll)))
         .await
@@ -165,39 +178,74 @@ async fn feature_flag_then_approval_gating() {
 #[cfg(windows)]
 #[tokio::test]
 async fn dropping_a_running_action_kills_its_powershell_child() {
-    let marker = std::env::temp_dir().join(format!(
-        "regent-cu-kill-{}.txt",
-        uuid::Uuid::new_v4().simple()
-    ));
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("alive.txt");
+    let ready = dir.path().join("started.txt");
     let script = format!(
-        "Start-Sleep -Seconds 2; Set-Content -LiteralPath '{}' -Value 'still alive'",
-        marker.display().to_string().replace('\'', "''")
+        "[IO.File]::WriteAllText({}, $PSCommandPath); Start-Sleep -Seconds 2; Set-Content -LiteralPath {} -Value 'still alive'",
+        super::ps_quote(&ready.display().to_string()),
+        super::ps_quote(&marker.display().to_string())
     );
     let running = tokio::spawn(async move { super::powershell::run_ps(&script).await });
-    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+    // Observe the actual child starting. A concurrent action may own other
+    // regent-cu scripts in TEMP, so check only the path this child reports.
+    let path = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok(path) = std::fs::read_to_string(&ready)
+                && std::path::Path::new(&path).is_file()
+            {
+                break std::path::PathBuf::from(path);
+            }
+            assert!(
+                !running.is_finished(),
+                "PowerShell exited before signalling"
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("child did not start");
     running.abort();
-    let _ = running.await;
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-    let leaked = marker.exists();
-    let _ = std::fs::remove_file(&marker);
+    assert!(running.await.unwrap_err().is_cancelled());
+    tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(
-        !leaked,
-        "the PowerShell child outlived the dropped tool future"
+        !marker.exists(),
+        "PowerShell outlived the dropped tool future"
     );
-    // The temp script (it carries the text being typed) must not be left
-    // behind on the cancel path either.
-    let stale: Vec<_> = std::fs::read_dir(std::env::temp_dir())
-        .unwrap()
-        .flatten()
-        .filter(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            name.starts_with("regent-cu-")
-                && name.ends_with(".ps1")
-                && e.metadata()
-                    .and_then(|m| m.modified())
-                    .is_ok_and(|t| t.elapsed().is_ok_and(|age| age.as_secs() < 30))
-        })
-        .map(|e| e.path())
-        .collect();
-    assert!(stale.is_empty(), "leaked temp scripts: {stale:?}");
+    assert!(!path.exists(), "leaked temp script: {path:?}");
+}
+
+/// Blind audit 2026-10-17: "the user outranks the agent" lived inside the
+/// PowerShell backend, so the CUA backend (the default whenever `cua-driver`
+/// is on PATH) typed and clicked straight through a person at the keyboard.
+/// The race now sits in the dispatch every backend goes through.
+#[tokio::test]
+async fn a_person_at_the_keyboard_stops_any_backend_mid_action() {
+    struct SlowBackend;
+    #[async_trait]
+    impl ComputerBackend for SlowBackend {
+        async fn act(&self, _: &Action) -> Result<ActOutput, RegentError> {
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            Ok(ActOutput {
+                note: "finished".into(),
+                image_path: None,
+            })
+        }
+    }
+    let _guard = human::TEST_INPUT.lock().await;
+    let started = std::time::Instant::now();
+    // An addressed action: the foreground guard never refuses it, so the
+    // test does not depend on which window is in front of the desk.
+    let click = Action::FocusWindow { window_id: 1 };
+    let person = async {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        human::note_human_input();
+    };
+    let (out, ()) = tokio::join!(
+        act_unless_human(&SlowBackend, &super::rig::CALM, &click),
+        person
+    );
+    assert!(out.unwrap().is_none(), "the action must not finish");
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
 }

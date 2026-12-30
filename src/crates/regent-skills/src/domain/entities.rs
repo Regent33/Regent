@@ -47,6 +47,9 @@ pub struct SkillSummary {
     /// single `list()` snapshot instead of re-loading every record to re-ask
     /// the same question. Free: `list` already has the full record in hand.
     pub curatable: bool,
+    /// When Regent wrote this skill itself (Unix epoch seconds); `None` for one
+    /// that came with it, one a person made and an archived one.
+    pub learned_at: Option<u64>,
 }
 
 /// A fully loaded skill (level 1) plus its reference files (level 2 paths).

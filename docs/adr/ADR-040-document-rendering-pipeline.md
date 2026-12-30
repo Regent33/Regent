@@ -28,3 +28,19 @@ previews degrade gracefully without it). CI stays green unchanged — renderer-b
 tests self-skip where no bun/browser exists, and the compiled binary bundles
 PptxGenJS (both verified). One new Rust dependency: `tera`. Third-party files have
 no manifest, so they cannot be edited in place — `read_document` + recreate.
+
+**Added 2026-12-23: documents the model designs.** One template gives every document the
+same shape, so the model may now write the page itself (`html` + `css`) and Regent turns it
+into the format asked for. The browser prints it to PDF; for PowerPoint and Word it measures
+the page, and the measured layout becomes native shapes, text, tables and charts. Excel takes
+a `workbook`: data, not code, with cells, formulas, rules, dropdowns, tables and charts. The
+template stays the choice for a plain report, and the native writers stay the fallback.
+
+The HTML may repeat text from a web page, so it is treated as hostile: it is rebuilt from an
+allowlist inside a page that can run no script, load nothing and go nowhere. That lock also
+covers the `html` field that existed before, which had none. Workbook formulas that reach
+outside the file (web, other workbooks, programs) are refused.
+
+What it costs: Word is no longer always native (a designed Word file needs the renderer and a
+browser); the deacon and the CLI must be shipped together, because an older CLI has no lock;
+and some looks do not carry over to Office (shadows, rotation, gradient text).

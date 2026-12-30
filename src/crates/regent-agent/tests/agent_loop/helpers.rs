@@ -8,7 +8,9 @@ use regent_providers::{ChatProvider, ChatRequest, ChatResponse, ProviderError};
 use regent_tools::{DenyAll, ToolCatalog, ToolContext, ToolExecutor};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub struct ScriptedProvider {
     responses: Mutex<VecDeque<ChatResponse>>,
@@ -64,6 +66,54 @@ impl ChatProvider for ScriptedProvider {
 
     fn model(&self) -> &str {
         "scripted-model"
+    }
+}
+
+/// Says its next line word by word, and counts who stopped listening.
+#[derive(Default)]
+pub struct WordByWord {
+    pub script: Mutex<Vec<Result<ChatResponse, ProviderError>>>,
+    pub asked: Mutex<Vec<String>>,
+    pub cut: Arc<AtomicUsize>,
+    pub slow: bool,
+}
+
+struct Cut(Arc<AtomicUsize>, bool);
+impl Drop for Cut {
+    fn drop(&mut self) {
+        self.0.fetch_add(usize::from(!self.1), Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl ChatProvider for WordByWord {
+    async fn complete(&self, _: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        unreachable!("a call streams")
+    }
+    fn model(&self) -> &str {
+        "scripted"
+    }
+    async fn complete_streaming(
+        &self,
+        request: &ChatRequest,
+        on_delta: &(dyn for<'a> Fn(&'a str) + Send + Sync),
+    ) -> Result<ChatResponse, ProviderError> {
+        let mut cut = Cut(Arc::clone(&self.cut), false);
+        let said = request.messages.last().and_then(|m| m.content.clone());
+        self.asked.lock().unwrap().push(said.unwrap_or_default());
+        let line = self.script.lock().unwrap().remove(0);
+        if self.slow {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        if let Ok(answer) = &line {
+            let text = answer.message.content.clone().unwrap_or_default();
+            for word in text.split_inclusive(' ') {
+                on_delta(word);
+                tokio::task::yield_now().await;
+            }
+        }
+        cut.1 = true;
+        line
     }
 }
 
@@ -128,4 +178,10 @@ pub fn echo_catalog() -> Arc<ToolCatalog> {
 
 pub fn test_context() -> ToolContext {
     ToolContext::new(std::env::temp_dir(), Arc::new(DenyAll))
+}
+
+/// What the always-present constitution adds to a window whose compaction
+/// threshold is half of it.
+pub fn constitution_room() -> u32 {
+    2 * (regent_kernel::constitution::constitution_block().len() as u32).div_ceil(4)
 }

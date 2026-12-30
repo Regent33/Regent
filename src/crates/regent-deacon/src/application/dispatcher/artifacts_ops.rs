@@ -2,12 +2,14 @@
 //! `$REGENT_HOME/artifacts/<slug>/…` for the desktop Artifacts window. The
 //! webview has no filesystem access, so `artifacts.get` inlines small text and
 //! images (base64 data URI) and otherwise returns an absolute path the UI opens
-//! externally. `artifacts.delete` removes either one file or one whole
-//! top-level run (slug folder) the user picked — never a traversal target,
-//! never a directory nested deeper than a slug. All three are gated by the
-//! same canonicalized within-root check as `attachment.put`.
+//! externally. `artifacts.delete` removes either one file, one whole
+//! top-level run (slug folder) or one whole Create project the user picked —
+//! never a traversal target, never the root, never a folder inside a run. All
+//! three are gated by the same canonicalized within-root check as
+//! `attachment.put`.
 
 use super::Dispatcher;
+pub(super) use super::artifacts_mime::{classify_kind, guess_mime};
 use super::attachment_ops::attachment_within_root;
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
 use base64::Engine;
@@ -72,8 +74,18 @@ pub(super) fn artifacts_root() -> PathBuf {
 /// could only be found in Explorer — which is exactly what happened to every
 /// PDF written before documents were grouped per session.
 pub(super) fn list_artifacts(root: &Path) -> Value {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return json!([]);
+    let mut slugs = groups(root, "");
+    slugs.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    Value::Array(slugs.into_iter().map(|(_, value)| value).collect())
+}
+
+/// One group per folder (or loose file) in `dir`, named `<prefix><name>`.
+/// The Create store lists one group per project, and the chat platforms'
+/// area (`chat/`, critic I1) lists its own runs and projects the same way.
+fn groups(dir: &Path, prefix: &str) -> Vec<(f64, Value)> {
+    use super::artifacts_create::{CREATE_DIR, create_groups};
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
     };
     let mut slugs: Vec<(f64, Value)> = Vec::new();
     for entry in entries.flatten() {
@@ -84,46 +96,35 @@ pub(super) fn list_artifacts(root: &Path) -> Value {
         if name.starts_with('.') {
             continue;
         }
-        let created_at = dir_mtime(&path);
+        let (rel, created_at) = (format!("{prefix}{name}"), dir_mtime(&path));
         if path.is_file() {
             // Its own entry, named after the file — no invented group label,
-            // and `rel` is the bare name, which `artifacts.get`/`delete`
+            // and `rel` is the plain path, which `artifacts.get`/`delete`
             // already resolve.
             let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let file = json!({"name": name, "rel": rel, "bytes": bytes, "kind": classify_kind(&name), "changed_at": created_at});
             slugs.push((
                 created_at,
-                json!({
-                    "name": name,
-                    "created_at": created_at,
-                    "files": [{
-                        "name": name,
-                        "rel": name,
-                        "bytes": bytes,
-                        "kind": classify_kind(&name),
-                    }],
-                }),
+                json!({"name": rel, "created_at": created_at, "files": [file]}),
             ));
-            continue;
+        } else if path.is_dir() && name == CREATE_DIR {
+            slugs.extend(create_groups(&path, &rel));
+        } else if path.is_dir() && prefix.is_empty() && name == regent_tools::CHAT_ARTIFACTS {
+            slugs.extend(groups(&path, &format!("{rel}/")));
+        } else if path.is_dir() {
+            let files = list_files(&path, &rel);
+            slugs.push((
+                created_at,
+                json!({"name": rel, "created_at": created_at, "files": files}),
+            ));
         }
-        if !path.is_dir() {
-            continue;
-        }
-        slugs.push((
-            created_at,
-            json!({
-                "name": name,
-                "created_at": created_at,
-                "files": list_files(&path, &name),
-            }),
-        ));
     }
-    slugs.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    Value::Array(slugs.into_iter().map(|(_, value)| value).collect())
+    slugs
 }
 
 /// Files directly inside one slug dir (dotfiles and subdirs skipped), each as
-/// `{name, rel, bytes, kind}`, sorted by name for a stable order.
-fn list_files(dir: &Path, slug: &str) -> Value {
+/// `{name, rel, bytes, kind, changed_at}`, sorted by name for a stable order.
+pub(super) fn list_files(dir: &Path, slug: &str) -> Value {
     let mut files: Vec<Value> = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Value::Array(files);
@@ -142,6 +143,7 @@ fn list_files(dir: &Path, slug: &str) -> Value {
             "rel": format!("{slug}/{name}"),
             "bytes": bytes,
             "kind": classify_kind(&name),
+            "changed_at": dir_mtime(&path),
         }));
     }
     files.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
@@ -159,7 +161,7 @@ pub(super) fn get_artifact(root: &Path, rel: &str) -> Result<Value, String> {
     let abs = candidate
         .canonicalize()
         .map_err(|error| error.to_string())?;
-    let kind = classify_kind(rel);
+    let mut kind = classify_kind(rel);
     let mut out = json!({
         "path": rel,
         "abs": abs.display().to_string(),
@@ -167,7 +169,19 @@ pub(super) fn get_artifact(root: &Path, rel: &str) -> Result<Value, String> {
         "kind": kind,
     });
     let len = std::fs::metadata(&abs).map(|m| m.len()).unwrap_or(u64::MAX);
-    if kind == "text" && len <= MAX_TEXT_BYTES {
+    // Any other small file is text when its bytes say so (no NUL, valid
+    // UTF-8): .php, .java, .sql, Dockerfile… An extension list missed them.
+    if kind == "other"
+        && len <= MAX_TEXT_BYTES
+        && let Ok(bytes) = std::fs::read(&abs)
+        && !bytes.contains(&0)
+        && let Ok(text) = String::from_utf8(bytes)
+    {
+        kind = "text";
+        out["kind"] = json!(kind);
+        out["mime"] = json!("text/plain");
+        out["text"] = Value::String(text);
+    } else if kind == "text" && len <= MAX_TEXT_BYTES {
         if let Ok(bytes) = std::fs::read(&abs) {
             out["text"] = Value::String(String::from_utf8_lossy(&bytes).into_owned());
         }
@@ -181,10 +195,10 @@ pub(super) fn get_artifact(root: &Path, rel: &str) -> Result<Value, String> {
 }
 
 /// Resolve `rel` under `root` (traversal-safe) and remove it: a file is
-/// removed on its own, and a top-level slug directory (`rel` has no `/`) is
-/// removed whole. A directory nested inside a slug is refused — the caller
-/// never gets to widen this into an arbitrary recursive delete, only "one
-/// file" or "one whole run".
+/// removed on its own, and a folder only when it is one whole run (a direct
+/// child of the root or of `chat/`) or one whole Create project (a direct
+/// child of `create/` or `chat/create/`). The caller never gets to widen this
+/// into an arbitrary recursive delete, only "one file" or "one whole run".
 pub(super) fn delete_artifact(root: &Path, rel: &str) -> Result<(), String> {
     let candidate = root.join(rel);
     if !attachment_within_root(root, &candidate) {
@@ -194,10 +208,7 @@ pub(super) fn delete_artifact(root: &Path, rel: &str) -> Result<(), String> {
         .canonicalize()
         .map_err(|error| error.to_string())?;
     if abs.is_dir() {
-        if rel.contains('/') || rel.contains('\\') {
-            return Err("only a top-level artifact folder can be removed".to_owned());
-        }
-        return std::fs::remove_dir_all(&abs).map_err(|error| error.to_string());
+        return super::artifacts_create::delete_folder(root, &abs);
     }
     if !abs.is_file() {
         return Err("not a file".to_owned());
@@ -205,58 +216,13 @@ pub(super) fn delete_artifact(root: &Path, rel: &str) -> Result<(), String> {
     std::fs::remove_file(&abs).map_err(|error| error.to_string())
 }
 
-/// Classify a file name by extension into the three viewer buckets.
-pub(super) fn classify_kind(name: &str) -> &'static str {
-    match extension(name).as_str() {
-        "md" | "markdown" | "txt" | "json" | "csv" | "log" | "toml" | "yaml" | "yml" | "rs"
-        | "ts" | "tsx" | "js" | "py" | "html" | "css" | "xml" | "sh" => "text",
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" => "image",
-        _ => "other",
-    }
-}
-
-/// Best-effort MIME from extension; unknown types fall back to octet-stream.
-pub(super) fn guess_mime(name: &str) -> &'static str {
-    match extension(name).as_str() {
-        "md" | "markdown" => "text/markdown",
-        "txt" | "log" => "text/plain",
-        "json" => "application/json",
-        "csv" => "text/csv",
-        "toml" => "application/toml",
-        "yaml" | "yml" => "application/yaml",
-        "html" => "text/html",
-        "css" => "text/css",
-        "xml" => "application/xml",
-        "js" => "text/javascript",
-        "rs" | "ts" | "tsx" | "py" | "sh" => "text/plain",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "bmp" => "image/bmp",
-        "pdf" => "application/pdf",
-        _ => "application/octet-stream",
-    }
-}
-
-/// Lowercased final extension of `name` (empty when it has none). `docx.pdf`
-/// resolves to `pdf`, matching how the shell would open it.
-fn extension(name: &str) -> String {
-    Path::new(name)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-}
-
 /// The final path component as an owned `String`, or `None` if not valid UTF-8.
 fn file_name_str(path: &Path) -> Option<String> {
     path.file_name().and_then(|n| n.to_str()).map(str::to_owned)
 }
 
-/// Directory mtime as f64 epoch seconds (0.0 when unavailable).
-fn dir_mtime(path: &Path) -> f64 {
+/// Mtime of a folder or file as f64 epoch seconds (0.0 when unavailable).
+pub(super) fn dir_mtime(path: &Path) -> f64 {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()

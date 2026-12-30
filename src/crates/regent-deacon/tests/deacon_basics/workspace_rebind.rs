@@ -10,8 +10,13 @@
 //! call rather than by inspecting the context, because what the model can read
 //! is the only form of the claim worth making.
 
+use crate::chat_rig::rig;
 use crate::helpers::{ScriptedProvider, make_session_manager};
+use regent_deacon::{Dispatcher, RpcRequest};
 use regent_kernel::ChatMessage;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
 use tempfile::TempDir;
 
 fn read_file_call(id: &str, path: &std::path::Path) -> regent_providers::ChatResponse {
@@ -65,10 +70,7 @@ async fn rebinding_moves_what_the_model_can_read() {
         // …and the new repo's file must be reachable.
         read_file_call("r3", &file_in_b),
         ScriptedProvider::text_reply("read B"),
-        // Spare replies. The refused read is a FAILED tool call, and a failed
-        // call earns one full-catalog retry (`RetryState::error_recovery_
-        // attempted`) — a real recovery path, so the script has to feed it
-        // rather than the test pretending turns cost exactly two calls.
+        // Spare replies: the test isn't about how many calls a turn takes.
         ScriptedProvider::text_reply("spare"),
         ScriptedProvider::text_reply("spare"),
         ScriptedProvider::text_reply("spare"),
@@ -120,4 +122,66 @@ async fn rebinding_moves_what_the_model_can_read() {
         fresh.iter().any(|r| r.contains("B CONTENTS")),
         "the newly picked repo must be readable — got {fresh:?}"
     );
+}
+
+/// A turn holds its agent until it ends, and requests are read one at a time:
+/// waiting for that agent held back everything behind this request, Stop and
+/// the answer to the turn's own approval card included.
+#[tokio::test]
+async fn a_folder_opens_while_an_answer_runs_and_counts_from_the_next_one() {
+    let other = TempDir::new().unwrap();
+    let file = other.path().join("only-in-b.txt");
+    std::fs::write(&file, "B CONTENTS").unwrap();
+    let chat = rig(
+        vec![
+            ScriptedProvider::text_reply("first"),
+            read_file_call("r1", &file),
+            ScriptedProvider::text_reply("read B"),
+        ],
+        &[],
+    );
+    let sid = chat.chat().await;
+    let first = tokio::spawn({
+        let (sm, sid) = (Arc::clone(&chat.sm), sid.clone());
+        async move { sm.run_turn(&sid, "take your time").await.map(drop) }
+    });
+    chat.asked().await;
+
+    // Picked wrong, then right: the last one counts.
+    let opening = async {
+        chat.sm.rebind_workspace(&sid, chat.dir.path()).await?;
+        chat.sm.rebind_workspace(&sid, other.path()).await
+    };
+    let bound = tokio::time::timeout(Duration::from_secs(5), opening)
+        .await
+        .expect("opening a folder never waits for the answer that runs")
+        .unwrap();
+    assert_eq!(chat.sm.workspace_root(&sid).await, bound);
+
+    chat.go(3);
+    first.await.unwrap().unwrap();
+    chat.sm.run_turn(&sid, "read the file in B").await.unwrap();
+    let read = tool_results(&chat.sm, &sid);
+    assert!(read.iter().any(|r| r.contains("B CONTENTS")), "{read:?}");
+}
+
+/// The files show at once, however long git takes in that folder.
+#[tokio::test]
+async fn git_never_holds_back_the_file_list() {
+    let chat = rig(vec![], &[]);
+    let sid = chat.chat().await.to_string();
+    let (tx, mut out) = tokio::sync::mpsc::unbounded_channel();
+    let owner = Dispatcher::new(Arc::clone(&chat.sm), tx);
+    for (id, method) in [(1, "git.status"), (2, "git.diff"), (3, "workspace.tree")] {
+        let params = json!({"session_id": sid});
+        let asked = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let asked: RpcRequest = serde_json::from_value(asked).unwrap();
+        owner.handle(asked).await;
+    }
+    let mut answered = Vec::new();
+    while answered.len() < 3 {
+        let line: Value = serde_json::from_str(&out.recv().await.unwrap()).unwrap();
+        answered.extend(line["id"].as_i64());
+    }
+    assert_eq!(answered[0], 3, "the file list comes first: {answered:?}");
 }

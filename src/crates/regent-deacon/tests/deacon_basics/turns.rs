@@ -196,7 +196,7 @@ async fn dispatcher_backfill_titles_names_untitled_exchange() {
     assert_eq!(report.skipped, 0);
     assert_eq!(report.remaining, 0);
 
-    let usage = sm.insights().unwrap();
+    let usage = sm.store_handle().insights().unwrap();
     assert_eq!(usage.input_tokens, 20, "turn plus title input is accounted");
     assert_eq!(
         usage.output_tokens, 10,

@@ -14,11 +14,12 @@
 //! documented surface; the mapping is centralized in `call`/`extract_image_b64`
 //! so it is a one-line fix if a driver version differs.
 
-use super::{ActOutput, Action, ComputerBackend};
+use super::{ActOutput, Action, ClickKind, ComputerBackend};
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use regent_kernel::RegentError;
+use regent_kernel::helper::helper;
 use serde_json::{Value, json};
 
 /// The cua-driver binary (overridable via `REGENT_CUA_DRIVER_CMD`).
@@ -36,23 +37,40 @@ pub struct CuaBackend;
 
 #[async_trait]
 impl ComputerBackend for CuaBackend {
+    // UNVERIFIED: whether cua-driver's `click` takes physical pixels or
+    // DPI-scaled logical ones on Windows. `act` passes x,y through unchanged,
+    // so its own screenshot (the space its clicks were built for) is what the
+    // model is shown, not the native capture; if the driver turns out to use
+    // physical pixels this can return to `true` and use the sharper capture.
+    fn native_pixels(&self) -> bool {
+        false
+    }
+
     async fn act(&self, action: &Action) -> Result<ActOutput, RegentError> {
+        if let Some(message) = super::kept::refusal(action) {
+            return Err(tool_err(message));
+        }
         if matches!(
             action,
             Action::ListWindows
+                | Action::Open { .. }
                 | Action::FocusWindow { .. }
                 | Action::CloseWindow { .. }
                 | Action::ListTabs { .. }
                 | Action::SelectTab { .. }
                 | Action::CloseTab { .. }
+                | Action::Resize { .. }
+                | Action::Place { .. }
+                | Action::Level { .. }
+                | Action::Set { .. }
+                | Action::Show { .. }
         ) {
             if cfg!(windows) {
                 return super::PowerShellBackend::default().act(action).await;
             }
-            // Title-addressed tab control needs per-OS UI automation (UIA);
-            // elsewhere fall back to the cross-platform keys, which every
-            // browser honours: focus the window, then `key` cmd+w / ctrl+w to
-            // close the active tab, or ctrl+tab / ctrl+shift+tab to switch.
+            // Tabs by title need per-OS UI automation (UIA); elsewhere the
+            // keys every browser honours have to do: cmd+w / ctrl+w to close
+            // the active tab, ctrl+tab / ctrl+shift+tab to switch.
             return Err(tool_err(
                 "target-addressed window/tab actions currently require Windows; on this OS \
                  focus the window and use the `key` action (close: cmd+w or ctrl+w; switch: \
@@ -62,15 +80,42 @@ impl ComputerBackend for CuaBackend {
         }
         let (tool, args) = match action {
             Action::Screenshot => ("screenshot", json!({"format": "png"})),
-            Action::Click { x, y } => ("click", json!({"x": x, "y": y, "button": "left"})),
-            Action::Type { text } => ("type_text", json!({"text": text})),
-            Action::Key { combo } => ("hotkey", json!({"keys": combo})),
+            Action::Click {
+                x,
+                y,
+                kind: ClickKind::LEFT,
+            } => ("click", json!({"x": x, "y": y, "button": "left"})),
+            // Which tools and arguments the driver wants for these is unverified.
+            Action::Click { .. }
+            | Action::Scroll { .. }
+            | Action::Drag { .. }
+            | Action::Trace { .. } => {
+                return Err(tool_err(format!(
+                    "{} needs the native Windows backend; use the keyboard instead \
+                     (pagedown, shift+f10 for a context menu)",
+                    action.label()
+                )));
+            }
+            Action::Type { text, .. } => ("type_text", json!({"text": text})),
+            Action::Key { combo, hold_ms: 0 } => ("hotkey", json!({"keys": combo})),
+            Action::Key { .. } => {
+                return Err(tool_err(format!(
+                    "{} needs the native Windows backend",
+                    action.label()
+                )));
+            }
             Action::ListWindows
+            | Action::Open { .. }
             | Action::FocusWindow { .. }
             | Action::CloseWindow { .. }
             | Action::ListTabs { .. }
             | Action::SelectTab { .. }
-            | Action::CloseTab { .. } => unreachable!("handled above"),
+            | Action::CloseTab { .. }
+            | Action::Resize { .. }
+            | Action::Place { .. }
+            | Action::Level { .. }
+            | Action::Set { .. }
+            | Action::Show { .. } => unreachable!("handled above"),
         };
         let result = call(tool, &args).await?;
         match action {
@@ -98,7 +143,7 @@ impl ComputerBackend for CuaBackend {
                         .into(),
                 )),
             },
-            Action::Click { x, y } => Ok(ActOutput {
+            Action::Click { x, y, .. } => Ok(ActOutput {
                 note: format!("clicked ({x},{y}) via cua-driver"),
                 image_path: None,
             }),
@@ -106,16 +151,11 @@ impl ComputerBackend for CuaBackend {
                 note: "typed via cua-driver".into(),
                 image_path: None,
             }),
-            Action::Key { combo } => Ok(ActOutput {
+            Action::Key { combo, .. } => Ok(ActOutput {
                 note: format!("pressed {combo} via cua-driver"),
                 image_path: None,
             }),
-            Action::ListWindows
-            | Action::FocusWindow { .. }
-            | Action::CloseWindow { .. }
-            | Action::ListTabs { .. }
-            | Action::SelectTab { .. }
-            | Action::CloseTab { .. } => unreachable!("handled above"),
+            _ => unreachable!("handled above"),
         }
     }
 }
@@ -130,14 +170,11 @@ fn tool_err(message: String) -> RegentError {
 /// Invoke `cua-driver call <tool> <json>` and parse stdout as JSON (or wrap
 /// plain text). A missing binary maps to the install hint.
 async fn call(tool: &str, args: &Value) -> Result<Value, RegentError> {
-    let mut cmd = tokio::process::Command::new(driver_cmd());
+    let mut cmd = tokio::process::Command::from(helper(driver_cmd()));
     cmd.arg("call").arg(tool).arg(args.to_string());
     // A stopped turn drops this future; the driver call must not outlive it
     // (the same runaway-typing hole as the PowerShell backend).
     cmd.kill_on_drop(true);
-    // CREATE_NO_WINDOW — no console flash/focus steal under a hidden deacon.
-    #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000);
     let output = cmd.output().await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             tool_err(INSTALL_HINT.to_owned())

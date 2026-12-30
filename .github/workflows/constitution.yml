@@ -1,0 +1,39 @@
+# Nobody changes Regent's constitution on GitHub (ADR-028). `main` takes a commit
+# only when this check has passed: the text and the code that locks it into every
+# prompt must have the fingerprint kept in the repository's settings
+# (CONSTITUTION_SHA256), which only the owner can change.
+# For a pull request GitHub runs this file as it is on `main`, so the request
+# can't switch it off. That event may use the repository's rights: this job has
+# none but reading, and never runs anything from the request.
+name: constitution
+
+on:
+  push:
+  pull_request_target:
+
+permissions:
+  contents: read
+
+jobs:
+  untouched:
+    name: constitution is untouched
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          LOCKED: ${{ vars.CONSTITUTION_SHA256 }}
+        run: |
+          set -euo pipefail
+          folder=src/crates/regent-kernel
+          for file in prompts/constitution.md src/constitution/lock.rs src/constitution/mod.rs; do
+            gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/$folder/$file?ref=$COMMIT"
+          done | sha256sum | cut -d' ' -f1 > now
+          if [ "$(cat now)" != "$LOCKED" ]; then
+            echo "::error::This changes Regent's constitution or its lock, and that isn't open to change."
+            exit 1
+          fi
+          echo "The constitution is as the owner wrote it."

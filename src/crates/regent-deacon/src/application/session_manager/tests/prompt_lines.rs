@@ -1,7 +1,7 @@
 //! Unit tests for `prompt_lines` — the Tier-1 ceiling and its trim
 //! (extracted for the file-size rule; same module tree via #[path]).
 
-use super::{TIER1_CEILING_BYTES, cap_tier1};
+use super::{TIER1_CEILING_BYTES, cap_tier1, folder_line};
 use crate::domain::ledger::{Segment, Tier};
 use regent_graph::GraphMemory;
 use regent_skills::{SKILLS_INDEX_HOOK_BYTES, SKILLS_INDEX_MAX};
@@ -24,8 +24,8 @@ const PERSONA_HEADING_CHARS: usize = 400;
 /// own constants rather than trusted.
 ///
 /// The comment used to claim personas cost 28k against a 36,000 ceiling. They
-/// cost 36,000 — `persona_budget` grants constitution 12k, soul 8k, about 6k
-/// and 2k to each of the five facets — so a persona written to exactly the
+/// cost 36,000 — the constitution up to 12k with the owner's additions, soul 8k,
+/// about 6k and 2k to each of the five facets — so a persona written to exactly the
 /// limit the write gate advertises filled Tier 1 by itself, and `cap_tier1`
 /// then deleted the skills index and the memory block with no marker and no
 /// log. Nobody would have connected "Regent forgot everything" to a persona
@@ -47,6 +47,7 @@ fn the_tier1_ceiling_covers_every_store_budget_at_once() {
     )
     .map(|key| persona_budget(&key))
     .sum::<usize>()
+        + regent_kernel::constitution::constitution_block().len()
         + PERSONA_HEADING_CHARS;
 
     // Graph budgets live in `GraphMemory::new`, not in a constant, and the
@@ -136,4 +137,15 @@ fn tier1_ceiling_trims_from_the_end_and_spares_tier0() {
     // Under the ceiling nothing changes.
     let untouched = cap_tier1(vec![Segment::tier1("persona", "p".repeat(100))]);
     assert_eq!(untouched[0].text.len(), 100);
+}
+
+#[test]
+fn a_session_is_told_its_folder_as_the_user_would_write_it() {
+    let line = folder_line(std::path::Path::new(r"\\?\Z:\work"));
+    let begins = "\n\nThis session works in the folder Z:\\work (not in a git project), unless";
+    assert!(line.starts_with(begins), "{line}");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let below = dir.path().join("src");
+    assert!(folder_line(&below).contains("(part of a git project)"));
 }

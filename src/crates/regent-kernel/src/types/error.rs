@@ -17,8 +17,8 @@ pub enum RegentError {
     #[error("tool failure ({tool}): {message}")]
     Tool { tool: String, message: String },
 
-    /// Persistence failure.
-    #[error("store failure: {0}")]
+    /// Persistence failure. People read these ("skill not found").
+    #[error("{0}")]
     Store(String),
 
     /// The iteration budget was exhausted before a final response.

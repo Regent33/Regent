@@ -1,7 +1,9 @@
 // Non-React plumbing for the composer's push-to-talk mic: browser
 // SpeechRecognition typings, MediaRecorder helpers, and the transcription
 // call to the local voice server. WAV encoding lives in wavEncode.ts.
+import { t } from '@/shared/i18n/t';
 import { ensureVoiceServer, SPEECH_URL } from '@/shared/infrastructure/voice/ensure';
+import { voiceToken } from '@/shared/infrastructure/voice/token';
 import { blobToWav } from '@/features/chat/data/wavEncode';
 
 export const MAX_RECORDING_MS = 60_000;
@@ -82,7 +84,7 @@ async function errorMessage(res: Response): Promise<string> {
     // Fall through to text/status below.
   }
   const text = await res.text().catch(() => '');
-  return text.trim() || `Speech transcription failed (${res.status})`;
+  return text.trim() || t().chat.composer.micProblems.transcribe(res.status);
 }
 
 export async function transcribe(blob: Blob): Promise<string> {
@@ -93,6 +95,7 @@ export async function transcribe(blob: Blob): Promise<string> {
 
   const res = await fetch(`${SPEECH_URL}/v1/audio/transcriptions`, {
     method: 'POST',
+    headers: { 'x-call-token': await voiceToken() },
     body: form,
     signal: AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS),
   });

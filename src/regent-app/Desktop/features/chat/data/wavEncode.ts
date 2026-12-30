@@ -1,4 +1,6 @@
 // Recorded-audio → 16 kHz mono WAV for the transcription endpoint.
+import { t } from '@/shared/i18n/t';
+
 export const TARGET_SAMPLE_RATE = 16_000;
 
 export function audioContextCtor(): typeof AudioContext | undefined {
@@ -47,7 +49,7 @@ export function encodeWav(audio: AudioBuffer): ArrayBuffer {
 
 export async function blobToWav(blob: Blob): Promise<ArrayBuffer> {
   const Ctor = audioContextCtor();
-  if (Ctor === undefined) throw new Error('Audio decoding is not available in this webview.');
+  if (Ctor === undefined) throw new Error(t().chat.composer.micProblems.decode);
   const ctx = new Ctor();
   try {
     const bytes = await blob.arrayBuffer();

@@ -44,6 +44,7 @@ fn due_job() -> CronJob {
         schedule: Schedule::Every { seconds: 3_600 },
         prompt: "summarise the day".into(),
         enabled: true,
+        run_once: false,
         last_run_at: None,
         next_run_at: 0.0,
         created_at: 0.0,
@@ -142,6 +143,8 @@ async fn a_run_that_completes_in_time_is_recorded_with_its_caveat() {
     scheduler.tick(1.0).await.unwrap();
 
     assert!(ledger.live().is_empty(), "the attempt is closed");
+    // It was announced as "job_18ef05e4986a…" (blind test, 2026-12-30).
+    assert_eq!(ledger.recent_finished(1)[0].label, "nightly digest");
     let note = ledger.updates();
     assert!(note.contains("finished"), "the report is carried: {note}");
     assert!(

@@ -3,13 +3,27 @@
 //! the field layout; `turn` owns the run loop. Compression and post-turn
 //! review live in `lifecycle`/`review` (also `impl Agent`).
 
+mod ahead;
+mod between_steps;
+mod command;
+mod context_notes;
+mod early_tools;
+mod head_start;
+mod outside;
+mod prefetch;
+mod record;
 mod resume;
+mod rewind;
 mod telemetry;
 mod turn;
 
-pub use telemetry::TurnTimings;
+pub use between_steps::{ProviderRefresh, Said, StepGate};
+pub use head_start::Heard;
+pub use rewind::Back;
+pub use {context_notes::ContextNotes, early_tools::EarlyTools, telemetry::TurnTimings};
 
 use crate::domain::config::AgentConfig;
+use crate::domain::prompts::SystemPrompt;
 use regent_kernel::{RegentError, SessionId, Transcript};
 use regent_providers::ChatProvider;
 use regent_store::Store;
@@ -18,8 +32,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use tokio_util::sync::CancellationToken;
 
-/// Sink for streamed assistant-text deltas — the deacon forwards each
-/// fragment to the UI as a `message.delta` notification.
+/// Streamed assistant-text deltas; the deacon sends each as `message.delta`.
 pub type DeltaSink = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct Agent {
@@ -30,71 +43,66 @@ pub struct Agent {
     pub(crate) config: AgentConfig,
     pub(crate) session_id: SessionId,
     pub(crate) transcript: Transcript,
-    /// Frozen at construction — never rebuilt mid-conversation. The sole
-    /// exception is the compression session-split (`maybe_compress`), which
-    /// starts a child session rather than mutating this one.
-    pub(crate) system_prompt: String,
+    /// Always carries the constitution: its type can't be made without it.
+    /// Frozen at construction; only a compression split starts a child session
+    /// with a new one.
+    pub(crate) system_prompt: SystemPrompt,
     pub(crate) cancel: CancellationToken,
     /// Model calls made by the current/last turn (reproducibility ledger).
     pub(crate) turn_api_calls: u32,
+    /// Tokens of the current/last turn and of the agents it started: for the
+    /// limit, and shown to the owner. An agent counts with its turn.
+    pub(crate) spent: crate::application::delegation::share::Spent,
     /// Gap L2: the current/last turn hit its budget and ended with a wrap-up
     /// summary — the turns ledger records `budget_exhausted` even though the
     /// turn returns `Ok`.
     pub(crate) last_turn_budget_exhausted: bool,
-    /// Gap C4 circuit breaker: a compression pass failed to bring the estimate
-    /// back under threshold, so further passes would loop session-splits for
-    /// nothing. Once open it stays open for the session.
+    /// Gap C4 circuit breaker: a compression pass did not get back under the
+    /// threshold, so more would only split sessions. Open for the whole session.
     pub(crate) compression_broken: bool,
-    /// Prompt/completion tokens summed across the current/last turn's model
-    /// calls — surfaced post-turn so the status bar can show a context meter.
-    pub(crate) last_turn_input_tokens: u32,
-    pub(crate) last_turn_output_tokens: u32,
-    /// False when any successful provider response in the turn omitted usage.
-    /// Totals remain the sum of reported calls; callers must not present them
-    /// as complete while this flag is false.
-    pub(crate) last_turn_usage_complete: bool,
-    /// Provider-reported prompt tokens for the final model request in the turn.
-    /// This is an observed request size, unlike `context_usage()` which
-    /// estimates what the next request would carry.
+    /// Prompt tokens the provider reported for the turn's final model request
+    /// (`context_usage()` estimates the next one).
     pub(crate) last_request_input_tokens: Option<u32>,
-    /// SPL P2 (§3.3): provider-reported prompt-cache usage summed across the
-    /// current/last turn's model calls. `None` when no call reported cache
-    /// activity (non-caching provider) — additive passthrough to `turn.complete`.
+    /// The same turn's prompt-cache use, as reported. `None`: no call did.
     pub(crate) last_turn_cache_read: Option<u32>,
     pub(crate) last_turn_cache_write: Option<u32>,
-    /// Optional graph memory — episode capture on compression. The memory
-    /// tools themselves are wired through the catalog, not through here.
+    /// Episode capture on compression; the memory tools come from the catalog.
     pub(crate) graph: Option<Arc<regent_graph::GraphMemory>>,
     /// Optional learning loop (post-turn background review fork).
     pub(crate) review: Option<Arc<crate::application::review::ReviewSetup>>,
+    /// Transcript length at the last episode: the idle sweep asks each minute.
+    pub(crate) episode_len: usize,
     pub(crate) review_handle: Option<tokio::task::JoinHandle<()>>,
     /// Transcript length already covered by a spawned review — reviews batch
     /// and see only messages past this mark (see `review.rs`).
     pub(crate) reviewed_len: Arc<AtomicUsize>,
     /// Highest transcript length already queued for review.
     pub(crate) review_scheduled_len: Arc<AtomicUsize>,
-    /// Serializes queued review jobs so a later snapshot can trim the range a
-    /// preceding successful job already committed.
+    /// One review job at a time, so a later one trims what is already committed.
     pub(crate) review_gate: Arc<tokio::sync::Mutex<()>>,
-    /// Optional sink for streamed assistant-text deltas (live UI). When set,
-    /// the turn uses the provider's streaming path.
+    /// Live UI sink for streamed text; when set, the turn streams.
     pub(crate) delta_sink: Option<DeltaSink>,
-    /// SPL P2/P3 cache-reset seam. Records why the current/last turn busted the
-    /// provider cache — set to `"pruning"` when tool-result pruning (§3.8)
-    /// rewrites Tier-2 history. P2's `cache_reset` attribution plumbing (built
-    /// concurrently in regent-deacon/regent-agent) reads this at turn end. This
-    /// is the single recording point, deliberately NOT a parallel mechanism —
-    /// P2 wires the enum/notification; P3 only fills in the pruning reason.
-    /// P2 adds `routing`/`compaction`/`failover` via `note_cache_reset`, which
-    /// keeps the highest-priority cause when several fire in one turn.
+    /// What went out of an answer that is still being written.
+    pub(crate) half_said: std::sync::Mutex<String>,
+    /// Why this turn lost the provider's cache (`note_cache_reset`: highest wins).
     pub(crate) last_cache_reset: Option<&'static str>,
-    /// Where the current/last turn's wall clock went, read back through
-    /// `last_turn_timings`.
+    /// Where the last turn's wall clock went (`last_turn_timings`).
     pub(crate) timings: TurnTimings,
-    /// SPL P2: a reset reason the deacon stamps BEFORE the turn (a routing-epoch
-    /// provider swap), consumed into `last_cache_reset` at turn start — the one
-    /// cause that originates outside the turn loop. `None` normally.
+    /// The same, stamped by the deacon before the turn (a provider swap).
     pub(crate) pending_cache_reset: Option<&'static str>,
+    /// What code ran ahead of the next turn (see `prefetch`, `ahead`).
+    pub(crate) prefetched: Vec<prefetch::Prefetched>,
+    /// The next turn's answer, asked for early (`head_start`).
+    pub(crate) ahead: head_start::Ahead,
+    /// Request-local notes the deacon adds (`context_notes`).
+    pub(crate) context_notes: ContextNotes,
+    /// Steps done while the model still wrote the others (`early_steps`).
+    pub(crate) ran_early: std::sync::Mutex<turn::early_steps::Ran>,
+    /// Tools the Gatekeeper says this turn needs (`early_tools`).
+    pub(crate) early_tools: EarlyTools,
+    /// What a running turn asks (`between_steps`). `None` normally.
+    pub(crate) provider_refresh: Option<ProviderRefresh>,
+    pub(crate) step_gate: Option<StepGate>,
 }
 
 impl Agent {
@@ -109,14 +117,10 @@ impl Agent {
         config: AgentConfig,
     ) -> Result<Self, RegentError> {
         let session_id = SessionId::generate();
-        let system_prompt = system_prompt.into();
+        let system_prompt = SystemPrompt::new(system_prompt);
         // Adopt the caller's interrupt if it handed one over, else mint one and
-        // hand it down. This is the whole of `interrupt_subagent`: a
-        // `delegate_task` child is built from a clone of the parent's context,
-        // so adopting here links it to the parent's stop without the delegation
-        // code knowing anything about tokens. Previously every child minted a
-        // fresh one and ran its full 50-iteration budget after the user had
-        // already pressed stop.
+        // hand it down: a `delegate_task` child gets a clone of the parent's
+        // context, so adopting here is what stops it with the parent.
         let cancel = tool_context.cancel_token().unwrap_or_default();
         let tool_context = tool_context.with_cancel(cancel.clone());
         store.create_session(
@@ -137,24 +141,31 @@ impl Agent {
             system_prompt,
             cancel,
             turn_api_calls: 0,
+            spent: Default::default(),
             last_turn_budget_exhausted: false,
             compression_broken: false,
-            last_turn_input_tokens: 0,
-            last_turn_output_tokens: 0,
-            last_turn_usage_complete: true,
             last_request_input_tokens: None,
             last_turn_cache_read: None,
             last_turn_cache_write: None,
             graph: None,
             review: None,
             review_handle: None,
+            episode_len: 0,
             reviewed_len: Arc::new(AtomicUsize::new(0)),
             review_scheduled_len: Arc::new(AtomicUsize::new(0)),
             review_gate: Arc::new(tokio::sync::Mutex::new(())),
             delta_sink: None,
+            half_said: std::sync::Mutex::default(),
             last_cache_reset: None,
             timings: TurnTimings::default(),
             pending_cache_reset: None,
+            prefetched: Vec::new(),
+            ahead: head_start::Ahead::default(),
+            context_notes: ContextNotes::default(),
+            ran_early: std::sync::Mutex::default(),
+            early_tools: EarlyTools::default(),
+            provider_refresh: None,
+            step_gate: None,
         })
     }
 
@@ -188,17 +199,15 @@ impl Agent {
         self
     }
 
-    /// Repoints this session's tools at a different tree — the *only* legal
-    /// way to move a live session's workspace.
-    ///
+    /// Repoints this session's tools at a different tree: the *only* legal way
+    /// to move a live session's workspace. What was read so far still counts.
     /// The caller must build `ctx` through the same constructor used at session
     /// birth, so the jail is **recomputed**, never edited: opening a real repo
     /// is what turns the jail on (`should_sandbox`'s `workspace_set` trigger),
     /// and a setter that mutated a root in place would keep an unjailed context
-    /// pointed at the user's actual project. Recomputing means a rebind lands
-    /// exactly the context a new session with that folder would have got.
+    /// pointed at the user's actual project.
     pub fn set_tool_context(&mut self, ctx: ToolContext) {
-        self.tool_context = ctx;
+        self.tool_context = ctx.continuing(&self.tool_context);
     }
 
     #[must_use]
@@ -223,22 +232,8 @@ impl Agent {
         self.tool_context = self.tool_context.clone().with_cancel(self.cancel.clone());
     }
 
-    /// Swaps the provider mid-session so a model/key/config change reaches
-    /// open sessions on their next turn, not just new ones. Costs the cached
-    /// prompt prefix — acceptable for an explicit user switch.
+    /// Swaps the provider (a model/key/config change). Costs the cached prefix.
     pub fn set_provider(&mut self, provider: Arc<dyn ChatProvider>) {
         self.provider = provider;
-    }
-
-    /// ADR-038 P2: one-way light→full profile escalation. Swaps in the FULL
-    /// catalog + prompt the deacon rebuilt and stamps the coming turn's
-    /// `cache_reset: "profile"`. Alongside the compression session-split,
-    /// this is the only sanctioned mid-session prompt change — it happens at
-    /// most once per session and only ever upward (light→full), so it can't
-    /// oscillate the cache.
-    pub fn escalate_profile(&mut self, catalog: Arc<ToolCatalog>, system_prompt: String) {
-        self.catalog = catalog;
-        self.system_prompt = system_prompt;
-        self.pending_cache_reset = Some("profile");
     }
 }

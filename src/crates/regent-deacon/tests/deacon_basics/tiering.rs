@@ -3,7 +3,7 @@
 //! *realizing* it needs a deferred tool) is covered by the post-ship eval;
 //! these tests prove the mechanics: unused tools defer, pinned and
 //! recently-used tools stay resident, and the default model-facing catalog
-//! fits the ≤1.5k-token ceiling. (ADR-038 light-profile routing/escalation
+//! fits the ≤1.5k-token ceiling. (ADR-038 light-profile routing
 //! tests live in light_profile.rs.)
 
 use crate::helpers::{ScriptedProvider, make_session_manager, make_session_manager_with_tools};
@@ -108,11 +108,33 @@ async fn fresh_store_defers_unpinned_and_catalog_fits_the_ceiling() {
     // each deferred tool at a 60-char hook and MOST tools are deferred. Trim
     // that and this ceiling should come DOWN, not up. Next three: kanban 246,
     // session_list 119, file_edit 161.
+    // 2026-10-17: +12 (3.187k) for Butler Point's `point_at`, the owner's
+    // ask. It is deferred, so the cost is its `load_tools` index entry alone.
+    // 2026-10-24: +20 (3.207k) for `read_persona` (A4: reads left
+    // update_persona, whose `get` had no payload to require). Deferred too, so
+    // again only its index entry.
+    // 2026-11-03: +19 (3.226k) for `setup_rea` (Part B, the approval-gated
+    // REA install). Deferred, so again only its index entry: the first 60
+    // characters of its description, whatever they say.
+    // 2026-11-09: +50 (3.280k) for `render_video`, `edit_video` and
+    // `setup_ffmpeg` (Part C, video). All three are deferred, so again only
+    // their index entries (about 17 tokens each) in `load_tools`.
+    // 2026-11-12: +30 (3.320k) for `create_project` and `export_project`
+    // (Part D, Regent Create). Deferred too: two more index entries.
+    // 2026-11-27: +60 (3.380k) for `setup_matting`, `setup_sounds` and
+    // `find_sounds` (Part D2, clips and sound). Deferred: three index entries.
+    // 2026-12-25: +110 (3.490k) for faster computer use: `say` on `play`,
+    // `open_url` and `computer_use` (21 each) saves a whole second model call,
+    // and windows by name instead of `list_windows` first saves another.
+    // 2026-12-28: +230 (3.720k) for `computer_use`: `set` with two worked
+    // examples, formatted text, writing by hand. Without the examples the model
+    // clicked and pressed letters: a form took 14 s and now 5, a mail came out
+    // wrong and is right in 3.3 (docs/plans/regent-anywhere-vs-skydive.md).
     let v: Value = serde_json::from_str(&defs_json).unwrap();
     let total: usize = v.as_array().unwrap().iter().map(wire_tokens).sum();
     assert!(
-        total <= 3_175,
-        "model-facing catalog is {total} tokens (> 3.175k): {names:?}"
+        total <= 3_720,
+        "model-facing catalog is {total} tokens (> 3.72k): {names:?}"
     );
 }
 
@@ -141,6 +163,8 @@ fn default_deferred_names_match_registered_core_tools() {
         "weather",
         "world_time",
         "image_generation",
+        "video_generation",
+        "audio_generation",
         "video_analyze",
         "control_app",
         "read_document",
@@ -189,128 +213,5 @@ async fn recorded_use_promotes_a_tool_back_into_the_catalog() {
     assert!(!names.contains(&"background_task".to_owned()));
 }
 
-// ADR-038 P0(b): `fixed_prefix_for` renders the `light` candidate profile —
-// everything outside its minimal pinned set defers, regardless of use
-// history — without touching a real session's catalog. These use the same
-// `make_session_manager`/`ScriptedProvider` fixture as the tiering tests
-// above (the unit-test module in `session_manager/build_tests.rs` has no DB/
-// skills/provider fixture of its own to build a real catalog from).
-#[tokio::test]
-async fn light_profile_defs_are_strictly_smaller_than_full() {
-    let dir = TempDir::new().unwrap();
-    let provider = ScriptedProvider::with(vec![]);
-    let (sm, _rx) = make_session_manager(&dir, provider);
-    sm.install_admin(regent_deacon::AdminDeps::default());
-
-    let (_full_prompt, full_defs) = sm.fixed_prefix_for(false).await.unwrap();
-    let (_light_prompt, light_defs) = sm.fixed_prefix_for(true).await.unwrap();
-
-    assert!(
-        light_defs.len() < full_defs.len(),
-        "light defs ({}) must be strictly smaller than full defs ({})",
-        light_defs.len(),
-        full_defs.len()
-    );
-    let light_names = visible_names(&light_defs);
-    for pinned in [
-        "memory_search",
-        "session_search",
-        "current_time",
-        "skill_view",
-    ] {
-        assert!(
-            light_names.contains(&pinned.to_owned()),
-            "{pinned} stays resident in light: {light_names:?}"
-        );
-    }
-    // The config-level safety valve (read_file/terminal/…) is NOT the light
-    // profile's pinned set — those defer under light even though they never
-    // defer under full.
-    for full_only_pinned in ["read_file", "terminal", "web_search", "apply_patch"] {
-        assert!(
-            !light_names.contains(&full_only_pinned.to_owned()),
-            "{full_only_pinned} should defer under light: {light_names:?}"
-        );
-    }
-}
-
-// P0 is measurement-only: the light candidate's SYSTEM_PROMPT + ledger bytes
-// must be byte-identical to full's — only the tool-definitions payload
-// shrinks. A regression here means `light` silently started trimming a
-// protected block, which ADR-038 explicitly forbids.
-#[tokio::test]
-async fn light_profile_prompt_is_the_header_plus_full_bytes() {
-    let dir = TempDir::new().unwrap();
-    let provider = ScriptedProvider::with(vec![]);
-    let (sm, _rx) = make_session_manager(&dir, provider);
-    sm.install_admin(regent_deacon::AdminDeps::default());
-
-    let (full_prompt, _full_defs) = sm.fixed_prefix_for(false).await.unwrap();
-    let (light_prompt, _light_defs) = sm.fixed_prefix_for(true).await.unwrap();
-
-    // ADR-038 P1: the two profiles must diverge in the FIRST line (implicit-
-    // cache providers route on a hash of ~the first 256 tokens) and nowhere
-    // else in the prompt — light is exactly the one-line header + full's
-    // bytes, so the protected blocks stay verbatim in both.
-    assert_eq!(
-        light_prompt,
-        format!("profile: light\n\n{full_prompt}"),
-        "light must be the Tier-0 profile header + full's exact bytes"
-    );
-}
-
-// `REGENT_COMPUTER_USE` is process-global, while this integration binary runs
-// tests concurrently. Exercise the REAL catalog in isolated child processes so
-// enabling the tool cannot leak into another test's catalog or token ceiling.
-#[tokio::test]
-async fn computer_use_residency_matches_the_enabled_runtime_catalog() {
-    const INNER: &str = "REGENT_TEST_COMPUTER_USE_PROFILE";
-    if let Ok(mode) = std::env::var(INNER) {
-        let dir = TempDir::new().unwrap();
-        let provider = ScriptedProvider::with(vec![]);
-        let mut tools = regent_deacon::ToolsConfig::default();
-        // Simulate an old config that explicitly deferred computer_use. The
-        // direct-automation rule must override it in BOTH prompt profiles.
-        tools.deferred.push("computer_use".to_owned());
-        let (sm, _rx) = make_session_manager_with_tools(&dir, provider, tools);
-        sm.install_admin(regent_deacon::AdminDeps::default());
-
-        let (_, full) = sm.fixed_prefix_for(false).await.unwrap();
-        let (_, light) = sm.fixed_prefix_for(true).await.unwrap();
-        let expected = mode == "enabled";
-        for (profile, defs) in [("full", full), ("light", light)] {
-            assert_eq!(
-                visible_names(&defs)
-                    .iter()
-                    .any(|name| name == "computer_use"),
-                expected,
-                "computer_use presence in the built {profile} catalog must match the runtime flag"
-            );
-        }
-        return;
-    }
-
-    let exe = std::env::current_exe().unwrap();
-    for mode in ["disabled", "enabled"] {
-        let mut command = std::process::Command::new(&exe);
-        command
-            .args([
-                "--exact",
-                "tiering::computer_use_residency_matches_the_enabled_runtime_catalog",
-                "--nocapture",
-            ])
-            .env(INNER, mode);
-        if mode == "enabled" {
-            command.env("REGENT_COMPUTER_USE", "1");
-        } else {
-            command.env_remove("REGENT_COMPUTER_USE");
-        }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "isolated {mode} catalog check failed:\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-}
+#[path = "tiering_profiles.rs"]
+mod profiles;

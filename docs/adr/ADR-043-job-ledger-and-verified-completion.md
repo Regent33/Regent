@@ -57,6 +57,14 @@ attempt's outcome. `max_attempts` is enforced in the same conditional UPDATE.
 The DB carries `CHECK` constraints on every state and fact value, so a bad write
 surfaces instead of being parsed back as `queued`/`unknown`.
 
+**Steering and pausing (2026-12-23)** work like cancelling: `job.steer`,
+`job.pause` and `job.resume` leave a request in the ledger, because whoever asks
+(the CLI, another chat) often runs in another process. The worker looks there
+between its steps, once every tool call it made has its result. While it holds
+still its time limit stops and it keeps its heartbeat, its folder and its slot.
+A pause doesn't survive a restart: what the worker knew was in the process that
+ended, so the job is reported as `Interrupted`, like any running one.
+
 ## Consequences
 
 **No path reaches `Succeeded` today.** That is deliberate, and it is the whole

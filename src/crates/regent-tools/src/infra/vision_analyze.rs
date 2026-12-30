@@ -8,8 +8,11 @@
 //! and returns TEXT — the agent reads the description on its next turn. The
 //! vision model is configured by env (mirrors `web_search`'s provider/key
 //! resolution): `REGENT_VISION_BASE_URL` · `REGENT_VISION_MODEL` ·
-//! `REGENT_VISION_API_KEY` (falls back to `REGENT_API_KEY`).
+//! `REGENT_VISION_API_KEY` (else the key for that host).
 
+use super::vision_backup::{backup_route, first_answer, wait};
+use super::vision_call::ask_route;
+use super::vision_route::{nonempty_env, route_settings};
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
 use crate::infra::net;
@@ -18,13 +21,9 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use serde_json::{Value, json};
-use std::time::Duration;
 
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024; // 20 MB — no provider accepts more
 const DOWNLOAD_TIMEOUT_SECS: u64 = 30;
-const VISION_TIMEOUT_SECS: u64 = 120;
-const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
-const DEFAULT_MODEL: &str = "google/gemini-2.5-flash";
 
 #[must_use]
 pub fn definition() -> ToolDefinition {
@@ -32,9 +31,8 @@ pub fn definition() -> ToolDefinition {
         name: "vision_analyze".into(),
         description: "Analyze an image and return a text description/answer. Accepts an http(s) \
                       URL, a local file path, or a data: URL. Use whenever the user references an \
-                      image (a path in their message, a URL, a screenshot). Needs a vision model \
-                      configured via REGENT_VISION_MODEL + REGENT_VISION_API_KEY (falls back to \
-                      REGENT_API_KEY)."
+                      image (a path in their message, a URL, a screenshot). Needs REGENT_VISION_MODEL and \
+                      its host's own key; a custom base takes REGENT_VISION_API_KEY."
             .into(),
         parameters: json!({
             "type": "object",
@@ -61,42 +59,57 @@ impl ToolExecutor for VisionAnalyzeTool {
             .and_then(Value::as_str)
             .filter(|q| !q.trim().is_empty())
             .unwrap_or("Describe this image in detail.");
-
-        let (mime, bytes) = match resolve_image(image, ctx).await {
-            Ok(pair) => pair,
-            Err(error) => return Ok(tool_error_json(error)),
-        };
-        if bytes.len() > MAX_IMAGE_BYTES {
-            return Ok(tool_error_json(format!(
-                "image too large ({} bytes, max {MAX_IMAGE_BYTES})",
-                bytes.len()
-            )));
-        }
-        let data_url = format!("data:{mime};base64,{}", B64.encode(&bytes));
-
-        let base = env_or("REGENT_VISION_BASE_URL", DEFAULT_BASE_URL);
-        let model = env_or("REGENT_VISION_MODEL", DEFAULT_MODEL);
-        let Some(key) =
-            nonempty_env("REGENT_VISION_API_KEY").or_else(|| nonempty_env("REGENT_API_KEY"))
-        else {
-            return Ok(tool_error_json(
-                "vision_analyze needs an API key — set REGENT_VISION_API_KEY (or REGENT_API_KEY)",
-            ));
-        };
-
-        match call_vision(&base, &model, &key, question, &data_url).await {
+        match ask_about(image, question, VISION, ctx).await {
             Ok(analysis) => Ok(json!({"success": true, "analysis": analysis}).to_string()),
-            Err(error) => Ok(tool_error_json(format!("vision_analyze failed: {error}"))),
+            Err(error) => Ok(tool_error_json(error)),
         }
     }
 }
 
-fn env_or(var: &str, default: &str) -> String {
-    nonempty_env(var).unwrap_or_else(|| default.to_owned())
+/// The vision route: what `vision_analyze` and screen reads use.
+pub const VISION: &str = "REGENT_VISION";
+/// `point_at`'s route (config `speech.vision.point_provider`/`point_model`).
+pub const POINTING: &str = "REGENT_VISION_POINT";
+
+/// The answer to `question` about one image, from `route`'s model.
+pub async fn ask_about(
+    image: &str,
+    question: &str,
+    route: &str,
+    ctx: &ToolContext,
+) -> Result<String, String> {
+    let (mime, bytes) = resolve_image(image, ctx).await?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(format!(
+            "image too large ({} bytes, max {MAX_IMAGE_BYTES})",
+            bytes.len()
+        ));
+    }
+    let data_url = format!("data:{mime};base64,{}", B64.encode(&bytes));
+    let (base, model, key) = route_settings(route, nonempty_env)?;
+    let on_a_call = on_a_call();
+    // Reading words off a screen needs no thought. Where to click does.
+    let think = !on_a_call || route != VISION;
+    let main = ask_route(&base, &model, &key, question, &data_url, think);
+    // Off a call, pointing stays on its own model: a click in the wrong place
+    // is worse than a late one. On a call a silent model left every "where is
+    // it" to run out of time (2026-12-23), and the call's model was exact.
+    let backup =
+        (route == VISION || on_a_call).then(|| backup_route((&base, &model), nonempty_env));
+    let ((base, model, key), think) = match backup.flatten() {
+        Some(other) => (other, think),
+        // Calls and pictures on one model: that left no backup at all, and 10
+        // of 104 reads were cut off (2026-12-26). It answers at once instead.
+        None if on_a_call && think => ((base.clone(), model.clone(), key.clone()), false),
+        None => return main.await,
+    };
+    let backup = ask_route(&base, &model, &key, question, &data_url, think);
+    first_answer(main, backup, wait(on_a_call)).await
 }
 
-fn nonempty_env(var: &str) -> Option<String> {
-    std::env::var(var).ok().filter(|s| !s.trim().is_empty())
+/// Somebody is waiting in silence for the answer.
+pub(super) fn on_a_call() -> bool {
+    nonempty_env("REGENT_VOICE").is_some_and(|v| v != "0")
 }
 
 /// Resolve the image source to `(mime, bytes)`. Three sources: a `data:` URL
@@ -145,59 +158,6 @@ fn sniff_mime(bytes: &[u8]) -> Option<String> {
         return Some("image/webp".to_owned());
     }
     None
-}
-
-/// One OpenAI-compatible vision completion: a user message with a text part and
-/// an `image_url` part (the base64 data URL). Returns the assistant text.
-async fn call_vision(
-    base: &str,
-    model: &str,
-    key: &str,
-    question: &str,
-    data_url: &str,
-) -> Result<String, String> {
-    let url = format!("{}/chat/completions", base.trim_end_matches('/'));
-    let body = json!({
-        "model": model,
-        "max_tokens": 2000,
-        "temperature": 0.1,
-        "messages": [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": question},
-                {"type": "image_url", "image_url": {"url": data_url}}
-            ]
-        }]
-    });
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(VISION_TIMEOUT_SECS))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
-        .post(&url)
-        .bearer_auth(key)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("request failed: {e}"))?;
-    let status = resp.status();
-    let v: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("bad response: {e}"))?;
-    if !status.is_success() {
-        let msg = v["error"]["message"].as_str().unwrap_or("unknown error");
-        return Err(format!("HTTP {}: {msg}", status.as_u16()));
-    }
-    let content = v["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or("")
-        .trim()
-        .to_owned();
-    if content.is_empty() {
-        return Err("model returned empty content".into());
-    }
-    Ok(content)
 }
 
 #[cfg(test)]

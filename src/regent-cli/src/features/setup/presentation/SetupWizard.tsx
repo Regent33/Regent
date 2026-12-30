@@ -2,18 +2,24 @@ import { BrandHeader } from "@shared/ui/brand/BrandHeader.tsx";
 import { SelectList } from "@shared/ui/components/SelectList.tsx";
 import { palette } from "@shared/ui/tokens/theme.ts";
 // The interactive first-run wizard: staged arrow-key pickers (provider →
-// model → key → confirm) with type-to-filter and Esc-to-go-back, modelled on
-// the chat TUI's overlay pickers so onboarding looks like the rest of Regent.
-// Base URL is deliberately NOT asked — every provider's default endpoint is
+// model → key → confirm) with type-to-filter and Esc-to-go-back, like the chat's.
+// The address is asked for a server you run only; every other provider's is
 // encoded in the deacon (`regent setup --base-url` covers the rare override).
 import { Box, Text, useApp, useInput } from "ink";
 import { useState } from "react";
-import type { ProviderInfo } from "../domain/catalog.ts";
+import { localModels, oddKey, PLAN, type ProviderInfo, serverAddress } from "../domain/catalog.ts";
+import { modelChoices, providerChoices } from "../domain/choices.ts";
+import { ownFolder, typedFolder, whyNot } from "../domain/ownFolder.ts";
+import { LOCAL_PROVIDERS } from "../domain/providerKeys.ts";
+import { KeyStep, modelHint, Row, Step, Typed } from "./SetupStep.tsx";
 
 export interface WizardResult {
   readonly provider: string;
+  /** Empty for the ChatGPT plan: its models are known after the sign-in. */
   readonly model: string;
   readonly key: string;
+  /** Where a server you run is, unless it is at its usual place. */
+  readonly baseUrl: string;
   /** Free-text self-introduction — persisted to the `about` persona row. */
   readonly about: string;
   /** Chosen data directory (defaults to the resolved home). */
@@ -24,12 +30,14 @@ interface SetupWizardProps {
   readonly catalog: readonly ProviderInfo[];
   /** The home the CLI resolved (default target + shown as the placeholder). */
   readonly defaultHome: string;
+  /** The server that is set up now: its address stands there to be kept. */
+  readonly now?: { readonly kind: string; readonly address: string } | undefined;
   readonly onDone: (result: WizardResult | null) => void;
 }
 
-type Stage = "provider" | "model" | "key" | "home" | "about" | "confirm";
+type Stage = "provider" | "address" | "model" | "key" | "home" | "about" | "confirm";
 
-export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) {
+export function SetupWizard({ catalog, defaultHome, now, onDone }: SetupWizardProps) {
   const { exit } = useApp();
   const [stage, setStage] = useState<Stage>("provider");
   const [idx, setIdx] = useState(0);
@@ -39,31 +47,37 @@ export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) 
   const [key, setKey] = useState("");
   const [home, setHome] = useState("");
   const [about, setAbout] = useState("");
+  const [address, setAddress] = useState("");
+  const [problem, setProblem] = useState("");
+  // The models a server you run has; undefined when it doesn't answer.
+  const [installed, setInstalled] = useState<readonly string[] | undefined>([]);
 
   const finish = (result: WizardResult | null) => {
     onDone(result);
     exit();
   };
 
-  const providerRows = catalog
-    .filter((p) => p.name.includes(filter.toLowerCase()))
-    .map((p) => ({ label: p.name, hint: p.needs_key ? p.host : `${p.host} · no key needed`, p }));
-  const modelRows = (provider?.models ?? [])
-    .filter((m) => m.toLowerCase().includes(filter.toLowerCase()))
-    .map((m) => ({ label: m }));
+  const folder = ownFolder(typedFolder(home, defaultHome), defaultHome);
+  const server = LOCAL_PROVIDERS.has(provider?.name ?? "") ? provider?.name : undefined;
+  const plan = provider?.name === PLAN.name;
+  const providerRows = providerChoices(catalog, filter);
+  const models = server ? (installed ?? []) : (provider?.models ?? []);
+  const modelRows = modelChoices(provider?.name ?? "", models, filter);
 
   useInput((input, keyev) => {
     const rows = stage === "provider" ? providerRows.length : modelRows.length;
     if (keyev.upArrow) return setIdx((i) => Math.max(0, i - 1));
     if (keyev.downArrow) return setIdx((i) => Math.min(Math.max(0, rows - 1), i + 1));
+    setProblem("");
     if (keyev.escape) {
       if (stage === "provider") return finish(null);
       setFilter("");
       setIdx(0);
-      if (stage === "model") setStage("provider");
+      if (stage === "model") setStage(server ? "address" : "provider");
+      else if (stage === "address") setStage("provider");
       else if (stage === "key") setStage("model");
       else if (stage === "home") setStage(provider?.needs_key ? "key" : "model");
-      else if (stage === "about") setStage("home");
+      else if (stage === "about") setStage(plan ? "provider" : "home");
       else setStage("about");
       return;
     }
@@ -71,9 +85,19 @@ export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) 
       if (stage === "provider") {
         const row = providerRows[idx];
         if (!row) return;
-        setProvider(row.p);
+        setProvider(row.provider);
+        setAddress(row.label === now?.kind ? now.address : "");
         setFilter("");
         setIdx(0);
+        // The plan's sign-in belongs to the usual folder, so that isn't asked.
+        if (row.label === PLAN.name) setHome("");
+        if (row.label === PLAN.name) setStage("about");
+        else setStage(LOCAL_PROVIDERS.has(row.label) ? "address" : "model");
+      } else if (stage === "address" && server) {
+        const base = serverAddress(server, address);
+        if (!base) return setProblem("That is no address. One looks like http://localhost:8080");
+        setInstalled([]);
+        void localModels(server, base).then(setInstalled);
         setStage("model");
       } else if (stage === "model") {
         // A filtered pick — or, with no matching row, the typed text itself
@@ -84,24 +108,30 @@ export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) 
         setFilter("");
         setStage(provider?.needs_key ? "key" : "home");
       } else if (stage === "key") {
+        const odd = oddKey(provider, key);
+        if (odd && problem === "") return setProblem(odd);
         setStage("home");
       } else if (stage === "home") {
+        const why = whyNot(folder);
+        if (why) return setProblem(`${why}. Type another one.`);
         setStage("about");
       } else if (stage === "about") {
         setStage("confirm");
       } else if (provider) {
         finish({
           provider: provider.name,
-          model,
-          key,
+          model: plan ? "" : model,
+          key: provider.needs_key ? key : "",
+          baseUrl: server && address.trim() ? (serverAddress(server, address) ?? "") : "",
           about: about.trim(),
-          home: home.trim() || defaultHome,
+          home: folder,
         });
       }
       return;
     }
     if (keyev.backspace || keyev.delete) {
       if (stage === "key") setKey((k) => k.slice(0, -1));
+      else if (stage === "address") setAddress((a) => a.slice(0, -1));
       else if (stage === "home") setHome((h) => h.slice(0, -1));
       else if (stage === "about") setAbout((a) => a.slice(0, -1));
       else setFilter((f) => f.slice(0, -1));
@@ -110,6 +140,7 @@ export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) 
     }
     if (input && !keyev.ctrl && !keyev.meta) {
       if (stage === "key") setKey((k) => k + input);
+      else if (stage === "address") setAddress((a) => a + input);
       else if (stage === "home") setHome((h) => h + input);
       else if (stage === "about") setAbout((a) => a + input);
       else if (stage !== "confirm") {
@@ -121,7 +152,8 @@ export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) 
 
   return (
     <Box flexDirection="column" paddingX={1}>
-      <BrandHeader />
+      {/* The list of providers needs the room in an ordinary 80x24 window. */}
+      {(process.stdout.rows ?? 24) >= 28 ? <BrandHeader /> : null}
       <Box borderStyle="round" borderColor={palette.teal} paddingX={1} alignSelf="flex-start">
         <Text bold>♚ Regent Setup</Text>
       </Box>
@@ -132,42 +164,40 @@ export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) 
           hint="↑↓ choose · type to filter · Enter select · Esc cancel"
         >
           <SelectList rows={providerRows} selected={idx} />
+          {providerRows.length === 0 ? <Text>{"  nothing by that name"}</Text> : null}
+        </Step>
+      )}
+      {stage === "address" && server && (
+        <Step
+          title={`Where ${server} runs`}
+          hint="its address · Enter keeps the usual one · Esc back"
+          problem={problem}
+        >
+          <Typed value={address} usual={serverAddress(server, "") ?? ""} />
         </Step>
       )}
       {stage === "model" && provider && (
         <Step
-          title={`Model — ${provider.name}`}
+          title={`Model from ${provider.name}`}
           filter={filter}
-          hint={
-            modelRows.length > 0
-              ? "↑↓ choose · type to filter (unmatched text = custom id) · Enter select · Esc back"
-              : "type a model id (e.g. llama3.2) · Enter accept · Esc back"
-          }
+          hint={modelHint(
+            modelRows.length > 0,
+            server,
+            installed,
+            (server && serverAddress(server, address)) || "",
+          )}
         >
           <SelectList rows={modelRows} selected={idx} />
         </Step>
       )}
-      {stage === "key" && provider && (
-        <Step
-          title={`API key — ${provider.name}`}
-          hint="Enter accepts · empty skips (set it in env later) · Esc back"
-        >
-          <Text>
-            {"  "}
-            <Text color={palette.tealDim}>{provider.key_env}: </Text>
-            {key === "" ? <Text color={palette.grey}>(empty — skip)</Text> : "•".repeat(key.length)}
-          </Text>
-        </Step>
-      )}
+      {stage === "key" && provider && <KeyStep provider={provider} typed={key} problem={problem} />}
       {stage === "home" && (
         <Step
-          title="Data directory"
-          hint="where config, keys, memory, and skills live · Enter keeps the default · Esc back"
+          title="Where Regent keeps his things"
+          hint="your settings, keys, chats and memory · Enter keeps the default · Esc back"
+          problem={problem}
         >
-          <Text>
-            {"  "}
-            {home === "" ? <Text color={palette.grey}>{defaultHome}</Text> : home}
-          </Text>
+          <Typed value={home} usual={defaultHome} />
         </Step>
       )}
       {stage === "about" && (
@@ -175,61 +205,36 @@ export function SetupWizard({ catalog, defaultHome, onDone }: SetupWizardProps) 
           title="Tell me about yourself"
           hint="name, what you do, how you like to be helped · Enter continues · empty skips · Esc back"
         >
-          <Text>
-            {"  "}
-            {about === "" ? (
-              <Text color={palette.grey}>e.g. "I'm Sam — indie dev, prefer short answers"</Text>
-            ) : (
-              about
-            )}
-          </Text>
+          <Typed value={about} usual={'e.g. "I\'m Sam, I make games, and I like short answers"'} />
         </Step>
       )}
       {stage === "confirm" && provider && (
-        <Step title="Review" hint="Enter saves · Esc goes back">
-          <Text>
-            {"  provider  "}
-            <Text color={palette.teal}>{provider.name}</Text>
-          </Text>
-          <Text>
-            {"  model     "}
-            <Text color={palette.teal}>{model}</Text>
-          </Text>
+        <Step
+          title="Review"
+          hint={
+            plan
+              ? "Enter saves and opens the sign-in in your browser · Esc goes back"
+              : "Enter saves · Esc goes back"
+          }
+        >
+          <Row name="provider" value={provider.name} />
+          {server ? <Row name="address" value={serverAddress(server, address) ?? ""} /> : null}
+          <Row name="model" value={plan ? "the first one your plan has" : model} />
           <Text>
             {"  api key   "}
             {key === "" ? (
-              <Text color={palette.grey}>
+              <Text color={provider.needs_key ? palette.gold : palette.grey}>
                 {provider.needs_key
-                  ? `not set — export ${provider.key_env} later`
-                  : "optional — only needed if your local server requires auth"}
+                  ? "none yet: Regent can't answer until you add one with `regent keys set`"
+                  : "not needed"}
               </Text>
             ) : (
               "set"
             )}
           </Text>
-          <Text color={palette.grey}>
-            {"  constitution: always on · view with `regent persona`"}
-          </Text>
+          <Row name="folder" value={folder} />
         </Step>
       )}
-    </Box>
-  );
-}
-
-function Step(props: {
-  readonly title: string;
-  readonly hint: string;
-  readonly filter?: string;
-  readonly children: React.ReactNode;
-}) {
-  return (
-    <Box flexDirection="column" marginTop={1}>
-      <Text bold color={palette.teal}>
-        {props.title}
-        {props.filter ? <Text color={palette.grey}> /{props.filter}</Text> : null}
-      </Text>
-      {props.children}
-      <Text color={palette.grey}>{props.hint}</Text>
     </Box>
   );
 }

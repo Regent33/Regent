@@ -1,12 +1,14 @@
 import { COPY } from "@app/config/brand.ts";
-import { splitThinking } from "@features/chat/domain/thinking.ts";
+import { splitThinking, thinkingTime } from "@features/chat/domain/thinking.ts";
 import type { TranscriptEntry } from "@features/chat/domain/transcript.ts";
 import { AssistantFrame } from "@features/chat/presentation/components/AssistantFrame.tsx";
 import { AssistantText } from "@features/chat/presentation/components/AssistantText.tsx";
+import { StepItem } from "@features/chat/presentation/components/StepItem.tsx";
 import { palette } from "@shared/ui/tokens/theme.ts";
 // Renders one committed transcript entry. Pure presentation — palette + copy
 // only; the entry shape comes from the domain reducer.
 import { Box, Text } from "ink";
+import { actionLines } from "../../../../../../shared/contracts/actionLines.ts";
 
 export function TranscriptItem({ entry }: { readonly entry: TranscriptEntry }) {
   switch (entry.kind) {
@@ -34,15 +36,21 @@ export function TranscriptItem({ entry }: { readonly entry: TranscriptEntry }) {
         </AssistantFrame>
       );
     }
+    case "thought":
+      return (
+        <Text italic color={palette.grey}>
+          {COPY.thoughtFor(thinkingTime(entry.ms))}
+        </Text>
+      );
     case "tool":
-      return <Text color={palette.tealDim}> {COPY.toolRunning(entry.tool)}</Text>;
+      return <StepItem {...entry} />;
     case "toolError":
       return <Text color={palette.grey}> {COPY.toolSnag(entry.tool)}</Text>;
     case "approvalAsk":
       return (
         <Box flexDirection="column">
           <Text color={palette.teal}>{COPY.approvalWarn(entry.tool)}</Text>
-          <Text color={palette.white}> {entry.action}</Text>
+          <Text color={palette.white}> {actionLines(entry.action).join("\n ")}</Text>
         </Box>
       );
     case "approvalResolved":

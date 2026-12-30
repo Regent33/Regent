@@ -41,7 +41,7 @@ async function showSettings(client: IRpcClient): Promise<number> {
   out(style.heading("Code settings"));
   out(
     `  ${style.teal("auto-approve".padEnd(14))} ${style.value(on ? "on" : "off")}  ${style.grey(
-      "— approve every tool gate without prompting (applies live, open sessions too)",
+      "approve every tool gate without prompting (applies live, open sessions too)",
     )}`,
   );
   out(style.grey("\nchange with: regent code settings auto on|off"));

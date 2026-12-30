@@ -5,6 +5,7 @@
 
 use super::SessionManager;
 use crate::domain::entities::RpcNotification;
+use regent_agent::used;
 use regent_kernel::{ChatMessage, Role, SessionId};
 use regent_providers::ChatRequest;
 use serde_json::json;
@@ -40,7 +41,7 @@ fn truncate_chars(s: &str, max: usize) -> &str {
 /// never be scraped from it. Removes complete `<think>…</think>` spans and,
 /// when the close tag is missing (thinking truncated by max_tokens), everything
 /// from `<think>` on — an empty remainder correctly yields "no title".
-fn strip_think(raw: &str) -> String {
+pub(super) fn strip_think(raw: &str) -> String {
     let mut out = String::new();
     let mut rest = raw;
     while let Some(start) = rest.find("<think>") {
@@ -107,12 +108,10 @@ impl SessionManager {
             }
         };
         let usage = &response.usage;
-        if let Err(error) = self.store.record_usage(
-            session_id,
-            i64::from(usage.prompt_tokens),
-            i64::from(usage.completion_tokens),
-            usage.prompt_tokens > 0,
-        ) {
+        if let Err(error) = self
+            .store
+            .record_usage(session_id, &used(provider.model(), "title", usage))
+        {
             tracing::warn!(%error, session = %session_id, "recording title usage failed");
         }
         let raw = response.message.content.unwrap_or_default();
@@ -144,6 +143,14 @@ impl SessionManager {
             Err(error) => tracing::warn!(%error, session = %session_id, "storing title failed"),
         }
     }
+}
+
+/// A name for a chat no model has named: its first words. The lines about
+/// attached files are the engine's, not the person's.
+pub(crate) fn opening_title(said: &str) -> Option<String> {
+    let words = said.lines().filter(|l| !l.starts_with("[attached "));
+    let title = clean_title(&words.collect::<Vec<_>>().join("\n"));
+    (!title.is_empty()).then_some(title)
 }
 
 /// Normalize a model's title reply to a clean, short line: first non-empty line,

@@ -13,16 +13,14 @@ const MAX_SHEET_ROWS: usize = 500;
 /// Routes by extension; assembles the full result (text + links + images).
 pub(super) fn extract(path: &Path, ext: &str, media_dir: Option<&Path>) -> Result<Value, String> {
     let (format, text) = match ext {
-        "pdf" => pdf_extract::extract_text(path)
-            .map(|t| ("pdf", tidy(&t)))
-            .map_err(|e| format!("PDF extraction failed for {}: {e}", path.display()))?,
+        "pdf" => ("pdf", tidy(&super::pdf_child::text(path)?)),
         "docx" => ("docx", docx_text(path)?),
         "pptx" => ("pptx", pptx_text(path)?),
         "xlsx" | "xlsm" | "xls" | "ods" => ("spreadsheet", sheet_text(path)?),
         other => {
             return Err(format!(
-                "unsupported extension '.{other}' — read_document handles \
-                 pdf/docx/pptx/xlsx/xls/ods; use read_file for text formats"
+                "a .{other} file isn't a PDF, Word, PowerPoint or Excel file \
+                 (pdf, docx, pptx, xlsx, xls, ods): read_file reads text"
             ));
         }
     };
@@ -52,12 +50,25 @@ fn zip_entry(path: &Path, entry: &str) -> Result<String, String> {
         std::fs::File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|e| format!("{} is not a valid archive: {e}", path.display()))?;
-    let mut xml = String::new();
-    let mut entry = archive
+    let entry = archive
         .by_name(entry)
         .map_err(|e| format!("{}: missing {entry}: {e}", path.display()))?;
-    std::io::Read::read_to_string(&mut entry, &mut xml).map_err(|e| e.to_string())?;
-    Ok(xml)
+    unpacked_text(entry, MAX_TEXT)
+}
+
+/// The most text a document may unpack to: 150 KB of a made-up one took 1.2 GB
+/// of memory. Ten times the longest book there is.
+pub(super) const MAX_TEXT: u64 = 32 << 20;
+
+/// At most `most` bytes of text.
+pub(super) fn unpacked_text(part: impl std::io::Read, most: u64) -> Result<String, String> {
+    let mut text = String::new();
+    let mut part = part.take(most + 1);
+    std::io::Read::read_to_string(&mut part, &mut text).map_err(|e| e.to_string())?;
+    match text.len() as u64 > most {
+        true => Err("the text in this file unpacks to more than 32 MB, so it was not read".into()),
+        false => Ok(text),
+    }
 }
 
 fn docx_text(path: &Path) -> Result<String, String> {
@@ -72,7 +83,7 @@ fn pptx_text(path: &Path) -> Result<String, String> {
         .map_err(|e| format!("{} is not a valid archive: {e}", path.display()))?;
     // Slides are ppt/slides/slideN.xml — collect and sort by N for deck order.
     let mut slides: Vec<String> = (0..archive.len())
-        .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_owned()))
+        .filter_map(|i| Some(archive.name_for_index(i)?.ok()?.into_owned()))
         .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
         .collect();
     slides.sort_by_key(|name| {
@@ -84,11 +95,10 @@ fn pptx_text(path: &Path) -> Result<String, String> {
     if slides.is_empty() {
         return Err(format!("{}: no slides found", path.display()));
     }
-    let mut out = String::new();
+    let (mut out, mut left) = (String::new(), MAX_TEXT);
     for (i, name) in slides.iter().enumerate() {
-        let mut xml = String::new();
-        let mut entry = archive.by_name(name).map_err(|e| e.to_string())?;
-        std::io::Read::read_to_string(&mut entry, &mut xml).map_err(|e| e.to_string())?;
+        let xml = unpacked_text(archive.by_name(name).map_err(|e| e.to_string())?, left)?;
+        left -= xml.len() as u64;
         out.push_str(&format!("--- Slide {} ---\n", i + 1));
         out.push_str(&strip_ooxml(&xml, "</a:p>"));
         out.push('\n');

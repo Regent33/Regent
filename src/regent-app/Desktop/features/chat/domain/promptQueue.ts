@@ -1,35 +1,23 @@
-// A submit while a turn is busy is queued (not silently dropped) and flushed
-// FIFO once the turn ends — mirrors the CLI's promptQueue.ts (a parallel
-// file, not shared: this repo doesn't share code between the two front-ends,
-// same as the voice locate/spawn logic being ported separately to each).
+// What becomes of a message sent while Regent works. The terminal has the same
+// rules in its own promptQueue.ts: the two apps share no code.
+import type { TranscriptState } from '@/shared/kernel/transcript';
+import type { WhileBusy } from '@/shared/state/whileBusy';
 
-export interface QueuedPrompt {
+export interface WaitingPrompt {
+  readonly id: number;
   readonly text: string;
   readonly attachments?: readonly File[];
-}
-
-export interface PromptQueue {
-  readonly items: QueuedPrompt[];
-}
-
-export function createPromptQueue(): PromptQueue {
-  return { items: [] };
 }
 
 /** What a submit made while a turn is running should do. */
 export type BusySubmit = 'send' | 'barge' | 'queue';
 
-/** Sending mid-turn INTERRUPTS by default — the same gesture Butler has, and
- * what people mean when they type over an answer they no longer want. Queueing
- * is still there for a follow-up thought you want handled after this one, on
- * Ctrl/Cmd+Enter.
- *
- * This started the other way round, with Enter queueing and Ctrl+Enter barging,
- * and it was wrong: pressing Enter to interrupt is the reflex, and a modifier
- * nobody has been told about is not a feature. */
-export function busySubmitAction(busy: boolean, modifier: boolean): BusySubmit {
+/** Enter does what is chosen, with Ctrl or Cmd it does the other one. Until
+ * somebody chooses, it interrupts: that is what people mean when they type over
+ * an answer they no longer want. */
+export function busySubmitAction(busy: boolean, modifier: boolean, mode: WhileBusy): BusySubmit {
   if (!busy) return 'send';
-  return modifier ? 'queue' : 'barge';
+  return (mode === 'queue') !== modifier ? 'queue' : 'barge';
 }
 
 /** Pick the nth acknowledgement, wrapping — a barge-in gets a different line
@@ -39,17 +27,11 @@ export function bargeNotice(options: readonly string[], n: number): string {
   return options[((n % options.length) + options.length) % options.length];
 }
 
-/** Queue `prompt` if `busy`; returns its 1-based queue position, or
- * `undefined` when not queued (the caller should send it immediately). */
-export function enqueueIfBusy(queue: PromptQueue, busy: boolean, prompt: QueuedPrompt): number | undefined {
-  if (!busy) return undefined;
-  queue.items.push(prompt);
-  return queue.items.length;
-}
-
-/** Pop the next queued prompt once the turn is no longer busy; `undefined`
- * if still busy or nothing is queued. */
-export function dequeueOnBusyEnd(queue: PromptQueue, busy: boolean): QueuedPrompt | undefined {
-  if (busy || queue.items.length === 0) return undefined;
-  return queue.items.shift();
+/** What waiting messages do once a turn is over. Only an answer that came to
+ * its end sends the next one. After Stop, the emergency stop or an error they go
+ * back into the box: a message that left by itself would have started the work
+ * again that the person had just stopped. */
+export function afterTurn(end: TranscriptState['end']): 'send' | 'back' | 'wait' {
+  if (end === 'cut') return 'back';
+  return end === 'barge' ? 'wait' : 'send';
 }

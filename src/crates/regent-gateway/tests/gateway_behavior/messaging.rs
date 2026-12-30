@@ -61,8 +61,8 @@ async fn stop_bypasses_the_busy_guard_and_cancels_the_turn() {
     let texts = adapter.texts();
     assert!(texts.iter().any(|t| t.contains("Stopping")));
     assert!(
-        texts.iter().any(|t| t.contains("interrupted")),
-        "turn must end interrupted"
+        texts.iter().any(|t| t == "Stopped."),
+        "the turn ends, and not as a failure: {texts:?}"
     );
 
     // Guard released — next message runs again.
