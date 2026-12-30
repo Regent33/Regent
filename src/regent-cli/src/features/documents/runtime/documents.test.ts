@@ -122,7 +122,7 @@ describe("browser", () => {
   test("renders HTML to a real PDF when a browser is installed", async () => {
     const found = discoverBrowser();
     if (!found.ok) return;
-    const pdf = await renderPdf("<!doctype html><h1 style='color:#00A19B'>Hi</h1>");
+    const pdf = await renderPdf({ html: "<h1 style='color:#00A19B'>Hi</h1>" });
     expect(pdf.ok).toBe(true);
     if (!pdf.ok) return;
     // "%PDF-" magic.
@@ -132,7 +132,7 @@ describe("browser", () => {
   test("screenshots HTML to a PNG (headless) when a browser is installed", async () => {
     const found = discoverBrowser();
     if (!found.ok) return;
-    const shot = await screenshot("<!doctype html><h1 style='color:#00A19B'>Preview</h1>");
+    const shot = await screenshot({ html: "<h1 style='color:#00A19B'>Preview</h1>" });
     expect(shot.ok).toBe(true);
     if (!shot.ok) return;
     // PNG magic bytes.

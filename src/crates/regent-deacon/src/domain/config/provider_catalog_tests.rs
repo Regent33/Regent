@@ -2,6 +2,7 @@
 //! module tree via #[path] — `use super::*` still sees the parent).
 
 use super::ProviderKind;
+use super::ProviderModels;
 
 #[test]
 fn anthropic_lists_the_curated_ids_and_no_kind_panics() {
@@ -45,9 +46,8 @@ fn anthropic_lists_the_curated_ids_and_no_kind_panics() {
 
 #[test]
 fn every_remote_kind_offers_a_usable_catalog() {
-    // The user-facing bar: every remote kind lists at least 5 pickable
-    // models (DeepSeek's native API genuinely serves only 2 rolling
-    // aliases), and OpenRouter carries the wide multi-org catalog.
+    // The user-facing bar: a hosted kind that serves many models lists at
+    // least 5 of them, and OpenRouter carries the wide multi-org catalog.
     assert!(ProviderKind::OpenRouter.default_models().len() >= 60);
     for kind in [
         ProviderKind::Anthropic,
@@ -55,16 +55,19 @@ fn every_remote_kind_offers_a_usable_catalog() {
         ProviderKind::Groq,
         ProviderKind::Together,
         ProviderKind::Mistral,
-        ProviderKind::Xai,
         ProviderKind::Gemini,
-        ProviderKind::Moonshot,
         ProviderKind::Zhipu,
         ProviderKind::DashScope,
         ProviderKind::Fireworks,
-        ProviderKind::Cerebras,
-        ProviderKind::Perplexity,
         ProviderKind::Nvidia,
+        ProviderKind::OpenCodeGo,
+        ProviderKind::AlibabaPlan,
     ] {
         assert!(kind.default_models().len() >= 5, "{kind:?} lists too few");
+    }
+    // The others serve a handful (live lists, 2026-12-30): a short list, not
+    // one padded with retired models.
+    for kind in ProviderKind::ALL.into_iter().filter(|k| k.needs_key()) {
+        assert!(kind.default_models().len() >= 2, "{kind:?} lists too few");
     }
 }

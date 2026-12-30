@@ -60,3 +60,161 @@ fn allow_subtree_widens_the_jail_to_exactly_that_subtree() {
         ToolContext::new(jail.path().to_path_buf(), Arc::new(DenyAll)).allow_subtree(artifacts);
     assert!(!open.is_sandboxed());
 }
+
+/// Critic round 2: the owner's settings, keys and state are never a tool's to
+/// touch, jailed or not, whatever the jail is rooted at. A session started in
+/// `~` used to have `~/.regent/.env` inside its own jail.
+#[test]
+fn regent_home_settings_keys_and_state_are_sealed_for_every_context() {
+    let home = tempfile::tempdir().unwrap();
+    let regent = home.path().join(".regent");
+    std::fs::create_dir_all(regent.join("skills")).unwrap();
+    std::fs::write(regent.join(".env"), "K=v").unwrap();
+    std::fs::write(regent.join("config.yaml"), "x: 1").unwrap();
+    let jailed_at_home = ctx_sandboxed(home.path()).with_regent_home(regent.clone());
+    let open = ToolContext::new(home.path().to_path_buf(), Arc::new(DenyAll))
+        .with_regent_home(regent.clone());
+    for ctx in [&jailed_at_home, &open] {
+        for path in [
+            ".regent/.env",
+            ".regent/config.yaml",
+            ".regent/state.db",
+            ".regent/state.db-wal",
+            ".regent/.ENV",
+            ".regent/config.yaml::$DATA",
+            ".regent/.env.",
+            ".regent/skills/../.env",
+        ] {
+            assert!(ctx.resolve(path).is_err(), "reached {path}");
+        }
+        let absolute = regent.join(".env");
+        assert!(ctx.resolve(absolute.to_str().unwrap()).is_err());
+        // Critic round 3 #3: the whole home is the owner's (schedules, skills,
+        // pairings, updates), except the folders tools work in.
+        for path in [
+            ".regent/cron/jobs.json",
+            ".regent/skills/x/SKILL.md",
+            ".regent/gateway-auth.json",
+            ".regent/update/cache.json",
+        ] {
+            assert!(ctx.resolve(path).is_err(), "reached {path}");
+        }
+        for path in [
+            ".regent/artifacts/a.pdf",
+            ".regent/attachments/photo.png",
+            ".regent/logs/regent.log",
+        ] {
+            assert!(ctx.resolve(path).is_ok(), "blocked {path}");
+        }
+    }
+}
+
+/// Critic I1: a chat-platform session writes only in its own artifacts area,
+/// never where the owner's work lives, even when its working folder holds the
+/// whole artifacts tree (the App starts the deacon in `artifacts/`).
+#[test]
+fn an_untrusted_session_reaches_only_its_own_artifacts_area() {
+    let regent = tempfile::tempdir().unwrap();
+    let artifacts = regent.path().join("artifacts");
+    let chat = artifacts.join(CHAT_ARTIFACTS);
+    std::fs::create_dir_all(&chat).unwrap();
+    let stranger = ctx_sandboxed(&artifacts)
+        .with_regent_home(regent.path().to_path_buf())
+        .with_artifacts_dir(chat.clone())
+        .untrusted();
+    for path in ["create/pricing/index.html", "report/a.pdf", "notes.md"] {
+        assert!(stranger.resolve(path).is_err(), "reached {path}");
+    }
+    let mine = chat.join("create/pricing/index.html");
+    assert!(stranger.resolve(mine.to_str().unwrap()).is_ok());
+    // The owner's own session in the same folder keeps the whole tree.
+    let owner = ctx_sandboxed(&artifacts)
+        .with_regent_home(regent.path().to_path_buf())
+        .with_artifacts_dir(artifacts.clone());
+    assert!(owner.resolve("create/pricing/index.html").is_ok());
+}
+
+/// A chat-platform session reaches nothing of a Regent home but its own area:
+/// started in `~`, it used to read the owner's `regent.log` and attachments.
+#[test]
+fn an_untrusted_session_reaches_nothing_in_a_regent_home_but_its_area() {
+    let home = tempfile::tempdir().unwrap();
+    let regent = home.path().join(".regent");
+    let chat = regent.join("artifacts").join(CHAT_ARTIFACTS);
+    std::fs::create_dir_all(regent.join("logs")).unwrap();
+    std::fs::create_dir_all(regent.join("attachments")).unwrap();
+    std::fs::create_dir_all(&chat).unwrap();
+    std::fs::write(regent.join("logs/regent.log"), "owner log").unwrap();
+    std::fs::write(regent.join("attachments/x"), "owner photo").unwrap();
+    let stranger = ctx_sandboxed(home.path())
+        .with_regent_home(regent.clone())
+        .with_artifacts_dir(chat)
+        .untrusted();
+    for path in [
+        ".regent/logs/regent.log",
+        ".regent/attachments/x",
+        ".regent/logs",
+        ".regent/artifacts/report/a.pdf",
+    ] {
+        assert!(stranger.resolve(path).is_err(), "reached {path}");
+    }
+    assert!(
+        stranger
+            .resolve(".regent/artifacts/chat/inbox/a.jpg")
+            .is_ok()
+    );
+    // Without an area of its own it reaches nothing in the home at all.
+    let bare = ctx_sandboxed(home.path())
+        .with_regent_home(regent)
+        .untrusted();
+    assert!(bare.resolve(".regent/artifacts/chat/a.md").is_err());
+    assert!(bare.resolve("notes.md").is_ok());
+}
+
+/// Under a profile (`regent -p work`) the default home and every other
+/// profile are still the owner's: their settings are one write away.
+#[test]
+fn every_regent_home_is_sealed_while_a_profile_is_active() {
+    let user = tempfile::tempdir().unwrap();
+    let work = user.path().join(".regent-profiles").join("work");
+    std::fs::create_dir_all(work.join("artifacts")).unwrap();
+    std::fs::create_dir_all(user.path().join(".regent")).unwrap();
+    let ctx = ToolContext::new(user.path().to_path_buf(), Arc::new(DenyAll)).with_regent_home(work);
+    for path in [
+        ".regent/config.yaml",
+        ".regent/.env",
+        ".regent-profiles/home/config.yaml",
+        ".regent-profiles/work/config.yaml",
+    ] {
+        assert!(ctx.resolve(path).is_err(), "reached {path}");
+    }
+    assert!(ctx.resolve(".regent-profiles/work/artifacts/a.pdf").is_ok());
+    assert!(
+        ctx.resolve("projects/app/main.rs").is_ok(),
+        "the rest of ~ is ordinary"
+    );
+}
+
+/// A UNC path is refused before anything canonicalizes it, which would dial
+/// the server over SMB (critic M9); a local drive spelled verbatim still works.
+#[test]
+fn a_jailed_session_refuses_network_paths_before_touching_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let jailed = ctx_sandboxed(dir.path());
+    let untrusted = ToolContext::new(dir.path().to_path_buf(), Arc::new(DenyAll)).untrusted();
+    for ctx in [&jailed, &untrusted] {
+        for path in [
+            r"\\regent-test.invalid\share\clip.mp4",
+            "//regent-test.invalid/share/clip.mp4",
+            r"\\?\UNC\regent-test.invalid\share\clip.mp4",
+            r"\\.\pipe\regent-test",
+        ] {
+            let why = ctx.resolve(path).unwrap_err().to_string();
+            assert!(why.contains("network or device path"), "{path}: {why}");
+        }
+    }
+    if cfg!(windows) {
+        let local = format!(r"\\?\{}", dir.path().join("a.txt").display());
+        assert!(jailed.resolve(&local).is_ok(), "{local}");
+    }
+}

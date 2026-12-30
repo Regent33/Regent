@@ -1,0 +1,18 @@
+export const plans = {
+  title: 'Vos abonnements',
+  name: 'Forfait ChatGPT',
+  chatgpt: 'Utilisez les modèles d’OpenAI avec votre forfait Go, Plus, Pro ou Business, sans clé API.',
+  signIn: 'Continuer avec ChatGPT',
+  another: 'Autre compte',
+  waiting: 'Terminez la connexion dans votre navigateur.',
+  again: 'Rouvrir la page',
+  signedIn: (who: string | undefined): string => `Connecté${who === undefined ? '' : ` en tant que ${who}`}. Ses modèles sont maintenant sur la page Modèle.`,
+  usage: 'Gérer l’utilisation',
+  signOut: 'Se déconnecter',
+  using: 'Vous utilisez votre forfait ChatGPT.',
+  claude: 'Anthropic ne permet pas aux autres applications de se connecter avec un forfait. Les forfaits Max, Ultra et Team incluent toutefois un crédit mensuel pour une clé API. Activez-le, puis ajoutez la clé sous Anthropic, plus bas.',
+  google: 'Google ne le permet pas non plus. Les forfaits AI Pro et Ultra incluent toutefois un crédit mensuel pour une clé API. Activez-le, puis ajoutez la clé sous Google Gemini, plus bas.',
+  others: 'Autres forfaits',
+  othersHint: 'Chacun est fourni avec sa propre clé. Les forfaits de MiniMax et d’Ollama fonctionnent avec leur clé habituelle, sous Fournisseurs LLM.',
+  how: 'Comment l’activer',
+};

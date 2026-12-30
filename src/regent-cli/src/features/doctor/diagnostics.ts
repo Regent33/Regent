@@ -3,44 +3,14 @@
 // while preserving the legacy `model:` fallback for older installations.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { NONE_YET } from "@features/inspect/cli/nothingYet.ts";
+import { PROVIDER_KEYS } from "@features/setup/domain/providerKeys.ts";
+import { isLocked, whyLocked } from "@shared/infrastructure/storage/keyLock.ts";
+import { DEFAULT_BASE } from "@shared/kernel/providerEndpoints.ts";
 import YAML from "yaml";
 
-export const DEFAULT_BASE: Record<string, string> = {
-  anthropic: "https://api.anthropic.com",
-  openai: "https://openrouter.ai/api",
-  openrouter: "https://openrouter.ai/api",
-  groq: "https://api.groq.com/openai",
-  deepseek: "https://api.deepseek.com",
-  together: "https://api.together.xyz",
-  ollama: "http://localhost:11434",
-  "ollama-cloud": "https://ollama.com",
-  mistral: "https://api.mistral.ai",
-  xai: "https://api.x.ai",
-  gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
-  moonshot: "https://api.moonshot.ai",
-  zhipu: "https://open.bigmodel.cn/api/paas/v4",
-  dashscope: "https://dashscope-intl.aliyuncs.com/compatible-mode",
-  fireworks: "https://api.fireworks.ai/inference",
-  cerebras: "https://api.cerebras.ai",
-  perplexity: "https://api.perplexity.ai",
-  minimax: "https://api.minimax.io",
-  nvidia: "https://integrate.api.nvidia.com",
-  sambanova: "https://api.sambanova.ai",
-  hyperbolic: "https://api.hyperbolic.xyz",
-  novita: "https://api.novita.ai/v3/openai",
-  deepinfra: "https://api.deepinfra.com/v1/openai",
-  siliconflow: "https://api.siliconflow.cn",
-  nebius: "https://api.studio.nebius.com",
-  chutes: "https://llm.chutes.ai",
-  venice: "https://api.venice.ai/api",
-  cohere: "https://api.cohere.ai/compatibility",
-  "github-models": "https://models.github.ai/inference",
-  lmstudio: "http://localhost:1234",
-  llamacpp: "http://localhost:8080",
-  vllm: "http://localhost:8000",
-  litellm: "http://localhost:4000",
-};
-
+/** The kind of provider that is the owner's ChatGPT plan: no key, no address. */
+const PLAN = "chatgpt";
 const LOCAL = new Set(["ollama", "lmstudio", "llamacpp", "vllm", "litellm"]);
 
 export const maskKey = (key: string): string =>
@@ -87,6 +57,11 @@ export interface ProviderInfo {
   readonly keyCandidates: readonly string[];
   readonly needsKey: boolean;
   readonly isLocal: boolean;
+  /** Somebody picked it, and its provider is in config.yaml. Otherwise it is
+   * only what the engine would start with. */
+  readonly picked: boolean;
+  /** Why config.yaml can't be read: "line 3: …". */
+  readonly broken?: string;
 }
 
 interface ConfigDoc {
@@ -96,9 +71,7 @@ interface ConfigDoc {
 }
 
 function conventionalKey(kind: string): string {
-  if (kind === "github-models") return "GITHUB_TOKEN";
-  if (kind === "ollama-cloud") return "OLLAMA_API_KEY";
-  return `${kind.replaceAll("-", "_").toUpperCase()}_API_KEY`;
+  return PROVIDER_KEYS.get(kind) ?? `${kind.replaceAll("-", "_").toUpperCase()}_API_KEY`;
 }
 
 function primaryObject(value: unknown): PrimaryObject | undefined {
@@ -110,10 +83,15 @@ function primaryObject(value: unknown): PrimaryObject | undefined {
 
 export function readProviderInfo(home: string): ProviderInfo {
   let doc: ConfigDoc | null = null;
+  let broken: string | undefined;
   try {
     doc = YAML.parse(readFileSync(join(home, "config.yaml"), "utf8")) as ConfigDoc;
-  } catch {
-    // no or malformed config: doctor will separately validate config.yaml
+  } catch (error) {
+    if (error instanceof YAML.YAMLParseError) {
+      // The first line says what; the rest is a drawing of the place.
+      const what = error.message.split("\n")[0]?.replace(/ at line \d+.*/, "");
+      broken = `line ${error.linePos?.[0].line ?? "?"}: ${what}`;
+    }
   }
 
   const primary = primaryObject(doc?.agents_defaults?.primary);
@@ -129,10 +107,11 @@ export function readProviderInfo(home: string): ProviderInfo {
       provider: primary.provider,
       kind,
       model: primary.model,
-      endpoint: spec?.base_url || DEFAULT_BASE[kind] || "?",
+      endpoint: spec?.base_url || DEFAULT_BASE[kind] || (kind === PLAN ? "your ChatGPT plan" : "?"),
       keyCandidates: keyEnv ? [keyEnv] : [],
       needsKey: keyEnv !== "",
       isLocal: LOCAL.has(kind),
+      picked: spec !== undefined,
     };
   }
 
@@ -142,123 +121,77 @@ export function readProviderInfo(home: string): ProviderInfo {
   return {
     provider,
     kind: provider,
-    model: doc?.model?.default ?? "—",
+    model: doc?.model?.default ?? "-",
     endpoint: doc?.model?.base_url || DEFAULT_BASE[provider] || "?",
-    keyCandidates: [...providerSlots, "REGENT_API_KEY"],
+    keyCandidates: providerSlots,
     needsKey: !LOCAL.has(provider),
     isLocal: LOCAL.has(provider),
+    picked: false,
+    ...(broken ? { broken } : {}),
   };
-}
-
-export interface LocalEndpointProbe {
-  readonly ok: boolean;
-  readonly detail: string;
-}
-
-interface LocalEndpointProbeOptions {
-  readonly fetch?: typeof fetch;
-  readonly timeoutMs?: number;
-  readonly apiKey?: string;
-}
-
-function localProbeUrl(info: ProviderInfo): string | undefined {
-  if (!info.isLocal) return undefined;
-  try {
-    const url = new URL(info.endpoint);
-    const basePath = url.pathname.replace(/\/+$/, "");
-    const suffix =
-      info.kind === "ollama" ? "/api/tags" : basePath.endsWith("/v1") ? "/models" : "/v1/models";
-    url.pathname = `${basePath}${suffix}`;
-    url.search = "";
-    url.hash = "";
-    return url.toString();
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Fast, read-only reachability check for a configured self-hosted provider.
- * It deliberately uses model discovery instead of a completion, so Doctor
- * neither spends tokens nor requires an API key for a normal local install.
- */
-export async function probeLocalProviderEndpoint(
-  info: ProviderInfo,
-  options: LocalEndpointProbeOptions = {},
-): Promise<LocalEndpointProbe> {
-  const url = localProbeUrl(info);
-  if (!url) {
-    return {
-      ok: false,
-      detail: `invalid local endpoint '${info.endpoint}' - correct providers.${info.provider}.base_url`,
-    };
-  }
-
-  const timeoutMs = options.timeoutMs ?? 2_000;
-  const headers = options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : undefined;
-  try {
-    const response = await (options.fetch ?? fetch)(url, {
-      method: "GET",
-      ...(headers ? { headers } : {}),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (response.ok) {
-      return { ok: true, detail: `reachable at ${url} (HTTP ${response.status})` };
-    }
-    const status = response.statusText
-      ? `HTTP ${response.status} ${response.statusText}`
-      : `HTTP ${response.status}`;
-    return {
-      ok: false,
-      detail: `reached ${url}, but model discovery returned ${status}`,
-    };
-  } catch (error) {
-    const message = error instanceof Error && error.message ? error.message : String(error);
-    const timedOut = error instanceof Error && error.name === "TimeoutError";
-    return {
-      ok: false,
-      detail: timedOut
-        ? `connection to ${url} timed out after ${timeoutMs}ms - start ${info.kind} or correct providers.${info.provider}.base_url`
-        : `connection failed to ${url} - start ${info.kind} or correct providers.${info.provider}.base_url (${message})`,
-    };
-  }
 }
 
 export interface ActiveKeyInfo {
   readonly value?: string;
   readonly source?: string;
   readonly shadowed?: string;
+  /** Saved and locked under this name: the CLI knows it is there, not what it is. */
+  readonly locked?: string;
 }
 
 export function activeProviderKey(home: string, info: ProviderInfo): ActiveKeyInfo {
   for (const name of info.keyCandidates) {
     const envKey = process.env[name]?.trim() || undefined;
     const dotenvKey = readDotEnvValue(home, name);
+    const locked = dotenvKey !== undefined && isLocked(dotenvKey);
     if (envKey) {
       return {
         value: envKey,
         source: `shell env ${name}`,
-        ...(dotenvKey && dotenvKey !== envKey ? { shadowed: name } : {}),
+        ...(dotenvKey && !locked && dotenvKey !== envKey ? { shadowed: name } : {}),
       };
     }
+    if (locked) return { locked: name, source: `.env ${name}` };
     if (dotenvKey) return { value: dotenvKey, source: `.env ${name}` };
   }
   return {};
+}
+
+/** Nobody picked a model, and nothing here could answer without one. */
+export const nothingPicked = (info: ProviderInfo, key: ActiveKeyInfo): boolean =>
+  !info.picked && info.needsKey && !key.value && !key.locked;
+
+/** Why no key is missing. */
+export const noKey = (info: ProviderInfo): string =>
+  info.kind === PLAN
+    ? "not needed, you sign in with ChatGPT"
+    : "not required for this local provider";
+
+/** A picked model that can answer: it needs no key, or has one. */
+export function canAnswer(home: string): boolean {
+  const info = readProviderInfo(home);
+  const key = activeProviderKey(home, info);
+  return info.picked && (!info.needsKey || Boolean(key.value ?? key.locked));
 }
 
 /** Plain-text diagnostics for the in-chat `/doctor` note. */
 export function providerKeyDiagnostics(home: string): string {
   const info = readProviderInfo(home);
   const active = activeProviderKey(home, info);
+  if (info.broken) return `Diagnostics\n  ${join(home, "config.yaml")}, ${info.broken}`;
+  if (nothingPicked(info, active)) return `Diagnostics\n  model      ${NONE_YET}`;
   const lines = [
     "Diagnostics",
     `  provider   ${info.provider} · ${info.model}`,
     `  endpoint   ${info.endpoint}`,
   ];
-  if (!active.value && info.needsKey) {
-    lines.push(`  API key    ✗ none — set ${info.keyCandidates[0] ?? "the provider key"}`);
+  if (active.locked) {
+    const why = whyLocked(home, active.locked, readDotEnvValue(home, active.locked) ?? "");
+    lines.push(`  API key    ${why ? `✗ ${why}` : `set, locked (from ${active.source})`}`);
+  } else if (!active.value && info.needsKey) {
+    lines.push(`  API key    ✗ none. Set ${info.keyCandidates[0] ?? "the provider key"}`);
   } else if (!active.value) {
-    lines.push("  API key    not required for this local provider");
+    lines.push(`  API key    ${noKey(info)}`);
   } else {
     lines.push(`  API key    ${maskKey(active.value)} (from ${active.source})`);
     if (active.shadowed) {

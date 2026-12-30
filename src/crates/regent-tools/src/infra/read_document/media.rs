@@ -3,12 +3,15 @@
 //! pictures, and links are invisible in stripped text (the rels XML holds
 //! them). Extraction never fails the read: any error degrades to "no media".
 
+use super::extractors::{MAX_TEXT, unpacked_text};
 use std::io::Read;
 use std::path::Path;
 
 /// Cap on extracted images per document — a 200-slide deck of photos should
 /// not flood the scratch area (the first N carry the shape).
 const MAX_IMAGES: usize = 40;
+/// Nor should one that says it is a gigabyte: it is left out.
+const MAX_IMAGE: u64 = 64 << 20;
 
 /// Extracts embedded media to `<media_dir>/<file-stem>-media/` and collects
 /// hyperlink targets from every `.rels` part. Returns (image paths, links).
@@ -21,21 +24,16 @@ pub(super) fn media_and_links(path: &Path, media_dir: Option<&Path>) -> (Vec<Str
     };
 
     let names: Vec<String> = (0..archive.len())
-        .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_owned()))
+        .filter_map(|i| Some(archive.name_for_index(i)?.ok()?.into_owned()))
         .collect();
 
-    let mut links: Vec<String> = Vec::new();
+    let (mut links, mut left) = (Vec::new(), MAX_TEXT);
     for name in names.iter().filter(|n| n.ends_with(".rels")) {
-        let mut xml = String::new();
-        if archive
-            .by_name(name)
-            .ok()
-            .and_then(|mut e| e.read_to_string(&mut xml).ok())
-            .is_none()
-        {
-            continue;
+        let part = archive.by_name(name).ok();
+        if let Some(xml) = part.and_then(|part| unpacked_text(part, left).ok()) {
+            left -= xml.len() as u64;
+            links.extend(hyperlink_targets(&xml));
         }
-        links.extend(hyperlink_targets(&xml));
     }
     links.sort();
     links.dedup();
@@ -47,18 +45,17 @@ pub(super) fn media_and_links(path: &Path, media_dir: Option<&Path>) -> (Vec<Str
             .and_then(|s| s.to_str())
             .unwrap_or("document");
         let out_dir = dir.join(format!("{stem}-media"));
-        for name in names.iter().filter(|n| is_media(n)).take(MAX_IMAGES) {
+        let pictures = names.iter().filter_map(|n| Some((n, picture_ending(n)?)));
+        for (name, ending) in pictures.take(MAX_IMAGES) {
             let mut bytes = Vec::new();
-            if archive
-                .by_name(name)
-                .ok()
-                .and_then(|mut e| e.read_to_end(&mut bytes).ok())
-                .is_none()
-            {
+            let read = archive.by_name(name).ok().and_then(|part| {
+                let mut part = part.take(MAX_IMAGE + 1);
+                part.read_to_end(&mut bytes).ok()
+            });
+            if read.is_none_or(|size| size as u64 > MAX_IMAGE) {
                 continue;
             }
-            let base = name.rsplit('/').next().unwrap_or(name);
-            let target = out_dir.join(base);
+            let target = out_dir.join(format!("image-{}.{ending}", images.len() + 1));
             match std::fs::create_dir_all(&out_dir).and_then(|()| std::fs::write(&target, &bytes)) {
                 Ok(()) => images.push(target.display().to_string()),
                 Err(error) => {
@@ -70,11 +67,19 @@ pub(super) fn media_and_links(path: &Path, media_dir: Option<&Path>) -> (Vec<Str
     (images, links)
 }
 
-/// Media parts live under `word/media/`, `ppt/media/`, or `xl/media/`.
-fn is_media(name: &str) -> bool {
-    ["word/media/", "ppt/media/", "xl/media/"]
-        .iter()
-        .any(|p| name.starts_with(p))
+/// What a picture in the document ends in, `None` for any other part. Only
+/// this much of its name is used: a document must never choose where something
+/// is written. One called `..\\..\\Startup\\hello.cmd` once did (2026-12-27).
+fn picture_ending(name: &str) -> Option<&'static str> {
+    const KINDS: &[&str] = &[
+        "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "svg", "emf", "wmf",
+    ];
+    let media = ["word/media/", "ppt/media/", "xl/media/"];
+    let (_, ending) = name.rsplit_once('.')?;
+    let known = KINDS.iter().find(|kind| ending.eq_ignore_ascii_case(kind));
+    known
+        .copied()
+        .filter(|_| media.iter().any(|p| name.starts_with(p)))
 }
 
 /// `Target="…"` of every hyperlink `<Relationship>` in a rels part. External

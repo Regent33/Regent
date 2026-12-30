@@ -10,6 +10,8 @@ import { dirname } from "node:path";
 
 const LOCK_TIMEOUT_MS = 10_000;
 const RETRY_MS = 20;
+/** So many refusals in a row, about a second, are no lock on its way out. */
+const GOING = 50;
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 
 function sleep(ms: number): void {
@@ -27,13 +29,19 @@ export function withDotenvLock<T>(dotenvPath: string, operation: () => T): T {
   mkdirSync(dirname(dotenvPath), { recursive: true });
   const lockPath = `${dotenvPath}.lock`;
   const started = Date.now();
+  let refused = 0;
 
   for (;;) {
     try {
       mkdirSync(lockPath, { mode: 0o700 });
       break;
     } catch (error) {
-      if (errorCode(error) !== "EEXIST") throw error;
+      // Windows' answer while the lock before is being removed. For a folder
+      // that nobody may write to it stays the answer.
+      const code = errorCode(error);
+      const going = process.platform === "win32" && (code === "EPERM" || code === "EACCES");
+      refused = going ? refused + 1 : 0;
+      if (code !== "EEXIST" && (!going || refused > GOING)) throw error;
 
       if (Date.now() - started >= LOCK_TIMEOUT_MS) {
         throw new Error(

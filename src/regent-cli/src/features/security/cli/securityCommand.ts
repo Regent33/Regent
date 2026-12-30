@@ -5,8 +5,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXIT } from "@app/cli/exit.ts";
 import { out, printError } from "@app/cli/runtime.ts";
+import { canAnswer } from "@features/doctor/diagnostics.ts";
 import { runDeaconConfig } from "@features/inspect/cli/deaconConfig.ts";
 import { type ConfigValues, posture, worst } from "@features/security/domain/posture.ts";
+import { readDotEnv } from "@shared/infrastructure/deacon/env.ts";
 import { regentHome } from "@shared/infrastructure/deacon/locate.ts";
 import { style } from "@shared/ui/style.ts";
 import YAML from "yaml";
@@ -99,13 +101,14 @@ export function securityCommand(profile: string, args: string[]): number {
   // The posture report (C.3): what each control is set to, where that came
   // from, and whether it deviates from the default. Values come from the Rust
   // descriptor, so this cannot disagree with what the deacon actually loads.
-  const controls = posture(effectiveConfig(profile), process.env);
+  const env = { ...Object.fromEntries(readDotEnv(home)), ...process.env };
+  const controls = posture(effectiveConfig(profile), env);
   if (json) {
     out(JSON.stringify({ posture: controls, status: worst(controls) }, null, 2));
     return worst(controls) === "unsafe" ? EXIT.failure : EXIT.ok;
   }
   out(style.heading("regent security"));
-  const width = Math.max(...controls.map((c) => c.control.length));
+  const width = Math.max(...controls.map((c) => (c.label ?? c.control).length));
   for (const c of controls) {
     const mark =
       c.status === "unsafe"
@@ -113,7 +116,7 @@ export function securityCommand(profile: string, args: string[]): number {
         : c.status === "review"
           ? style.warn("!")
           : style.pass("✓");
-    out(`  ${mark} ${c.control.padEnd(width)}  ${style.value(c.value)}`);
+    out(`  ${mark} ${(c.label ?? c.control).padEnd(width)}  ${style.value(c.value)}`);
     out(`    ${style.grey(`${c.note} · from ${c.origin}`)}`);
   }
   out("");
@@ -121,8 +124,8 @@ export function securityCommand(profile: string, args: string[]): number {
   let problems = worst(controls) === "unsafe";
 
   // 1. REGENT_HOME.
-  if (existsSync(home)) pass("REGENT_HOME", home);
-  else warn("REGENT_HOME", `${home} (not created yet — run setup)`);
+  if (existsSync(home)) pass("Regent's folder", home);
+  else warn("Regent's folder", `${home} (not created yet. Run setup)`);
 
   // Parse config.yaml once — the key check and the secret lint both read it.
   const cfgPath = join(home, "config.yaml");
@@ -151,7 +154,8 @@ export function securityCommand(profile: string, args: string[]): number {
   const inFile = keyVars.filter((name) => dotEnv.has(name));
   if (inEnv.length > 0) pass("provider key", `set in environment (${inEnv.join(", ")})`);
   else if (inFile.length > 0) pass("provider key", `set in .env (${inFile.join(", ")})`);
-  else warn("provider key", "not set — prompt.submit will fail until exported");
+  else if (canAnswer(home)) pass("provider key", "the server you run needs none");
+  else warn("provider key", "none yet: Regent can't answer. `regent setup` adds it");
 
   // 3. config.yaml secret lint: secrets belong in .env, not config.yaml.
   // `api_key_env: SOME_VAR` is the healthy pattern, never flagged.

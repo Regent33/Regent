@@ -3,6 +3,7 @@
 //! Defaults identify the bundled Butler stack truthfully: Whisper ASR and
 //! Kokoro TTS. Hosted providers remain swappable.
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -102,25 +103,37 @@ impl Default for TtsConfig {
     }
 }
 
-/// Vision routing. `input_mode` is `auto|native|text`; `provider`/`model`
-/// select the vision/aux model (`auto`/empty = the main multimodal model).
+/// Vision routing: `provider`/`model` select the vision/aux model
+/// (`auto`/empty = the main multimodal model).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct VisionConfig {
-    pub input_mode: String,
     pub provider: String,
     pub model: String,
-    /// Seconds to wait when fetching a remote image before giving up.
-    pub download_timeout: u64,
+    /// The provider `point_at` places things with; empty = the vision route.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub point_provider: String,
+    /// Its model; empty = `model`. One that grounds well is within a few
+    /// pixels where a general one can be hundreds off (measured 2026-10-18).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub point_model: String,
+    /// These two never did anything, but every older config.yaml has them:
+    /// read so the file still loads, and never written or shown again.
+    #[serde(skip_serializing)]
+    pub input_mode: IgnoredAny,
+    #[serde(skip_serializing)]
+    pub download_timeout: IgnoredAny,
 }
 
 impl Default for VisionConfig {
     fn default() -> Self {
         Self {
-            input_mode: "auto".to_owned(),
             provider: "auto".to_owned(),
             model: String::new(),
-            download_timeout: 30,
+            point_provider: String::new(),
+            point_model: String::new(),
+            input_mode: IgnoredAny,
+            download_timeout: IgnoredAny,
         }
     }
 }
@@ -132,3 +145,7 @@ impl Default for VisionConfig {
 pub struct CallConfig {
     pub fast_model: String,
 }
+
+#[cfg(test)]
+#[path = "tests/speech.rs"]
+mod tests;

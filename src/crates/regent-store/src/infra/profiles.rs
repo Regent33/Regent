@@ -13,14 +13,15 @@ use rusqlite::{OptionalExtension, params};
 const ACTIVE_KEY: &str = "profile.active";
 pub const DEFAULT_PROFILE: &str = "default";
 
-/// Profile names are slugs: 1–32 chars of `a-z 0-9 -`. Keeps the namespaced
-/// persona keys (`profile.<name>.soul`) unambiguous to parse back.
+/// Profile names are 1 to 32 letters of any alphabet, digits and dashes, no
+/// capitals. No dot or space, so the namespaced persona keys
+/// (`profile.<name>.soul`) read back unambiguously.
 #[must_use]
 pub fn is_valid_profile_name(name: &str) -> bool {
-    (1..=32).contains(&name.len())
+    (1..=32).contains(&name.chars().count())
         && name
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            .all(|c| (c.is_alphanumeric() && !c.is_uppercase()) || c == '-')
 }
 
 impl Store {
@@ -56,26 +57,88 @@ impl Store {
 
     /// Creates an empty named profile. Rejects bad slugs and existing names.
     pub fn create_profile(&self, name: &str) -> Result<(), StoreError> {
+        self.free_profile_name(name)?;
+        // The `.soul` row IS the profile's existence marker.
+        self.set_raw_persona(&format!("profile.{name}.soul"), "")
+    }
+
+    fn free_profile_name(&self, name: &str) -> Result<(), StoreError> {
         if !is_valid_profile_name(name) {
             return Err(StoreError::Profile(format!(
-                "'{name}' — profile names are 1-32 chars of a-z, 0-9, '-'"
+                "'{name}' can't be a profile's name: use 1 to 32 letters, digits and dashes, without capitals"
             )));
         }
         if self.list_profiles()?.iter().any(|p| p == name) {
-            return Err(StoreError::Profile(format!("'{name}' already exists")));
+            return Err(StoreError::Profile(format!(
+                "there is already a profile named '{name}'"
+            )));
         }
-        // The `.soul` row IS the profile's existence marker.
-        self.set_raw_persona(&format!("profile.{name}.soul"), "")
+        Ok(())
+    }
+
+    fn known_profile(&self, name: &str) -> Result<(), StoreError> {
+        if self.list_profiles()?.iter().any(|p| p == name) {
+            return Ok(());
+        }
+        Err(StoreError::Profile(format!(
+            "there is no profile named '{name}'"
+        )))
+    }
+
+    /// Gives a profile another name. All of its rows (character, notes about
+    /// the owner, picture) and the active mark move in one transaction, so it
+    /// happens whole or not at all. `default` lives on the bare keys: it stays.
+    pub fn rename_profile(&self, name: &str, to: &str) -> Result<(), StoreError> {
+        if name == DEFAULT_PROFILE {
+            return Err(StoreError::Profile(
+                "the main profile keeps its name".into(),
+            ));
+        }
+        self.known_profile(name)?;
+        self.free_profile_name(to)?;
+        let (old, new) = (format!("profile.{name}."), format!("profile.{to}."));
+        self.with_write(|tx| {
+            tx.execute(
+                "UPDATE persona SET key = ?2 || substr(key, length(?1) + 1)
+                 WHERE substr(key, 1, length(?1)) = ?1",
+                params![old, new],
+            )?;
+            tx.execute(
+                "UPDATE persona SET content = ?3 WHERE key = ?1 AND content = ?2",
+                params![ACTIVE_KEY, name, to],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Deletes a profile: its character, its notes about the owner and its
+    /// picture. If it was the active one, `default` is active again first.
+    /// Memories and chats have no profile, so they stay.
+    pub fn delete_profile(&self, name: &str) -> Result<(), StoreError> {
+        if name == DEFAULT_PROFILE {
+            return Err(StoreError::Profile(
+                "the main profile can't be deleted".into(),
+            ));
+        }
+        self.known_profile(name)?;
+        let prefix = format!("profile.{name}.");
+        self.with_write(|tx| {
+            tx.execute(
+                "UPDATE persona SET content = ?3 WHERE key = ?1 AND content = ?2",
+                params![ACTIVE_KEY, name, DEFAULT_PROFILE],
+            )?;
+            tx.execute(
+                "DELETE FROM persona WHERE substr(key, 1, length(?1)) = ?1",
+                params![prefix],
+            )?;
+            Ok(())
+        })
     }
 
     /// Makes `name` the active profile (must exist). Takes effect for prompts
     /// built after the switch — running sessions keep their frozen prompt.
     pub fn switch_profile(&self, name: &str) -> Result<(), StoreError> {
-        if !self.list_profiles()?.iter().any(|p| p == name) {
-            return Err(StoreError::Profile(format!(
-                "no profile named '{name}' — create it first"
-            )));
-        }
+        self.known_profile(name)?;
         self.set_raw_persona(ACTIVE_KEY, name)
     }
 

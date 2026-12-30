@@ -1,37 +1,26 @@
 import { COPY } from "@app/config/brand.ts";
+import { followCode } from "@features/chat/data/codeFollow.ts";
 import type { ChatPort } from "@features/chat/domain/chatPort.ts";
+import { firstSighting } from "@features/chat/domain/jobSightings.ts";
+import { startingWith } from "@features/chat/domain/oldChat.ts";
 import type { Answer, Question, QuestionnaireAnswer } from "@features/chat/domain/questionnaire.ts";
 import {
   applyAnswer,
   describeAnswer,
   nextUnanswered,
 } from "@features/chat/domain/questionnaire.ts";
-import { type ChatState, initialChatState, reduceChat } from "@features/chat/domain/transcript.ts";
+import { type ChatState, reduceChat } from "@features/chat/domain/transcript.ts";
+import { missedJobs } from "@features/chat/presentation/missedJobs.ts";
 // Chat viewmodel: subscribes deacon events into the transcript reducer and
 // exposes the three user actions. All transcript mutation goes through the pure
 // reducer; this hook only wires the port and dispatches.
 import { useEffect, useReducer, useRef } from "react";
 
-// Redrawing Ink's live region per streaming token thrashes the terminal (CPU +
-// jank, and you can't stay scrolled up while it redraws). Coalesce delta text
-// and flush at ~20fps; concatenated deltas reduce to the same state, so output
-// is identical — just fewer frames.
+// Redrawing Ink's live region per streaming token thrashes the terminal, and
+// you can't stay scrolled up. Delta text is collected and flushed at ~20fps.
 const DELTA_FLUSH_MS = 50;
-
-// Job ids already announced in this process. The live push and the replay are
-// two routes to the same news, and a job finishing inside the one-round-trip
-// window between subscribing and `job.list` returning arrives on BOTH — the
-// reducer has no dedup of its own. Not the durable guard; that is the ledger's
-// `delivered_at`, which stops the replay once a turn has carried the result.
-const announced = new Set<string>();
-
-/** True the first time this job id is seen, false every time after. */
-function firstSighting(id: unknown): boolean {
-  if (typeof id !== "string" || id === "") return true;
-  if (announced.has(id)) return false;
-  announced.add(id);
-  return true;
-}
+/** JSON-RPC's "invalid params". */
+const INVALID_PARAMS = -32602;
 
 export interface ChatViewModel {
   readonly state: ChatState;
@@ -51,12 +40,40 @@ export interface ChatViewModel {
   /** Append a local note to the transcript (slash-command output). */
   readonly note: (text: string) => void;
   /** Clear the transcript (the `/new` command). */
-  readonly reset: () => void;
+  /** Drop the last `turns` turns from the session (`/undo`, `/retry`). */
+  readonly rewind: (turns: number) => Promise<Rewind>;
+  /** A `/btw` side question's answer, or why there is none. */
+  readonly aside: (text: string) => Promise<string>;
+  /** Stage a file for the next message; resolves to why it failed, if it did. */
+  readonly attach: (name: string, base64: string) => Promise<string | undefined>;
 }
 
-export function useChat(port: ChatPort, sessionId: string): ChatViewModel {
-  const [state, dispatch] = useReducer(reduceChat, initialChatState);
-  const deltaBuf = useRef("");
+/** `done`: what was typed for the earliest dropped turn. */
+export type Rewind =
+  | { readonly kind: "done"; readonly typed: string }
+  | { readonly kind: "none" }
+  | { readonly kind: "failed"; readonly why: string };
+
+/** Turns what was typed into what is sent (`@` references read in), and
+ * says what it couldn't do. */
+export type Prepare = (text: string) => Promise<{ text: string; problems: string[] }>;
+const asTyped: Prepare = async (text) => ({ text, problems: [] });
+
+export function useChat(
+  port: ChatPort,
+  sessionId: string,
+  prepare: Prepare = asTyped,
+  before: ChatState["entries"] = [],
+): ChatViewModel {
+  const [state, dispatch] = useReducer(reduceChat, before, startingWith);
+  const deltaBuf = useRef({ method: "", text: "", ms: 0 });
+  // What was typed for each turn this chat sent, so /retry resends the words
+  // (references read fresh), not the deacon's stored, expanded copy.
+  const sent = useRef<string[]>([]);
+  // The turn's own event said that it was stopped, so its failed call needn't.
+  const stopped = useRef(false);
+  // Staged by `/image` and `/paste`; the next message sent takes them all.
+  const attached = useRef<string[]>([]);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -65,24 +82,42 @@ export function useChat(port: ChatPort, sessionId: string): ChatViewModel {
         clearTimeout(flushTimer.current);
         flushTimer.current = null;
       }
-      if (deltaBuf.current) {
-        const text = deltaBuf.current;
-        deltaBuf.current = "";
-        dispatch({ type: "deaconEvent", method: "message.delta", params: { text } });
-      }
+      const { method, ...params } = deltaBuf.current;
+      if (!params.text) return;
+      deltaBuf.current = { method: "", text: "", ms: 0 };
+      dispatch({ type: "deaconEvent", method, params });
     };
 
+    const code = followCode();
     const unsub = port.onEvent((event) => {
       const sid = event.params.session_id;
-      if (typeof sid === "string" && sid !== sessionId) return; // ignore other sessions
-      if (event.method === "message.delta") {
-        deltaBuf.current += typeof event.params.text === "string" ? event.params.text : "";
+      if (typeof sid === "string" && sid !== sessionId) {
+        // Other sessions are not this chat's, but a background job or a coding
+        // task asks from its own, and nobody else here can answer: the card's
+        // number says who waits. It ran out unseen (owner, 2026-12-29).
+        const its = code.belongs(event.method, event.params);
+        const asks = event.method === "approval.request" || event.method === "question.request";
+        if (!its && !asks) return;
+        const params = its ? event.params : { ...event.params, elsewhere: true };
+        flushDeltas();
+        return dispatch({ type: "deaconEvent", method: event.method, params });
+      }
+      if (event.method === "message.delta" || event.method === "thinking.delta") {
+        if (event.method !== deltaBuf.current.method) flushDeltas();
+        const { text, ms } = event.params;
+        deltaBuf.current = {
+          method: event.method,
+          text: deltaBuf.current.text + (typeof text === "string" ? text : ""),
+          ms: typeof ms === "number" ? ms : 0,
+        };
         if (!flushTimer.current) flushTimer.current = setTimeout(flushDeltas, DELTA_FLUSH_MS);
         return;
       }
       // Any non-delta event (tool.start, message.complete, …) commits buffered
       // text first so transcript ordering is preserved.
       flushDeltas();
+      code.own(event.method, event.params);
+      if (event.method === "turn.interrupted") stopped.current = true;
       // The push half of the dedup. Registering ids only on the replay path
       // left this asymmetric with the Desktop it was copied from, which routes
       // both routes through one helper (useJobNotices.ts announce()).
@@ -90,52 +125,51 @@ export function useChat(port: ChatPort, sessionId: string): ChatViewModel {
       dispatch({ type: "deaconEvent", method: event.method, params: event.params });
     });
 
-    // Replay what finished while nobody was listening. The push above is
-    // best-effort and lives only in this process's state, so a restart — the
-    // most likely thing to happen to a CLI — silently dropped the completion
-    // the agent had promised to report. The ledger keeps it until a turn
-    // actually carries it, so this self-terminates.
     let live = true;
-    void port.unreportedJobs().then((res) => {
-      if (!live || !res.ok || !Array.isArray(res.value)) return;
-      for (const job of res.value) {
-        if (job.delivered !== false) continue;
-        if (job.state === "queued" || job.state === "running") continue;
-        if (typeof job.label !== "string" || job.label === "") continue;
-        if (!firstSighting(job.id)) continue;
-        dispatch({
-          type: "deaconEvent",
-          method: "job.finished",
-          params: { label: job.label, state: job.state ?? "finished", job_id: job.id },
-        });
-      }
+    void missedJobs(port, (params) => {
+      if (live) dispatch({ type: "deaconEvent", method: "job.finished", params });
     });
 
     return () => {
       live = false;
       if (flushTimer.current) clearTimeout(flushTimer.current);
       flushTimer.current = null;
-      deltaBuf.current = "";
+      deltaBuf.current = { method: "", text: "", ms: 0 };
       unsub();
     };
   }, [port, sessionId]);
 
-  const sendPrompt = (text: string) => {
-    dispatch({ type: "userMessage", text });
-    void port.submit(text).then((res) => {
-      // Backstop: the reply streams via events; surface only an error they
-      // didn't carry (mirrors the Go respMsg handling).
-      if (!res.ok) dispatch({ type: "note", text: COPY.submitError(res.error.message) });
-    });
+  // The transcript shows what was typed; the model gets it prepared. Busy
+  // from the first moment, so nothing slips past the queue while a page loads.
+  const sendPrompt = (typed: string) => {
+    dispatch({ type: "userMessage", text: typed });
+    sent.current.push(typed);
+    stopped.current = false;
+    const files = attached.current.splice(0);
+    void prepare(typed)
+      .then(({ text, problems }) => {
+        for (const p of problems) dispatch({ type: "note", text: `⚠ ${p}` });
+        return port.submit(text, files);
+      })
+      .then((res) => {
+        // Backstop: the reply streams via events; surface only an error they
+        // didn't carry (mirrors the Go respMsg handling).
+        if (res.ok || stopped.current) return;
+        // Turned down before a turn began (a bad `/with`): nothing will end it.
+        const type = res.error.code === INVALID_PARAMS ? "refused" : "note";
+        dispatch({ type, text: COPY.submitError(res.error.message) });
+      });
   };
 
   const interrupt = () => {
-    void port.interrupt();
+    void port.interrupt().then((res) => {
+      if (!res.ok) dispatch({ type: "note", text: COPY.cantStop });
+    });
   };
 
   const respond = (approved: boolean, feedback?: string) => {
-    dispatch({ type: "approvalResolved", approved });
-    void port.respondApproval(approved, feedback);
+    dispatch({ type: "approvalResolved", approved, words: feedback });
+    void port.respondApproval(approved, feedback, state.approval?.card);
   };
 
   // Derived, not stored: one `question.request` carries every question, so the
@@ -176,8 +210,29 @@ export function useChat(port: ChatPort, sessionId: string): ChatViewModel {
 
   const cancelQuestion = () => submit([], true);
 
+  const rewind = async (turns: number): Promise<Rewind> => {
+    const res = await port.rewind(turns);
+    if (!res.ok) return { kind: "failed", why: res.error.message };
+    if (!res.value.removed) return { kind: "none" };
+    // A resumed chat didn't type the older turns; the stored text stands in.
+    const mine = sent.current.length >= turns ? sent.current.splice(-turns)[0] : undefined;
+    if (mine === undefined) sent.current = [];
+    return { kind: "done", typed: mine ?? res.value.text ?? "" };
+  };
+
+  const attach = async (name: string, base64: string) => {
+    const res = await port.stage(name, base64);
+    if (!res.ok) return res.error.message;
+    attached.current.push(res.value.path);
+    return undefined;
+  };
+
+  const aside = async (text: string) => {
+    const res = await port.aside(text);
+    return res.ok ? res.value.answer || "(no answer)" : `⚠ /btw: ${res.error.message}`;
+  };
+
   const note = (text: string) => dispatch({ type: "note", text });
-  const reset = () => dispatch({ type: "reset" });
 
   return {
     state,
@@ -188,6 +243,8 @@ export function useChat(port: ChatPort, sessionId: string): ChatViewModel {
     answerQuestion,
     cancelQuestion,
     note,
-    reset,
+    rewind,
+    attach,
+    aside,
   };
 }

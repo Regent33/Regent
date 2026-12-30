@@ -1,11 +1,12 @@
 // `regent memory pending|approve|reject` — the human gate for long-term memory
 // writes the agent proposes (security §10.2). Mirrors memory.go.
-import { out, printError } from "@app/cli/runtime.ts";
+import { out, printError, printJson } from "@app/cli/runtime.ts";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 import { style } from "@shared/ui/style.ts";
 
 export async function memoryCommand(client: IRpcClient, args: string[]): Promise<number> {
-  const [sub, ...rest] = args;
+  const json = args.includes("--json");
+  const [sub, ...rest] = args.filter((a) => a !== "--json");
 
   if (sub === "approve") {
     const id = rest[0];
@@ -13,7 +14,7 @@ export async function memoryCommand(client: IRpcClient, args: string[]): Promise
       printError("usage: regent memory approve <id>");
       return 1;
     }
-    const res = await client.call<{ approved: boolean; node_id: string | null }>(
+    const res = await client.call<{ approved: boolean; to_look_up?: boolean }>(
       "memory.approve",
       { id },
       30_000,
@@ -22,8 +23,18 @@ export async function memoryCommand(client: IRpcClient, args: string[]): Promise
       printError(res.error.message);
       return 1;
     }
-    if (res.value.approved && res.value.node_id) out(`approved → ${style.teal(res.value.node_id)}`);
-    else out(style.grey("no such pending write (already resolved or expired)"));
+    if (!res.value.approved) {
+      printError("there is nothing waiting under that id (decided already, or too old)");
+      return 1;
+    }
+    out(`${style.pass("✓")} saved`);
+    if (res.value.to_look_up) {
+      out(
+        style.grey(
+          "  Regent's short memory is full, so this one is kept where he looks things up.",
+        ),
+      );
+    }
     return 0;
   }
 
@@ -38,24 +49,27 @@ export async function memoryCommand(client: IRpcClient, args: string[]): Promise
       printError(res.error.message);
       return 1;
     }
-    out(res.value.removed ? "rejected" : style.grey("no such pending write"));
+    if (!res.value.removed) {
+      printError("there is nothing waiting under that id");
+      return 1;
+    }
+    out("rejected");
     return 0;
   }
 
   if (sub === "list") {
     const res = await client.call<
       Array<{ id: string; kind: string; name: string; content: string; pinned: boolean }>
-    >("memory.list", { limit: 30 }, 30_000);
+    >("memory.list", { limit: 200 }, 30_000);
     if (!res.ok) {
       printError(res.error.message);
       return 1;
     }
-    if (res.value.length === 0) {
-      out(style.grey("no committed memories yet"));
-      return 0;
-    }
+    if (json) return printJson(res.value);
+    if (res.value.length === 0) out(style.grey("nothing remembered yet"));
     for (const n of res.value) {
-      const pin = n.pinned ? style.gold("📌") : "  ";
+      // What was talked about has no end date either, but nobody pinned it.
+      const pin = n.pinned && n.kind !== "episode" ? style.gold("📌") : "  ";
       out(`${pin} ${style.teal(n.id)}  ${style.grey(`[${n.kind}]`)}  ${n.content}`);
     }
     return 0;
@@ -72,7 +86,11 @@ export async function memoryCommand(client: IRpcClient, args: string[]): Promise
       printError(res.error.message);
       return 1;
     }
-    out(res.value.found ? (sub === "pin" ? "pinned" : "unpinned") : style.grey("no such memory"));
+    if (!res.value.found) {
+      printError("no such memory");
+      return 1;
+    }
+    out(sub === "pin" ? "pinned" : "unpinned");
     return 0;
   }
 
@@ -87,7 +105,11 @@ export async function memoryCommand(client: IRpcClient, args: string[]): Promise
       printError(res.error.message);
       return 1;
     }
-    out(res.value.forgotten ? "forgotten" : style.grey("no such memory"));
+    if (!res.value.forgotten) {
+      printError("no such memory");
+      return 1;
+    }
+    out("forgotten");
     return 0;
   }
 
@@ -99,6 +121,7 @@ export async function memoryCommand(client: IRpcClient, args: string[]): Promise
     printError(res.error.message);
     return 1;
   }
+  if (json) return printJson(res.value);
   if (res.value.length === 0) {
     out(style.grey("no memory writes awaiting approval"));
     return 0;
@@ -106,6 +129,9 @@ export async function memoryCommand(client: IRpcClient, args: string[]): Promise
   for (const w of res.value) {
     const meta = style.grey(`[${w.kind}/${w.provenance} trust ${w.trust.toFixed(1)}]`);
     out(`${style.teal(w.id)}  ${meta}  ${w.content}`);
+    if (w.kind === "held") {
+      out(style.grey("  may come from a page, an email or a screen Regent read"));
+    }
   }
   return 0;
 }

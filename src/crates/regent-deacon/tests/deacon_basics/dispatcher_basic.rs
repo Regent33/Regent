@@ -169,3 +169,18 @@ async fn dispatcher_model_get_and_skills_list() {
     let v: Value = serde_json::from_str(&out_rx.recv().await.unwrap()).unwrap();
     assert!(v["result"].is_array());
 }
+
+/// Half an emoji in a message: the terminal waited for ever.
+#[tokio::test]
+async fn a_request_that_cannot_be_read_is_answered() {
+    let dir = TempDir::new().unwrap();
+    let (sm, _rx) = make_session_manager(&dir, ScriptedProvider::with(vec![]));
+    let (tx, mut out_rx) = unbounded_channel();
+    let d = Arc::new(Dispatcher::new(sm, tx));
+    let half = r#"{"method":"prompt.submit","params":{"text":"hi \ud83d"},"id":7}"#;
+    for line in ["not a request", half] {
+        d.accept_line(line).await;
+    }
+    let v: Value = serde_json::from_str(&out_rx.recv().await.unwrap()).unwrap();
+    assert_eq!((&v["id"], &v["error"]["code"]), (&json!(7), &json!(-32602)));
+}

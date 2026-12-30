@@ -56,7 +56,9 @@ fn sheet() -> Value {
 
 #[tokio::test]
 async fn maps_each_decision_to_an_answer() {
-    assert_eq!(ask(ApprovalDecision::Approve).await, r#"{"answer":"yes"}"#);
+    let yes: Value = serde_json::from_str(&ask(ApprovalDecision::Approve).await).unwrap();
+    assert_eq!(yes["answer"], "yes");
+    assert!(yes["note"].as_str().unwrap().contains("best judgment"));
     assert_eq!(
         ask(ApprovalDecision::DenyWithFeedback("spaces, 2".into())).await,
         r#"{"answer":"spaces, 2"}"#
@@ -165,4 +167,21 @@ fn ids_are_short_stable_and_callback_safe() {
     // Telegram caps composed callback_data at 64 bytes for id:question:option.
     assert!(id.len() <= 17, "{id} is too long for a callback key");
     assert!(id.chars().all(|c| c.is_ascii_alphanumeric()), "{id}");
+}
+
+/// `regent ask --yes` says yes to whatever comes. To "1 or 2?" that is no
+/// answer: the model asked again, got another yes, and gave up with nothing
+/// done (benchmark, 2026-12-29).
+#[tokio::test]
+async fn a_bare_yes_answers_a_yes_or_no_and_no_other_question() {
+    let yes = || Arc::new(Scripted(ApprovalDecision::Approve));
+    let args = json!({"question": "Indent?", "questions": sheet()});
+    let said = dispatch(yes(), args).await;
+    assert!(said.contains("proceed on your best judgment"), "{said}");
+
+    let sure = json!([{"id": "sure", "prompt": "Sure?", "kind": "confirm"}]);
+    let said = dispatch(yes(), json!({"question": "Sure?", "questions": sure})).await;
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(said["answers"]["sure"]["skipped"], false, "{said}");
+    assert_eq!(said["cancelled"], false);
 }

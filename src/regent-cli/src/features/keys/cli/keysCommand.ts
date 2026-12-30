@@ -7,12 +7,20 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { hiddenLine } from "@app/cli/hiddenLine.ts";
 import { out, printError } from "@app/cli/runtime.ts";
 import type { KeyGroup, ManagedKey } from "@features/keys/domain/keyCatalog.ts";
-import { isSettableKey, MANAGED_KEYS, MAX_KEY_SLOTS } from "@features/keys/domain/keyCatalog.ts";
+import {
+  isRemovableKey,
+  isSettableKey,
+  MANAGED_KEYS,
+  MAX_KEY_SLOTS,
+} from "@features/keys/domain/keyCatalog.ts";
 import { regentHome } from "@shared/infrastructure/deacon/locate.ts";
 import { readDotenvLines, updateDotenv } from "@shared/infrastructure/storage/dotenvFile.ts";
+import { isLocked } from "@shared/infrastructure/storage/keyLock.ts";
 import { style } from "@shared/ui/style.ts";
+import { lockKeys, lockState, unlockKeys } from "./keysLock.ts";
 
 // Never managed here — the AI-model key is set via `regent setup`.
 const PROTECTED = new Set(["REGENT_API_KEY"]);
@@ -42,7 +50,11 @@ function envValueOf(lines: string[], key: string): string | undefined {
   return lines[i]?.slice((lines[i]?.indexOf("=") ?? -1) + 1).trim();
 }
 
-const mask = (v: string): string => (v.length <= 4 ? "••••" : `••••${v.slice(-4)}`);
+const slotsOf = (env: string): string[] =>
+  Array.from({ length: MAX_KEY_SLOTS - 1 }, (_, i) => `${env}_${i + 2}`);
+
+const mask = (v: string): string =>
+  isLocked(v) ? "(locked)" : v.length <= 4 ? "••••" : `••••${v.slice(-4)}`;
 
 type ReadSecret = () => string;
 const readStdin: ReadSecret = () => readFileSync(0, "utf8");
@@ -51,34 +63,43 @@ export function keysCommand(
   profile: string,
   args: string[],
   readSecret: ReadSecret = readStdin,
-): number {
+): number | Promise<number> {
   const home = regentHome(profile);
-  const [sub = "list", name, ...rest] = args;
+  const all = args.includes("--all");
+  const [sub = "list", name, ...rest] = args.filter((a) => a !== "--all");
   switch (sub) {
     case "list":
-      return listKeys(home);
+      return listKeys(home, all);
     case "set":
       return setKey(home, name, rest, readSecret);
     case "rm":
     case "remove":
     case "delete":
       return removeKey(home, name);
+    case "lock":
+      return lockKeys(home);
+    case "unlock":
+      return unlockKeys(home);
     default:
-      printError(`unknown subcommand: keys ${sub} — use list | set | rm`);
+      printError(`unknown subcommand: keys ${sub}. Use list | set | rm | move | lock | unlock`);
       return 1;
   }
 }
 
-function listKeys(home: string): number {
+/** The keys that are set; with `all`, also the many that could be. */
+function listKeys(home: string, all: boolean): number {
   const lines = readLines(home);
-  out(style.heading("provider keys (.env)"));
+  const isSet = (env: string): boolean =>
+    [env, ...slotsOf(env)].some((name) => Boolean(envValueOf(lines, name)));
+  const listed = all ? MANAGED_KEYS : MANAGED_KEYS.filter((row) => isSet(row.env));
+  out(style.heading(all ? "API keys" : `API keys: ${listed.length} set`));
   // One section per group, in first-appearance order. Printing a heading
   // whenever the group changed reprinted it: OLLAMA_API_KEY is a LOCAL row
   // sitting amid the hosted models, and the run-it-yourself servers close the
   // list — so "AI models" and "Local models" each appeared twice, and the
   // second heading read as though the first section had ended.
   const sections = new Map<KeyGroup, ManagedKey[]>();
-  for (const row of MANAGED_KEYS) {
+  for (const row of listed) {
     const existing = sections.get(row.group);
     if (existing === undefined) sections.set(row.group, [row]);
     else existing.push(row);
@@ -89,8 +110,8 @@ function listKeys(home: string): number {
       const v = envValueOf(lines, env);
       const status = v ? style.pass(`set ${mask(v)}`) : style.grey("not set");
       out(`  ${env.padEnd(24)} ${status}  ${style.grey(label)}`);
-      for (let slot = 2; slot <= MAX_KEY_SLOTS; slot += 1) {
-        const numbered = `${env}_${slot}`;
+      for (const [i, numbered] of slotsOf(env).entries()) {
+        const slot = i + 2;
         const numberedValue = envValueOf(lines, numbered);
         if (numberedValue) {
           out(
@@ -107,9 +128,11 @@ function listKeys(home: string): number {
     .filter((k) => k && !k.startsWith("#") && !known.has(k) && !PROTECTED.has(k));
   if (extras.length > 0) out(style.grey(`  other: ${[...new Set(extras)].join(", ")}`));
   out("");
-  out(style.grey("set:  <clipboard> | regent keys set <NAME> --stdin"));
+  if (!all) out(style.grey("every key you could set: regent keys list --all"));
+  out(style.grey(lockState(lines)));
+  out(style.grey("set:  regent keys set <NAME>   (it asks for the key and hides it)"));
   out(style.grey("remove: regent keys rm <NAME>"));
-  out(style.grey("the AI-model key (REGENT_API_KEY) is managed by `regent setup`."));
+  out(style.grey("REGENT_API_KEY (a custom endpoint's key) is managed by `regent setup`."));
   return 0;
 }
 
@@ -118,9 +141,9 @@ function setKey(
   name: string | undefined,
   args: readonly string[],
   readSecret: ReadSecret,
-): number {
+): number | Promise<number> {
   if (!name) {
-    printError("usage: regent keys set <NAME> --stdin");
+    printError("which key? regent keys set <NAME>   (the names: regent keys list --all)");
     return 1;
   }
   const key = name.trim().toUpperCase();
@@ -129,16 +152,27 @@ function setKey(
     return 1;
   }
   if (PROTECTED.has(key)) {
-    printError(`${key} is the AI-model key — set it with \`regent setup\`, not here.`);
+    printError(`${key} is the AI-model key. Set it with \`regent setup\`, not here.`);
     return 1;
   }
   if (!isSettableKey(key)) {
     printError(`${key} is not in Regent's managed key catalog`);
     return 1;
   }
+  if (args.length === 0 && process.stdin.isTTY) {
+    return hiddenLine(`Paste ${key}, then Enter (it stays hidden): `).then((typed) => {
+      if (typed?.trim()) return saveKey(home, key, typed);
+      printError("nothing was saved");
+      return 1;
+    });
+  }
+  if (args.length === 0) {
+    printError(`run \`regent keys set ${key}\` in a terminal: it asks for the key and hides it`);
+    return 1;
+  }
   if (args.length !== 1 || !["--stdin", "-"].includes(args[0] ?? "")) {
     printError(
-      `do not put secrets in command history; pipe the value to \`regent keys set ${key} --stdin\``,
+      `a key typed here stays in your command history. \`regent keys set ${key}\` alone asks for it, or pipe it to \`regent keys set ${key} --stdin\``,
     );
     return 1;
   }
@@ -149,6 +183,10 @@ function setKey(
     printError(`could not read the key from stdin: ${String(error)}`);
     return 1;
   }
+  return saveKey(home, key, streamed);
+}
+
+function saveKey(home: string, key: string, streamed: string): number {
   // A normal pipe contributes one final line ending. Remove that transport
   // delimiter, then reject every remaining line break/NUL so one value can
   // never inject another NAME=VALUE assignment into `.env`.
@@ -158,7 +196,7 @@ function setKey(
     return 1;
   }
   if (!value.trim()) {
-    printError(`stdin did not contain a value for ${key}`);
+    printError(`there was no value for ${key}`);
     return 1;
   }
   let existed = false;
@@ -187,7 +225,7 @@ function removeKey(home: string, name: string | undefined): number {
     printError(`${key} is protected and cannot be removed here.`);
     return 1;
   }
-  if (!isSettableKey(key)) {
+  if (!isRemovableKey(key)) {
     printError(`${key} is not in Regent's managed key catalog`);
     return 1;
   }
@@ -199,7 +237,7 @@ function removeKey(home: string, name: string | undefined): number {
     return 1;
   }
   if (!removed) {
-    out(style.grey(`${key} is not set — nothing to remove.`));
+    out(style.grey(`${key} is not set: nothing to remove.`));
     return 0;
   }
   out(`${style.pass("✓")} ${key} removed`);

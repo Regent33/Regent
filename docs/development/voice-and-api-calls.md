@@ -1,173 +1,172 @@
-# Voice & API calls
+# Voice and API calls
 
-How Regent reaches external models — the **chat LLM**, **ASR/TTS** (speech), and
-**vision** — and where each is configured.
+Where Regent sends things: chat models, speech, pictures and web searches. Also where each of them is set,
+and which code does it.
 
-## Config sources
-- **`$REGENT_HOME/config.yaml`** (default `~/.regent/config.yaml`) — non-secret
-  settings (provider, model, speech). The **daemon** reads this; it reloads each run.
-- **`$REGENT_HOME/.env`** — secrets only (API keys), `KEY=value` per line, `0600`.
-- **Environment variables** — the **gateway** binary is env-driven (it does not
-  read `config.yaml`); some daemon overrides also come from env.
+To set up voice as a user, read [Live voice](../others/live-voice.md) and the [quickstart](../QUICKSTART.md)
+first.
 
-Manage them with: `regent setup` (model + key), `regent keys` (keys),
-`regent voice setup` (speech), `regent config` (view).
+## Where the settings are
 
----
+| File | What is in it |
+|---|---|
+| `~/.regent/config.yaml` | Everything except keys. Regent refuses the file if a setting has an unknown name |
+| `~/.regent/.env` | Keys, one `NAME=value` per line. `regent keys lock` can lock them |
 
-## 1. The chat model (the LLM)
-Configured through the provider registry and default route in `config.yaml`:
+`REGENT_HOME` moves the folder. A variable set in the environment wins over the same name in `.env`.
+
+You rarely need to edit either file. Use the App's Settings, or `regent setup`, `regent model`,
+`regent providers`, `regent keys` and `regent voice setup`.
+
+A key goes only to the service it belongs to. A Groq key is never sent to OpenAI, even if the Groq request
+fails.
+
+## Chat models
+
 ```yaml
 providers:
   anthropic:
     kind: anthropic
-    base_url:                # optional override; empty = the provider's own endpoint
-    api_key_env: REGENT_API_KEY
-    models: [claude-sonnet-4-6]
+    api_key_env: ANTHROPIC_API_KEY
+    models: [claude-sonnet-5-5]
 agents_defaults:
   primary:
     provider: anthropic
-    model: claude-sonnet-4-6
+    model: claude-sonnet-5-5
 ```
-`anthropic` uses the native Messages API (prompt-cache breakpoints); the other
-provider kinds are OpenAI-compatible endpoints with provider-specific defaults.
-The key lives in `.env` (`REGENT_API_KEY`, or a provider-specific var). Local
-Ollama, LM Studio, llama.cpp, vLLM, and LiteLLM routes are key-optional. `regent
-setup` writes the registry/default-route fields and also maintains the legacy
-`model:` fields for compatibility.
 
-**Gateway** uses env instead: `REGENT_API_KEY`, `REGENT_MODEL`,
-`REGENT_BASE_URL` (default OpenRouter).
+Under `providers` you give each service a name of your own. `kind` says which service it is. `base_url` is
+optional and points Regent at a different address. `agents_defaults.primary` is the model you chat with. If
+it doesn't answer, Regent tries the ones in `agents_defaults.fallbacks`.
 
----
+Regent speaks two languages to models. Anthropic gets its own Messages API. Every other service gets the
+OpenAI chat format, which nearly all of them accept. The code is in `regent-providers`, mostly `factory.rs`
+and `provider_kind/`.
 
-## 2. Speech: ASR (speech→text) + TTS (text→speech)
-**Off by default** — a fresh install downloads no model and makes no speech calls.
+Servers on your own computer, such as Ollama, LM Studio, llama.cpp and vLLM, need no key.
 
-### Daemon (config.yaml)
+The gateway for the messaging apps is a separate program with the same engine inside
+([ADR-053](../adr/ADR-053-the-gateway-is-the-same-engine.md)). It asks the same model in the same way, and
+follows a change of `config.yaml` or of a key while it runs. `gateway.model` gives those chats their own.
+
+## Speech outside calls
+
+This part turns voice notes into text and reads answers aloud. It is off until you turn it on.
+
 ```yaml
 speech:
-  enabled: false                 # turn on with `regent voice setup` / `regent voice enable`
-  models_dir: tts-asr-local-models   # local ASR/TTS weights (gitignored); ~ is expanded
-  asr: { provider: local, model: qwen3-asr-1.7b, language: auto, base_url: "", weights: [] }
-  tts: { provider: local, model: qwen3-tts-1.7b, voice: default, format: opus, base_url: "", weights: [] }
-  vision: { input_mode: auto, provider: auto, model: "", download_timeout: 30 }
-  call: { fast_model: "" }       # a fast model for quick spoken turns; empty = use the main model
+  enabled: false
+  asr: { provider: local, model: whisper, language: auto }
+  tts: { provider: local, model: kokoro-en-v0_19, voice: default, format: opus }
 ```
 
-Commands:
+ASR is short for automatic speech recognition: speech in, text out. TTS is text to speech, the other way
+round.
+
 ```bash
-regent voice setup       # pick provider/model, download weights, enable (download-on-enable)
-regent voice status      # enabled? which providers/models? available?
-regent voice models      # configured + built-in provider names
-regent voice enable | disable
+regent voice setup       # choose a service, paste a key, turn it on
+regent voice test        # try it
+regent voice models      # every service you can choose
 ```
 
-**Providers** (a registry name → resolved base URL + key):
-| provider | base URL | key (.env) |
+All of them use the same two requests, so a new service is one more row in
+[`catalog.rs`](../../src/crates/regent-speech/src/catalog.rs):
+
+| | Request | Contents |
 |---|---|---|
-| `local` | `http://localhost:8000/v1` (a Qwen3 server you run, e.g. vLLM/Ollama) | none |
-| `groq` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` |
-| `openai` | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
-| `qwen` / `dashscope` | DashScope compatible-mode | `DASHSCOPE_API_KEY` |
+| ASR | `POST {base}/audio/transcriptions` | a form with the sound file and the model |
+| TTS | `POST {base}/audio/speech` | JSON with the model, the voice and the text |
 
-**Local Qwen3 (offline) — `scripts/local_speech_server.py`:** the open-weight models
-([`Qwen/Qwen3-ASR-1.7B`](https://huggingface.co/Qwen/Qwen3-ASR-1.7B),
-[`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice))
-live under `models_dir` (`./tts-asr-local-models`). **Regent does not run inference** —
-this script does, exposing the same `/v1/audio/*` endpoints a hosted provider would
-(ASR **and** TTS, unlike vLLM which serves ASR only). Run it, then `voice setup --provider local`:
+Set `speech.asr.base_url` or `speech.tts.base_url` to use a server that isn't in the table. A key is only
+sent over HTTPS, or to your own computer.
+
+### Voice notes in Telegram
+
+```mermaid
+flowchart LR
+    Note["Voice note"] --> Get["Download, up to 20 MB"]
+    Get --> ASR["Speech to text"]
+    ASR --> Turn["Regent answers"]
+    Turn --> TTS["Text to speech"]
+    TTS --> Reply["Voice reply"]
+    Turn -->|"no voice available"| Text["Text reply"]
+```
+
+- Regent speaks back only in a chat whose last message was a voice note.
+- The note is sent to the service as Telegram delivers it, in OGG format. Regent's own voice server reads
+  only WAV, so Telegram needs an online service such as Groq, or a server of your own that reads OGG.
+- Voice notes from people you haven't allowed are not transcribed.
+- The gateway uses `speech` from `config.yaml`. If `REGENT_SPEECH_BASE_URL` is set, it uses that address
+  instead, with `REGENT_SPEECH_API_KEY`, `REGENT_SPEECH_ASR_MODEL` and `REGENT_SPEECH_TTS_MODEL`.
+  `regent voice setup` fills these in for you.
+
+## Calls
+
+Butler and Regent anywhere go through the voice server. It listens on `http://127.0.0.1:8000` and only
+answers programs on the same computer. It has no web page: a browser gets "not found", and any page but the
+App's is refused.
+
+```mermaid
+flowchart LR
+    Mic["Your microphone"] --> VS["Voice server"]
+    VS --> Hear["Speech to text"]
+    Hear --> Engine["Its own engine"]
+    Engine --> Speak["Text to speech"]
+    Speak --> Out["Your speakers"]
+```
+
+Without any setup, both ends run on your computer. Parakeet hears English, Whisper hears every other
+language, and Kokoro speaks. The first start downloads them.
+
 ```bash
-# qwen-asr pins transformers 4.57.6 and qwen-tts pins 4.57.3 — they won't co-resolve,
-# so install ASR's deps first, then TTS without deps (the .3→.6 gap is a patch bump):
-pip install qwen-asr soundfile librosa torchaudio sox einops
-pip install --no-deps qwen-tts
-
-python scripts/local_speech_server.py     # → http://localhost:8000 (loads weights on first call)
-regent voice setup --provider local       # points speech at localhost:8000/v1
-regent voice test                         # verify
+regent voice serve       # run the server in this terminal
+curl http://127.0.0.1:8000/health
 ```
-GPU strongly recommended (1.7B models are slow on CPU). Env knobs: `REGENT_SPEECH_DEVICE`
-(`cuda:0`|`cpu`, auto-detected), `REGENT_SPEECH_LANG` (TTS language, default `English`),
-`REGENT_MODELS_DIR`. Check it's up with `curl http://localhost:8000/health` — the API is
-**POST-only**, so a browser GET on `/v1` returns 404 even when it's healthy.
 
-**Download-on-enable:** `voice setup`/`enable` call the daemon's
-`voice.ensure_models`, which downloads each model's configured `weights`
-(`{name,url,sha256}`) into `models_dir` (checksum-verified, idempotent). Empty
-`weights` ⇒ nothing to fetch (a hosted provider, or weights already staged). Weight
-URLs must be **HTTPS** (loopback exempt) and are size-capped.
+You can use an online service for either end, or for the whole call:
 
-### Quick start (recommended)
-```
-regent voice setup     # pick a provider from the menu, paste a key — done
-regent voice test      # verify TTS works end to end
-```
-`regent voice setup` is a guided menu (easiest first: **Groq** for free Whisper,
-**OpenAI** for STT+spoken replies, **Qwen/DashScope**, or a **local** Qwen3
-server). One run writes **both** planes: `config.yaml` (the daemon, for chat) and
-`.env` (`REGENT_SPEECH_*`, for the gateway/Telegram) — so voice works everywhere
-from one command.
+| Command | What it changes |
+|---|---|
+| `regent voice stt` | Who listens. Whisper, NVIDIA, Groq, OpenAI, Deepgram and others |
+| `regent voice tts` | Who speaks. Kokoro, ElevenLabs, Cartesia, Fish Audio, Deepgram, OpenAI, NVIDIA |
+| `regent voice live` | One model that listens and speaks in a single step, from OpenAI, Google or Alibaba, or LocalAI on your own computer |
 
-### Gateway (env — for Telegram voice)
-The gateway reads speech from env (it doesn't read `config.yaml`). `regent voice
-setup` writes these for you; you can also set them by hand:
-```
-REGENT_SPEECH_BASE_URL=https://api.groq.com/openai/v1   # or http://localhost:8000/v1
-REGENT_SPEECH_API_KEY=<key>                              # empty for a localhost server
-REGENT_SPEECH_ASR_MODEL=qwen3-asr-1.7b                   # optional
-REGENT_SPEECH_TTS_MODEL=qwen3-tts-1.7b                   # optional
-```
-Voice is **opt-in**: the gateway enables it only when `REGENT_SPEECH_BASE_URL` is
-set. The CLI writes to `$REGENT_HOME/.env`; ensure the gateway process loads it
-(or set the vars in its environment).
+These lists are in `regent-speech`, in `call_voices/` and `live.rs`.
 
----
+The App, the terminal app and the voice server must agree on how a call works, so they share a number
+called `CALL_PROTOCOL`. If you change what they send each other, raise it in all of them. CI compares them
+with `scripts/tests/verify-versions.py`.
 
-## 3. How a speech call is actually made
-One **OpenAI-compatible HTTP adapter** serves every provider, differing only by
-base URL + key (in `regent-speech`):
+Any program can listen on a port, also a command in the sandbox. So before the App or `regent voice live test` sends
+the call token or any sound, it asks the server for a proof: `GET /prove?nonce=<32 hex digits>`. The answer
+is the SHA-256 of `regent-voice-server <address> <nonce> <token>`. Only the real server and who may read
+`voice-call.token` in Regent's home can work that out, and the sandbox can't read it.
 
-- **ASR:** `POST {base}/audio/transcriptions` — multipart `file` + `model`
-  (`response_format=text`). A Telegram voice note's OGG/Opus bytes are sent
-  **as-is** (`voice.ogg`) — Whisper-style endpoints accept ogg/mp3/m4a/wav, so no
-  local decode is needed.
-- **TTS:** `POST {base}/audio/speech` — JSON `model`/`voice`/`input`/
-  `response_format` (Opus for chat voice bubbles).
+## Pictures
 
-The HTTP call is **injected** (`HttpExecutor`, a reqwest impl) so `regent-speech`
-stays network-free and unit-testable. Sync trait + blocking executor, always run
-off the runtime via `spawn_blocking`.
+When Regent needs to look at a picture, a video, a scanned page or your screen, it sends it to a vision
+model. It picks one in this order:
 
-### Telegram voice round-trip (turn-based)
-```
-voice note ─► getFile (≤20 MB) ─► download OGG ─► ASR transcribe_file ─► text turn
-                                                                            │
-                                                                       agent runs
-                                                                            │
-text reply ◄─ sendVoice (Opus) ◄─ TTS synthesize ◄────────────────────────┘
-   (only when the chat last spoke; falls back to text on any failure)
-```
-Enable it by setting `REGENT_SPEECH_BASE_URL` (+ key) before starting the gateway.
-A provider must do **both** ASR and Opus TTS for a full spoken round-trip; ASR-only
-(e.g. Groq) gives voice-in / text-out.
+1. the model you chose with `regent vision set <provider> <model>`, saved as `speech.vision`
+2. the environment variables `REGENT_VISION_BASE_URL`, `REGENT_VISION_API_KEY` and `REGENT_VISION_MODEL`
+3. your chat model and its service
 
----
+Step 3 is skipped when you chat with Anthropic directly, because these requests use the OpenAI format.
+Regent then asks a default model at OpenRouter, if you have a key saved for it. Without one, choose a
+vision model yourself.
 
-## 4. Vision
-`speech.vision.input_mode`: `auto | native | text`.
-- **text** — the agent runs a `vision_analyze` tool and works from a description
-  (any text model).
-- **native** — image parts ride on the model turn (vision-capable models).
-- **auto** — native if the active model reports vision capability, else text.
+`regent vision point <provider> <model>` sets a separate model for finding things on the screen.
 
-Remote image fetches are size-capped (decompression-bomb guard) and run an SSRF
-check. (Vision wiring is in progress; see the realtime-AV plan in `docs/`.)
+Older config files also have `input_mode` and `download_timeout` under `speech.vision`. They never did
+anything. Regent still opens such a file, ignores the two, and leaves them out when it saves.
 
----
+## Everything else
 
-## 5. Other API calls
-- **MCP tools** — point `REGENT_BROWSER_MCP_URL` (or other MCP servers) and the
-  agent gains their tools; mutating actions are approval-gated.
-- **Web search/fetch** — pluggable across providers; keys via `regent keys`.
-- All outbound HTTP is HTTPS; keys come from `.env`/env and are never logged.
+- Connectors are MCP servers, programs that give Regent extra tools. They are saved under `mcp` in
+  `config.yaml`. Add them in Settings or with `regent mcp`. A tool that can change something asks you first.
+- Web search uses Tavily, Brave, Exa, SerpAPI or Google, whichever has a key saved. Without a key it uses
+  DuckDuckGo. The code is in `regent-tools`, in `search_providers/`.
+- Pictures, clips, music and sounds are set with `regent generation`. The code is in `regent-tools`, in
+  `generation/`.
+- Regent may fetch a web page only from a public address. Addresses inside your own network are refused.
+- Keys are taken out of logs before a line is written.

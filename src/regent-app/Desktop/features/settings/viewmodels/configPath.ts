@@ -44,7 +44,7 @@ export function setPath(
   let cur: Record<string, unknown> = clone;
   for (let i = 0; i < ps.length - 1; i += 1) {
     const p = ps[i];
-    const existing = cur[p];
+    const existing = Object.hasOwn(cur, p) ? cur[p] : null;
     if (existing === null || typeof existing !== 'object') {
       define(cur, p, {});
     }

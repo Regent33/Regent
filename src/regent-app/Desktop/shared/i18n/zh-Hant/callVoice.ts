@@ -1,0 +1,26 @@
+export const callVoice = {
+  title: '文字轉語音',
+  hint: 'Butler 和隨處 Regent (Ctrl + Alt) 說話的聲音。Kokoro 在這台電腦上執行，免費；線上的聲音更自然，使用你自己的金鑰。',
+  providerLabel: '語音服務',
+  kokoroNote: '使用下面的 Kokoro 聲音和語速。',
+  privacy: 'Regent 的語音回答會傳送給 {provider} 轉成聲音。',
+  ends: '{provider} 將於 {day} 停用它的聲音。請在那之前換一個；不換的話由 Kokoro 說話。{provider} 的即時模型會保留聲音（見上方「即時 AI」）。',
+  noKey: '在上面加入你的 {provider} 金鑰，再選擇聲音。它會和其他 API 金鑰存在一起 ({var})。',
+  // 數字前的空格要保留：第一個金鑰不顯示數字。
+  keyRow: '{provider} 金鑰 {n}',
+  keyLabel: '金鑰',
+  keyHint: '通話時最先嘗試的金鑰。',
+  switchLabel: '金鑰失敗時自動切換',
+  switchHint: '金鑰被拒絕、餘額用完或達到上限時，由下一個金鑰接著說。',
+  voiceLabel: '聲音',
+  voicePick: '選擇聲音',
+  voicesLoading: '正在載入聲音…',
+  voicesNone: '沒有收到任何聲音。請檢查上面的金鑰。',
+  modelLabel: '模型',
+  testLabel: '測試',
+  testHint: '用 {provider} 說一句短話，並告訴你花了多久。不會播放聲音。',
+  testButton: '測試聲音',
+  testOk: '{provider} 在 {ms} 毫秒內回應',
+  fallback:
+    '如果 {provider} 在通話中失敗，就由你有金鑰的另一個聲音來說（NVIDIA、OpenAI 或 Deepgram），最後才用 Kokoro。',
+} as const;

@@ -6,6 +6,7 @@
 use super::WeChatAdapter;
 use crate::domain::contracts::WebhookFileSender;
 use crate::domain::errors::GatewayError;
+use crate::infra::send::{accepted, at};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -45,16 +46,8 @@ impl WebhookFileSender for WeChatAdapter {
         );
         let part = reqwest::multipart::Part::bytes(bytes).file_name(filename);
         let form = reqwest::multipart::Form::new().part("media", part);
-        let resp = client
-            .post(&upload_url)
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        let parsed: Value = resp
-            .json()
-            .await
-            .map_err(|e| GatewayError::Parse(e.to_string()))?;
+        let resp = client.post(at(&upload_url)).multipart(form).send().await?;
+        let parsed = accepted(resp).await?;
         let media_id = parsed
             .get("media_id")
             .and_then(Value::as_str)
@@ -62,8 +55,9 @@ impl WebhookFileSender for WeChatAdapter {
                 GatewayError::Transport(format!("wechat media upload failed: {parsed}"))
             })?;
 
-        let send_url =
-            format!("https://api.weixin.qq.com/cgi-bin/message/custom/send?access_token={token}");
+        let send_url = at(&format!(
+            "https://api.weixin.qq.com/cgi-bin/message/custom/send?access_token={token}"
+        ));
         // 2. Optional caption first (media messages have no caption field).
         if !caption.is_empty() {
             let text =
@@ -72,13 +66,9 @@ impl WebhookFileSender for WeChatAdapter {
         }
         // 3. Send the media by id.
         let body = wechat_media_body(chat_id, kind, media_id);
-        client
-            .post(&send_url)
-            .json(&body)
-            .send()
+        accepted(client.post(&send_url).json(&body).send().await?)
             .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        Ok(())
+            .map(drop)
     }
 }
 

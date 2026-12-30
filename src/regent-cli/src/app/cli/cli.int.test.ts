@@ -92,6 +92,11 @@ describe.skipIf(!built)("compiled CLI — shell contract", () => {
     }
   });
 
+  test("the board answers to both of its names", () => {
+    expect(run(["board", "--help"]).out).toBe(run(["kanban", "--help"]).out);
+    expect(run(["board", "list", "--nonsense"]).code).toBe(2);
+  });
+
   test("unknown command: diagnostic on stderr, usage exit code, nothing on stdout", () => {
     const r = run(["nosuchcmd"]);
     expect(r.code).toBe(2);
@@ -99,7 +104,8 @@ describe.skipIf(!built)("compiled CLI — shell contract", () => {
     // A failed invocation must not pollute stdout — a caller piping us gets
     // the empty result it deserves, and the help goes where diagnostics go.
     expect(r.out).toBe("");
-    expect(r.err).toContain("Usage");
+    expect(r.err).toContain("regent help");
+    expect(run(["hlep"]).err).toContain("Did you mean `regent help`?");
   });
 
   test("unknown option is diagnosed as an option, not as a command", () => {
@@ -121,12 +127,34 @@ describe.skipIf(!built)("compiled CLI — shell contract", () => {
   });
 
   test("<command> --help answers locally on stdout without a deacon", () => {
-    for (const cmd of ["code", "memory", "config", "doctor"]) {
+    for (const cmd of ["code", "memory", "config", "doctor", "sandbox", "mcp"]) {
       const r = run([cmd, "--help"]);
       expect(r.code).toBe(0);
       expect(r.out).toContain(`regent ${cmd}`);
       expect(r.err).toBe("");
       expect(r.hung).toBe(false);
+    }
+  });
+
+  test("--help answers after a subcommand too, and an unknown option is refused", () => {
+    for (const args of [
+      ["providers", "add", "--help"],
+      ["cron", "autostart", "--help"],
+    ]) {
+      const r = run(args);
+      expect([args, r.code, r.err]).toEqual([args, 0, ""]);
+      expect(r.out).toContain("Usage");
+    }
+    const r = run(["agents", "list", "--jsn"]);
+    expect([r.code, r.out]).toEqual([2, ""]);
+    expect(r.err).toContain("Did you mean --json?");
+  });
+
+  test("`--continue` is a chat, so it needs a terminal like one", () => {
+    for (const args of [["--continue"], ["chat", "-c"]]) {
+      const r = run(args, { stdin: "" });
+      expect([args, r.code, r.hung]).toEqual([args, 2, false]);
+      expect(r.err).toContain("not a terminal");
     }
   });
 
@@ -164,7 +192,7 @@ describe.skipIf(!built)("compiled CLI — shell contract", () => {
     for (const args of [["--profile"], ["-p"], ["--profile", "--help"], ["--profile="]]) {
       const r = run(args);
       expect(r.code).toBe(2);
-      expect(r.err).toContain("requires a profile name");
+      expect(r.err).toContain("needs a name");
       expect(r.out).toBe("");
     }
   });

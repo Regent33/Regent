@@ -6,7 +6,7 @@
 // written through the same `copyText` helper the rest of the app uses (it
 // handles Windows/Tauri, where the app origin isn't a secure context and
 // `navigator.clipboard` can be undefined).
-import { copyText } from '@/shared/infrastructure/clipboard';
+import { copyText, readClipboard } from '@/shared/infrastructure/clipboard';
 import type { MenuItemId } from '@/shared/ui/contextMenu/menuForTarget';
 
 export function canPasteHere(): boolean {
@@ -16,10 +16,9 @@ export function canPasteHere(): boolean {
   );
 }
 
-/** Replace the live selection inside an input/textarea/contentEditable. Used
+/** Replace the selection inside an input/textarea/contentEditable. Used
  * by Cut (with '') and Paste (with clipboard text). */
-function replaceSelection(text: string): void {
-  const el = document.activeElement;
+function replaceSelection(el: Element | null, text: string): void {
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? el.value.length;
@@ -38,31 +37,51 @@ function replaceSelection(text: string): void {
   }
 }
 
-/** `selected` is the text captured at menu-open time. */
-export async function runMenuAction(id: MenuItemId, selected: string): Promise<void> {
+/** Something that keeps its words out of the page: the terminal draws its own. */
+export interface TextSurface {
+  selected(): string;
+  paste(text: string): void;
+  selectAll(): void;
+}
+const surfaces = new WeakMap<Element, TextSurface>();
+export const ownsItsText = (element: Element, surface: TextSurface): void => void surfaces.set(element, surface);
+export function surfaceAt(target: EventTarget | null): TextSurface | undefined {
+  for (let at = target instanceof Element ? target : null; at !== null; at = at.parentElement) {
+    const surface = surfaces.get(at);
+    if (surface !== undefined) return surface;
+  }
+  return undefined;
+}
+
+/** `selected` is the text captured at menu-open time. False: it didn't work, and
+ * nothing was changed. */
+export async function runMenuAction(id: MenuItemId, selected: string, surface?: TextSurface): Promise<boolean> {
+  // Whoever has the keyboard now is meant, also if it is gone when the clipboard answers.
+  const el = document.activeElement;
   if (id === 'selectAll') {
-    const el = document.activeElement;
-    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select();
+    if (surface !== undefined) surface.selectAll();
+    else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select();
     else document.execCommand('selectAll');
-    return;
+    return true;
   }
-  if (id === 'copy') {
-    if (selected !== '') await copyText(selected);
-    return;
-  }
+  if (id === 'copy') return copyText(selected);
   if (id === 'cut') {
-    if (selected === '') return;
-    await copyText(selected);
-    replaceSelection('');
-    return;
+    if (!(await copyText(selected))) return false; // it would be gone for good
+    replaceSelection(el, '');
+    return true;
   }
-  // Paste. The async API is preferred; execCommand is the fallback for embeds
-  // that expose it (and is a no-op returning false where they don't).
-  const read = navigator.clipboard?.readText;
-  if (typeof read === 'function') {
-    const text = await navigator.clipboard.readText().catch(() => undefined);
-    if (text !== undefined && text !== '') replaceSelection(text);
-    return;
+  const clipboard = await readClipboard();
+  const text = clipboard?.getData('text/plain') ?? '';
+  if (clipboard === undefined) return false;
+  if (surface !== undefined) {
+    surface.paste(text);
+    return text !== '';
   }
-  document.execCommand('paste');
+  if (el === null) return false;
+  if (el instanceof HTMLElement) el.focus({ preventScroll: true });
+  // The same as Ctrl+V: a box that takes pictures and files takes them from here too.
+  const paste = new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true });
+  if (!el.dispatchEvent(paste)) return true;
+  replaceSelection(el, text);
+  return text !== '';
 }

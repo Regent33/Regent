@@ -41,12 +41,17 @@ pub struct JobLedger {
     // Sibling modules (`live`, `cron`) read this; they were child modules of a
     // single `jobs/mod.rs` before the crate split.
     pub(crate) store: Arc<Store>,
+    /// Jobs of this run of Regent that read nothing from outside (`live.rs`).
+    pub(crate) own: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl JobLedger {
     #[must_use]
     pub fn new(store: Arc<Store>) -> Self {
-        Self { store }
+        Self {
+            store,
+            own: std::sync::Mutex::default(),
+        }
     }
 
     /// Boot recovery. A job left running by a process that is **gone** is
@@ -87,22 +92,7 @@ impl JobLedger {
         task: &str,
         limits: JobLimits,
     ) -> Result<(String, bool), regent_store::domain::errors::StoreError> {
-        // The key is the work, not the wording: same kind + same label is the
-        // same job. `label` is what the model names the work, and it re-fires
-        // with the same one.
-        //
-        // The id must NOT be derived from the key alone. The key is released
-        // when a job reaches a terminal state (that is the point of the partial
-        // index), so the next legitimate run of the same work needs a fresh
-        // row — a key-derived id collided on the primary key instead, which
-        // wedged a cron schedule permanently after its first failure.
-        let key = format!("{kind}:{label}");
-        let id = format!("job-{}", next_job_id(&key));
-        let deadline = limits
-            .timeout_secs
-            .map(|secs| regent_store::infra::db::now_epoch() + secs as f64);
-        self.store
-            .claim_job(&id, kind, label, task, &key, limits.max_attempts, deadline)
+        self.claim_from(kind, label, task, limits, &super::JobOrigin::default())
     }
 
     /// Opens an attempt. `Ok(None)` = somebody else already has it, or it is
@@ -231,7 +221,7 @@ impl JobLedger {
 /// A fresh id for a new job row. Readable (it carries a hash of the work) but
 /// always distinct — identity is enforced by the DB's unique index on the
 /// idempotency key, never by this string.
-fn next_job_id(key: &str) -> String {
+pub(super) fn next_job_id(key: &str) -> String {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in key.bytes() {

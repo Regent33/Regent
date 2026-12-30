@@ -28,6 +28,13 @@ fn job(label: &str, state: &str) -> JobRow {
         delivered_at: None,
         created_at: now,
         updated_at: now,
+        parent_session_id: None,
+        workspace: None,
+        step: 0,
+        last_activity: None,
+        last_activity_at: None,
+        pause_requested: false,
+        paused_at: None,
     }
 }
 
@@ -115,11 +122,43 @@ fn a_live_job_shows_its_age_and_flags_an_overdue_one() {
     let mut running = job("build the app", "running");
     running.created_at = now_epoch() - 300.0;
     let note = render_updates(&[], &[running.clone()]);
-    assert!(note.contains("STILL RUNNING (5m)"), "{note}");
+    assert!(note.contains("STILL RUNNING (5m, no steps yet)"), "{note}");
 
     let mut overdue = running;
     overdue.deadline_at = Some(now_epoch() - 1.0);
     let note = render_updates(&[], &[overdue]);
     assert!(note.contains("OVERDUE"), "{note}");
     assert!(note.contains("past its deadline"), "{note}");
+}
+
+/// The model's whole view of a live job. With only "STILL RUNNING (6m)" it
+/// invented "still reading and planning" while the worker wrote files.
+#[test]
+fn a_live_job_shows_real_progress_and_its_full_id() {
+    let mut running = job("build the quiz", "running");
+    running.created_at = now_epoch() - 360.0;
+    running.step = 41;
+    running.last_activity = Some("terminal npm run build".into());
+    let note = render_updates(&[], &[running]);
+    assert!(
+        note.contains("STILL RUNNING (6m, step 41, last: terminal npm run build): build the quiz"),
+        "{note}"
+    );
+    assert!(
+        note.contains("[job-build the quiz; job.get for detail]"),
+        "{note}"
+    );
+}
+
+/// The six-runner evening: each inconclusive job was followed by a fresh
+/// runner the user never asked for.
+#[test]
+fn an_inconclusive_job_asks_before_another_runner() {
+    let mut ran = job("runner #3", "inconclusive");
+    ran.process_completed = "yes".into();
+    let note = render_updates(&[ran], &[]);
+    assert!(
+        note.contains("ask the user before starting another job"),
+        "{note}"
+    );
 }

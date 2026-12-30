@@ -101,6 +101,13 @@ impl Ledger {
         }
     }
 
+    /// One more segment behind the others, for what is known only once the
+    /// session's folder is.
+    pub fn push(&mut self, segment: Segment) {
+        self.segments.push(segment);
+        self.prompt_hash = hash_str(&self.render());
+    }
+
     /// The system prompt — the segments concatenated in order, nothing else.
     #[must_use]
     pub fn render(&self) -> String {

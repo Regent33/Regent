@@ -1,7 +1,7 @@
 //! `create_document` executor: resolve, validate, hydrate, synthesize, write.
 
 use super::model::{DocFormat, DocumentSpec};
-use super::{edit, images, paths, preview, synth, theme};
+use super::{authored, edit, images, paths, preview, synth, theme};
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
 use async_trait::async_trait;
@@ -48,7 +48,7 @@ impl ToolExecutor for CreateDocumentTool {
         };
         let manifest_file = edit::manifest_path(&resolved);
         let is_edit = args.get("operation").and_then(Value::as_str) == Some("edit");
-        let want_preview = args.get("preview").and_then(Value::as_bool) == Some(true);
+        let asked_preview = args.get("preview").and_then(Value::as_bool);
         let content = if is_edit {
             let bytes = match tokio::fs::read(&manifest_file).await {
                 Ok(bytes) => bytes,
@@ -97,6 +97,10 @@ impl ToolExecutor for CreateDocumentTool {
             Ok(notes) => image_notes.extend(notes),
             Err(message) => return Ok(tool_error_json(message)),
         }
+        match authored::hydrate(&mut spec, ctx, resolved.parent()).await {
+            Ok(notes) => image_notes.extend(notes),
+            Err(message) => return Ok(tool_error_json(message)),
+        }
         if let Some(parent) = resolved.parent()
             && let Err(error) = tokio::fs::create_dir_all(parent).await
         {
@@ -106,7 +110,10 @@ impl ToolExecutor for CreateDocumentTool {
             )));
         }
         let format = spec.format;
-        let preview_input = want_preview.then(|| {
+        // A free layout can go wrong in ways a template can't, so the model gets a
+        // picture of its own design to look at unless it says no.
+        let authored = authored::is_authored(&spec);
+        let preview_input = asked_preview.unwrap_or(authored).then(|| {
             let resolved_theme = theme::resolve(spec.theme.as_ref(), synth::theme_seed(&spec));
             (spec.clone(), resolved_theme)
         });
@@ -149,11 +156,11 @@ impl ToolExecutor for CreateDocumentTool {
         }
         if let Some((preview_spec, preview_theme)) = preview_input {
             let outcome = match format {
-                DocFormat::Pdf => {
-                    preview::preview_pdf(&resolved, &preview_spec, &preview_theme).await
+                format if authored || format == DocFormat::Pdf => {
+                    preview::preview_html(&resolved, &preview_spec, &preview_theme).await
                 }
                 DocFormat::Pptx => preview::preview_pptx(&resolved).await,
-                _ => Err("preview is only produced for pdf and pptx".to_owned()),
+                _ => Err("preview needs a pdf, a pptx or a document in `html`".to_owned()),
             };
             match outcome {
                 Ok(path) => result["preview"] = json!(path.display().to_string()),

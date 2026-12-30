@@ -4,28 +4,24 @@
 import { t } from '@/shared/i18n/t';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Loader } from '@/shared/ui/Loader';
-import { useInsights } from '@/features/butler/viewmodels/useInsights';
+import { type Insights, useInsights } from '@/features/butler/viewmodels/useInsights';
+import { compact } from '@/shared/utils/compact';
 
-const compact = (n: number): string =>
-  new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-
-function Bar({ label, value, max }: { label: string; value: number; max: number }) {
-  const pct = max > 0 ? Math.max(2, Math.round((value / max) * 100)) : 2;
+/** `value` is null when no call said how many: unknown, not zero. */
+function Bar({ label, value, max }: { label: string; value: number | null; max: number }) {
+  const pct = value === null || max === 0 ? 0 : Math.max(2, Math.round((value / max) * 100));
   return (
     <div>
       <div className="flex justify-between text-[11px] text-text-tertiary">
         <span>{label}</span>
-        <span className="tabular-nums">{compact(value)}</span>
+        <span className="tabular-nums">{value === null ? t().butler.windows.notReported : compact(value)}</span>
       </div>
-      <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-hover">
-        <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
-      </div>
+      <div className="sea mt-1 h-1.5 rounded-xs" style={{ width: `${pct}%` }} />
     </div>
   );
 }
 
 export function InsightsWindow() {
-  const s = t().butler.windows;
   const { insights, loading, error } = useInsights();
 
   if (loading) {
@@ -36,8 +32,16 @@ export function InsightsWindow() {
     );
   }
   if (error !== undefined) return <ErrorState compact description={error} />;
-  if (insights === undefined) return <p className="text-xs text-text-tertiary">{s.insightsEmpty}</p>;
+  if (insights === undefined) {
+    return <p className="text-xs text-text-tertiary">{t().butler.windows.insightsEmpty}</p>;
+  }
+  return <Usage insights={insights} />;
+}
 
+export function Usage({ insights }: { insights: Insights }) {
+  const s = t().butler.windows;
+  const missing = insights.unreportedUsageCalls;
+  const unknown = missing > 0 && insights.inputTokens + insights.outputTokens === 0;
   const max = Math.max(insights.inputTokens, insights.outputTokens);
   return (
     <div className="flex flex-col gap-3">
@@ -51,22 +55,22 @@ export function InsightsWindow() {
         ).map(([label, value]) => (
           <div key={label} className="flex-1">
             <p className="text-base font-semibold tabular-nums text-text-primary">{compact(value)}</p>
-            <p className="text-[10px] uppercase tracking-[0.08em] text-text-tertiary">{label}</p>
+            <p className="text-xs text-text-tertiary">{label}</p>
           </div>
         ))}
       </div>
-      <Bar label={s.tokensIn} value={insights.inputTokens} max={max} />
-      <Bar label={s.tokensOut} value={insights.outputTokens} max={max} />
-      <p className="text-[10px] text-text-tertiary">
+      <Bar label={s.tokensIn} value={unknown ? null : insights.inputTokens} max={max} />
+      <Bar label={s.tokensOut} value={unknown ? null : insights.outputTokens} max={max} />
+      <p className="text-[11px] text-text-tertiary">
         {s.apiCalls}: {compact(insights.apiCalls)}
       </p>
-      {insights.unreportedUsageCalls > 0 && (
-        <p className="text-[10px] text-amber-500">
-          {insights.unreportedUsageCalls.toLocaleString()} {s.usageIncomplete}
+      {missing > 0 && !unknown && (
+        <p className="text-[11px] text-text-secondary">
+          {`${s.usageIncomplete}: ${missing.toLocaleString()}`}
         </p>
       )}
       {insights.legacyUsageUnverified && (
-        <p className="text-[10px] text-amber-500">{s.legacyUsageUnverified}</p>
+        <p className="text-[11px] text-text-secondary">{s.legacyUsageUnverified}</p>
       )}
     </div>
   );

@@ -30,7 +30,7 @@ export interface OptionRowProps {
 function Marker({ multi, checked, rank }: Pick<OptionRowProps, 'multi' | 'checked' | 'rank'>) {
   if (rank !== undefined) {
     return (
-      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-on-accent">
+      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-fill text-[11px] font-semibold text-on-accent">
         {rank}
       </span>
     );
@@ -66,8 +66,8 @@ export function OptionRow({
       aria-checked={checked}
       onClick={onSelect}
       // min-h-11 = 44px, the minimum comfortable touch target.
-      className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-sm border-l-2 px-2.5 py-1.5 transition-colors duration-100 ${
-        cursor ? 'border-accent bg-hover text-text-primary' : 'border-transparent text-text-secondary hover:bg-hover'
+      className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-1.5 transition-colors duration-100 ${
+        cursor ? 'bg-sel text-text-primary' : 'text-text-secondary hover:bg-hover'
       }`}
     >
       <Marker multi={multi} checked={checked} rank={rank} />

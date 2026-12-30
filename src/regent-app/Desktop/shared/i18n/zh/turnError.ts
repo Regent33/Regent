@@ -1,0 +1,22 @@
+export const turnError = {
+  turnError: {
+    anotherModel: '换一个模型',
+    keys: 'API 密钥',
+    no_key: (name: string): string => `Regent 还没有 ${name} 的密钥，所以无法回答。`,
+    locked_key: (why: string): string => `这个模型的密钥已锁定。${why}`,
+    bad_key: 'AI 服务商没有接受这个密钥。请检查一下，或换一个。',
+    no_credit: 'AI 服务商说你的账户余额已用完。请在那里充值，然后再试一次。',
+    credit_busy: '还在进行的请求占用了你的余额。请等几秒再试。',
+    key_limit: '这个密钥已达到它自己的消费上限。请在服务商处提高上限，或换一个密钥。',
+    plan_limit: 'Regent 现在不能再使用你的 ChatGPT 套餐。套餐本身可能还有很多额度：它对每个应用也有限额，你可以提高 Regent 的限额。',
+    too_many: 'AI 服务商收到的请求太多。请等几秒再试。',
+    privacy: 'OpenRouter 的隐私设置挡住了这个模型：免费模型会从你写的内容中学习。请在 openrouter.ai/settings/privacy 允许，或选择付费版。',
+    not_for_you: 'AI 服务商说你的账户不能使用这个模型。请在那里开通，或换一个。',
+    no_such_model: 'AI 服务商不认识这个模型。模型名称或服务商地址可能有误。',
+    too_slow: 'AI 服务商回答得太慢。请再试一次，或选择更快的模型。',
+    server_off: '这台电脑上的模型服务器没有运行。请启动它再试一次。',
+    offline: 'Regent 连不上 AI 服务商。请检查网络连接再试一次。',
+    their_trouble: (code: string): string => `AI 服务商自己出了问题（错误 ${code}）。请稍后再试，或换一个模型。`,
+    other: (what: string): string => `模型没有回答。${what}`,
+  },
+};

@@ -15,7 +15,7 @@ pub(in crate::infra::webhook) fn register_asia_and_work_platforms(
     reg: &mut Registry,
     spawn_refreshers: bool,
 ) {
-    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
     if let Some(token) = var("FEISHU_VERIFICATION_TOKEN") {
         reg.insert(
             "feishu".to_owned(),
@@ -62,30 +62,29 @@ pub(in crate::infra::webhook) fn register_asia_and_work_platforms(
             Arc::new(EmailAdapter::new(key, api, domain, from)),
         );
     }
+    // Only the delivery registry can operate without inbound verification.
+    let inbound = spawn_refreshers;
+    let jira_secret = var("JIRA_WEBHOOK_SECRET");
     if let (Some(email), Some(api_token), Some(base)) = (
         var("JIRA_EMAIL"),
         var("JIRA_API_TOKEN"),
-        var("JIRA_BASE_URL"),
+        var("JIRA_BASE_URL").filter(|_| !inbound || jira_secret.is_some()),
     ) {
         reg.insert(
             "jira".to_owned(),
-            Arc::new(JiraAdapter::new(
-                var("JIRA_WEBHOOK_SECRET"),
-                email,
-                api_token,
-                base,
-            )),
+            Arc::new(JiraAdapter::new(jira_secret, email, api_token, base)),
         );
     }
-    if let (Some(pat), Some(org)) = (var("AZURE_DEVOPS_PAT"), var("AZURE_DEVOPS_ORG_URL")) {
+    let user = var("AZURE_DEVOPS_BASIC_USER");
+    let pass = var("AZURE_DEVOPS_BASIC_PASS");
+    let verified = user.is_some() && pass.is_some();
+    if let (Some(pat), Some(org)) = (
+        var("AZURE_DEVOPS_PAT"),
+        var("AZURE_DEVOPS_ORG_URL").filter(|_| !inbound || verified),
+    ) {
         reg.insert(
             "azure_devops".to_owned(),
-            Arc::new(AzureDevOpsAdapter::new(
-                var("AZURE_DEVOPS_BASIC_USER"),
-                var("AZURE_DEVOPS_BASIC_PASS"),
-                pat,
-                org,
-            )),
+            Arc::new(AzureDevOpsAdapter::new(user, pass, pat, org)),
         );
     }
     if let (Some(secret), Some(key), Some(token)) = (
@@ -108,3 +107,7 @@ pub(in crate::infra::webhook) fn register_asia_and_work_platforms(
         reg.insert("google_chat".to_owned(), adapter);
     }
 }
+
+#[cfg(test)]
+#[path = "registry_ext_tests.rs"]
+mod tests;

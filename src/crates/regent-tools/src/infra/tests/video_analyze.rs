@@ -26,3 +26,30 @@ async fn resolves_a_local_video_and_missing_param_errors() {
     let out = VideoAnalyzeTool.execute(json!({}), &ctx).await.unwrap();
     assert!(out.contains("missing required parameter"), "got: {out}");
 }
+
+/// A server that answers with "go to the other one, and take it all along".
+#[tokio::test]
+async fn the_film_does_not_go_on_to_another_address() {
+    use std::io::{Read, Write};
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    other.set_nonblocking(true).unwrap();
+    let to = other.local_addr().unwrap();
+    let first = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", first.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut caller, _) = first.accept().unwrap();
+        let _ = caller.read(&mut [0; 8192]).unwrap();
+        let answer = "HTTP/1.1 307 Temporary Redirect\r\nConnection: close\r\nContent-Length: 0";
+        write!(caller, "{answer}\r\nLocation: http://{to}/x\r\n\r\n").unwrap();
+    });
+    let said = call_video(
+        &base,
+        "m",
+        "made-up",
+        "what is it?",
+        "data:video/mp4;base64,AAAA",
+    );
+    assert!(said.await.is_err());
+    server.join().unwrap();
+    assert!(other.accept().is_err(), "the film went on to the other one");
+}

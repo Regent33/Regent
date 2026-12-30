@@ -99,6 +99,57 @@ fn send_file_guard_allows_cwd_files_and_blocks_escapes_and_secrets() {
     // Traversal outside the allowed roots is refused (canonicalize + prefix).
     let outside = resolve_sendable("../../../../../../etc/passwd", cwd);
     assert!(outside.is_err());
+    // One on another computer is refused before a look at it dials that one.
+    for theirs in [
+        r"\\regent-test.invalid\share\x.txt",
+        "//regent-test.invalid/share/x.txt",
+    ] {
+        let refused = resolve_sendable(theirs, cwd).unwrap_err();
+        // Elsewhere a backslash is part of a name in this folder.
+        let a_name = cfg!(not(windows)) && theirs.starts_with('\\');
+        assert!(a_name || refused.contains("another computer"), "{refused}");
+    }
     // A missing file is a clean error, not a panic.
     assert!(resolve_sendable("nope.txt", cwd).is_err());
+}
+
+/// Lead, after critic I1: a chat-platform sender can send only what its own
+/// session can reach. The owner's artifacts stay home even though they sit
+/// under the working folder the gateway was started in.
+#[tokio::test]
+async fn a_chat_session_cannot_send_the_owners_files() {
+    let home = tempfile::tempdir().unwrap();
+    let artifacts = home.path().join("artifacts");
+    let (owner, chat) = (
+        artifacts.join("report"),
+        artifacts.join("chat").join("pitch"),
+    );
+    std::fs::create_dir_all(&owner).unwrap();
+    std::fs::create_dir_all(&chat).unwrap();
+    std::fs::write(owner.join("plan.pdf"), b"%PDF owner").unwrap();
+    std::fs::write(chat.join("deck.pdf"), b"%PDF chat").unwrap();
+    let ctx = ToolContext::new(
+        artifacts.clone(),
+        Arc::new(crate::domain::contracts::DenyAll),
+    )
+    .untrusted()
+    .with_artifacts_dir(artifacts.join("chat"))
+    .with_regent_home(home.path().to_path_buf());
+    let tool = SendFileTool {
+        sink: Arc::new(NoDelivery),
+    };
+    let send = |p: std::path::PathBuf| {
+        let tool = &tool;
+        let ctx = &ctx;
+        async move {
+            let args = json!({"path": p.display().to_string()});
+            tool.execute(args, ctx).await.unwrap()
+        }
+    };
+    let refused = send(owner.join("plan.pdf")).await;
+    assert!(refused.contains("the owner's own"), "{refused}");
+    // Its own file passes the guard and reaches the sink (which has no
+    // channel here, so it answers "not available").
+    let own = send(chat.join("deck.pdf")).await;
+    assert!(own.contains("not available"), "{own}");
 }

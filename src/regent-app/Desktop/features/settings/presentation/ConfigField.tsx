@@ -10,15 +10,18 @@ import { FieldRow, NumberField, SelectField, TextField } from '@/features/settin
 import type { ConfigState } from '@/features/settings/viewmodels/useConfig';
 
 export type ConfigControl =
-  | { readonly kind: 'toggle' }
+  /** `unset`: what it is while the config doesn't say (off if not given). */
+  | { readonly kind: 'toggle'; readonly unset?: boolean }
   | {
       readonly kind: 'number';
       readonly min?: number;
       readonly max?: number;
       readonly step?: number;
       readonly placeholder?: string;
+      /** Said in the empty field, which may then be saved empty (no limit). */
+      readonly none?: string;
     }
-  | { readonly kind: 'text'; readonly placeholder?: string }
+  | { readonly kind: 'text'; readonly placeholder?: string; readonly suggestions?: readonly string[] }
   | { readonly kind: 'select'; readonly options: readonly { readonly value: string; readonly label: string }[] };
 
 export function ConfigField({
@@ -49,7 +52,7 @@ export function ConfigField({
           <div className="sm:text-right">
             <Switch
               label={label}
-              checked={value === true}
+              checked={(value ?? control.unset) === true}
               disabled={saving}
               onChange={(next) => cfg.set(path, next)}
             />
@@ -68,7 +71,8 @@ export function ConfigField({
           <NumberField
             label={label}
             value={typeof value === 'number' ? value : undefined}
-            placeholder={control.placeholder}
+            placeholder={control.none ?? control.placeholder}
+            canBeEmpty={control.none !== undefined}
             min={control.min}
             max={control.max}
             step={control.step}
@@ -108,6 +112,7 @@ export function ConfigField({
           label={label}
           value={typeof value === 'string' ? value : ''}
           placeholder={control.placeholder}
+          suggestions={control.suggestions}
           applyLabel={applyLabel}
           applying={saving}
           onApply={(next) => cfg.set(path, next)}

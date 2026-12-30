@@ -1,13 +1,15 @@
 use crate::domain::contracts::{McpTransport, NexusClientTrait};
 use crate::domain::entities::{
-    JsonRpcErrorResponse, JsonRpcId, JsonRpcMessage, JsonRpcRequest, JsonRpcSuccessResponse,
-    McpTask, McpTool,
+    JsonRpcErrorResponse, JsonRpcId, JsonRpcMessage, JsonRpcNotification, JsonRpcRequest,
+    JsonRpcSuccessResponse, McpTask, McpTool,
 };
 use crate::domain::errors::McpError;
 use crate::infra::http_transport::StreamableHttpTransport;
 use crate::infra::stdio_transport::StdioTransport;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
+
+const MOST_NOTICES: usize = 1000;
 
 #[derive(Clone)]
 pub struct NexusClient<T: McpTransport> {
@@ -24,12 +26,22 @@ impl<T: McpTransport> NexusClient<T> {
         }
     }
 
+    /// Says hello, as every server expects before anything else.
     pub async fn initialize(&self) -> Result<serde_json::Value, McpError> {
-        self.send(
-            "initialize",
-            serde_json::json!({ "protocolVersion": "2025-11-25" }),
-        )
-        .await
+        let hello = serde_json::json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "regent", "version": env!("CARGO_PKG_VERSION") },
+        });
+        let answer = self.send("initialize", hello).await?;
+        self.transport
+            .send_message(&JsonRpcMessage::Notification(JsonRpcNotification {
+                jsonrpc: "2.0".to_owned(),
+                method: "notifications/initialized".to_owned(),
+                params: None,
+            }))
+            .await?;
+        Ok(answer)
     }
 
     pub async fn ping(&self) -> Result<serde_json::Value, McpError> {
@@ -57,15 +69,20 @@ impl<T: McpTransport> NexusClient<T> {
                 params: Some(params),
             }))
             .await?;
-        match self.transport.receive_message().await? {
-            JsonRpcMessage::Success(response) if response.id == id => Ok(response),
-            JsonRpcMessage::Error(JsonRpcErrorResponse { error, .. }) => {
-                Err(McpError::Protocol(error.message))
+        // Notices about the progress, or about the server's log, come first.
+        for _ in 0..MOST_NOTICES {
+            match self.transport.receive_message().await? {
+                JsonRpcMessage::Success(response) if response.id == id => return Ok(response),
+                JsonRpcMessage::Error(JsonRpcErrorResponse { error, .. }) => {
+                    return Err(McpError::Protocol(error.message));
+                }
+                JsonRpcMessage::Notification(_) => {}
+                _ => break,
             }
-            _ => Err(McpError::Protocol(
-                "unexpected JSON-RPC response message".to_owned(),
-            )),
         }
+        Err(McpError::Protocol(
+            "unexpected JSON-RPC response message".to_owned(),
+        ))
     }
 }
 
