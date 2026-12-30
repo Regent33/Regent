@@ -58,7 +58,9 @@ jobs:
           # backend with no prebuilt to be missing. That is a swap affecting
           # embedding behaviour on EVERY platform (and fastembed pins ort), so
           # it is a deliberate choice to measure, not a CI edit.
-          - runner: ubuntu-latest
+          # The oldest Linux Regent promises to run on: what is built on a newer
+          # one doesn't start there (scripts/release/check-glibc.sh).
+          - runner: ubuntu-24.04
             os: linux
             arch: x86_64
     runs-on: ${{ matrix.runner }}
@@ -147,6 +149,7 @@ jobs:
           if [ "${{ matrix.os }}" = linux ]; then
             cargo build --release --locked -p regent-sandbox --bin regent-sandbox-bridge
             cp target/release/regent-sandbox-bridge pkg/
+            bash scripts/release/check-glibc.sh pkg/regent-*
           fi
           # The voice server links sherpa-onnx DYNAMICALLY (its static feature
           # is mutually exclusive with download-binaries, the thing that lets us

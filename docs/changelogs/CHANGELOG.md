@@ -26,6 +26,10 @@ In the version after `20261230b`.
   that had too many rights) and two in the App and the terminal are fixed. The others are made-up keys in tests, and
   messages that Regent proves genuine before he reads them. Looking for more found three known holes in packages of the
   App and Setup on Linux (`zbus`, `zvariant`). They are updated, and GitHub now checks those two package lists as well.
+- **The Linux version runs on Ubuntu 24.04 again.** GitHub's newest Linux machines moved to a newer system, and an engine
+  built there didn't start on the older one. The update check found it two minutes after 0.2.0 was published; it was taken
+  back at once, before anybody had downloaded it. Now it is built on Ubuntu 24.04, and a release whose programs need more
+  than that is refused (`scripts/release/check-glibc.sh`).
 - **OpenCode Go is no longer among the plans.** It is a competitor's (the owner). It was in Regent for less than a day and
   in no published version.
 - **A program with a wrong description can't crash Regent.** He read as many letters as the program said its name has, also

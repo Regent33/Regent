@@ -151,7 +151,7 @@ jobs:
   # SmartScreen/Authenticode gate — the Sigstore attestation is the provenance
   # story here, and unlike on Windows it is also the whole story.
   linux-setup:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # the oldest one Regent promises to run on
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -193,6 +193,12 @@ jobs:
       - name: Build Regent Setup
         working-directory: src/regent-app/Installer
         run: sh scripts/build-setup.sh
+
+      - name: No program in it needs a newer Linux
+        run: >-
+          bash scripts/release/check-glibc.sh src/regent-app/Installer/src-tauri/payload/app/Regent
+          target/release/regent-deacon target/release/regent-gateway
+          target/release/regent-voice-server target/release/regent-sandbox-bridge
 
       - name: Locate the artifact
         id: artifact
