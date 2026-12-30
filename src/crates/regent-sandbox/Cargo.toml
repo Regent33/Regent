@@ -22,7 +22,7 @@ tracing.workspace = true
 # How Regent starts its own `git` and `cmd`. Windows only: the Linux guest
 # stays small, and that tier has a stricter search of its own.
 regent-kernel = { path = "../regent-kernel" }
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     # The VM tier (V2): the hvsocket channel, a GUID per VM, and
@@ -58,4 +58,4 @@ tempfile.workspace = true
 # The VM tier's live tests list compute systems themselves, to prove a
 # stopped VM is gone.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_HostComputeSystem"] }
+windows-sys = { version = "0.101", features = ["Win32_System_HostComputeSystem"] }

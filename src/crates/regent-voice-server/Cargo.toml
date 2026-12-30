@@ -50,7 +50,7 @@ tempfile.workspace = true
 tower.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.101", features = ["Win32_System_SystemInformation"] }
 
 # A sandboxed caller must get no call token (sandbox critic C3).
 [target.'cfg(windows)'.dev-dependencies]
