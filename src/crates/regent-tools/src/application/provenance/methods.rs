@@ -56,6 +56,8 @@ const OWN: &[&str] = &[
     "workspace.get",
     "git.status",
     "git.diff",
+    // "Sent": no word of the job.
+    "job.steer",
     "session.rename",
     "session.pin",
     "session.backfill_titles",

@@ -42,7 +42,8 @@ pub(in super::super) fn artifacts_line(key: Option<&str>) -> String {
     // looked for it (benchmark, 2026-12-28).
     let beside = match key {
         None => {
-            " One exception: a file that is made from the user's files, or that they give a name, goes \
+            " What you made for them before lies there too: when they speak of a past project, look there \
+             before you ask where it is. One exception: a file that is made from the user's files, or that they give a name, goes \
              into the folder this session works in, or beside those files when they lie elsewhere."
         }
         Some(_) => "",

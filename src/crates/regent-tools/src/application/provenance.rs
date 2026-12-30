@@ -19,7 +19,7 @@ pub(super) mod origin;
 use acts_later::acts_later;
 use addresses::addresses;
 pub use describe::describe;
-use kept::{Keep, kept, strings};
+use kept::{Keep, kept, may_be_noted, strings, tells_a_job};
 pub use origin::file_of_a_stranger;
 
 /// One address may carry this many letters that nobody gave…
@@ -62,7 +62,10 @@ pub(super) async fn before(tool: &str, args: &Value, ctx: &ToolContext) -> Optio
         return refused(tool, ctx.approval.request(tool, &ask, reason).await);
     }
     outside.source()?;
-    if let Some((keep, text)) = kept(tool, args, ctx.is_untrusted(), later) {
+    // A job starts without a question, and so it hears more: it still knows where
+    // the words came from (owner, 2026-12-30).
+    let tells = tells_a_job(tool, args) && outside.only_seen();
+    if !tells && let Some((keep, text)) = kept(tool, args, ctx.is_untrusted(), later) {
         let from = match keep {
             Keep::Ask => outside.asked_by(&text)?,
             Keep::Note | Keep::Hold => outside.source_of(&text)?,
@@ -73,6 +76,9 @@ pub(super) async fn before(tool: &str, args: &Value, ctx: &ToolContext) -> Optio
                  come from {from}. Tell the user what it said."
             )));
         }
+        let noted =
+            matches!(keep, Keep::Hold) && outside.only_seen() && may_be_noted(tool, args, &text);
+        let keep = if noted { Keep::Note } else { keep };
         let alone = outside.unattended() || ctx.approval.approves_alone();
         return match keep {
             Keep::Note => {

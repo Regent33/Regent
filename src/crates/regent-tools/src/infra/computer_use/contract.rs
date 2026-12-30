@@ -15,6 +15,8 @@ pub enum Action {
     /// An installed app, by the name in the Start menu.
     Open {
         name: String,
+        /// `name` is the path of a file or a folder, already checked.
+        file: bool,
     },
     FocusWindow {
         window_id: i64,
@@ -123,7 +125,7 @@ impl Action {
         match self {
             Self::Screenshot => "screenshot".into(),
             Self::ListWindows => "list windows".into(),
-            Self::Open { name } => format!("open {name}"),
+            Self::Open { name, .. } => format!("open {name}"),
             Self::FocusWindow { window_id } => format!("focus window {window_id}"),
             Self::CloseWindow { window_id } => format!("close window {window_id}"),
             Self::Resize { window_id, large } => {
@@ -223,7 +225,7 @@ pub fn definition() -> ToolDefinition {
                 "meanwhile": {"type": "string", "description": "Said now, while you go on."},
                 "window_id": {"type": "integer", "description": "From list_windows."},
                 "target": {"type": "string", "description": "Field to set, label to click or drag (native backend), or tab title (close_tab: default current)."},
-                "name": {"type": "string", "description": "App to open, app or title of a window, or target's exact visible text."},
+                "name": {"type": "string", "description": "App or path to open, app or title of a window, or target's exact visible text."},
                 "to_target": {"type": "string", "description": "Label to drag target onto."},
                 "x": {"type": "integer", "description": "Where you see it."},
                 "y": {"type": "integer"},

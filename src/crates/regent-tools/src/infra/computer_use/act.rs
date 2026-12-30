@@ -6,6 +6,7 @@ use super::aim::{Aimed, NEEDS_NATIVE};
 use super::dispatch::{act_unless_human, is_blind_close_combo};
 use super::forgotten::touches;
 use super::manner::{Rehearsal, SHOWN};
+use super::open::file::in_place_of_an_app;
 use super::parse::{click_target, parse_action, replaces};
 use super::scratch::into_scratch;
 use super::steps::unseen;
@@ -38,6 +39,13 @@ impl ComputerUseTool {
             },
             Err(error) => return Ok(tool_error_json(error)),
         };
+        if let Action::Open { name, file } = &mut action {
+            match in_place_of_an_app(name, ctx).await {
+                Some(Ok(path)) => (*name, *file) = (path.display().to_string(), true),
+                Some(Err(why)) => return Ok(tool_error_json(why)),
+                None => {}
+            }
+        }
         if let Action::Key { combo, .. } = &action
             && is_blind_close_combo(combo)
         {

@@ -51,6 +51,8 @@ pub(super) struct RetryState {
     /// opposite, and a turn can plausibly hit both.
     pub promise_retried: bool,
     pub repair_promised_work: bool,
+    /// It said it can't play music, with `play` at hand: put right once.
+    pub play_retried: bool,
     /// What was said along with a step was about the steps still to come:
     /// said once, and the turn goes on, with this.
     pub said_ahead: bool,
@@ -70,6 +72,7 @@ impl RetryState {
             repair_pseudo_tool: false,
             promise_retried: false,
             repair_promised_work: false,
+            play_retried: false,
             said_ahead: false,
             go_on: None,
             failing: Vec::new(),
@@ -223,6 +226,16 @@ impl Agent {
                 );
                 return Ok(OutputCheck::Retry);
             }
+        }
+        if assistant.tool_calls.is_empty()
+            && !retry.play_retried
+            && definitions.iter().any(|tool| tool.name == "play")
+            && (assistant.content.as_deref()).is_some_and(super::promise_check::denies_play)
+        {
+            retry.play_retried = true;
+            retry.go_on = Some(super::promise_check::YOU_CAN_PLAY);
+            tracing::warn!("model said it can't play music with `play` at hand: asked again");
+            return Ok(OutputCheck::Retry);
         }
         retry.repair_reasoning_only = false;
         retry.repair_pseudo_tool = false;

@@ -116,3 +116,22 @@ fn empty_session_sweep_spares_content_children_and_fresh_rows() {
     assert!(ids.contains(&parent.to_string()));
     assert!(ids.contains(&child.to_string()));
 }
+
+/// The review after a chat holds the same words: half of what "the building with
+/// Coca-Cola" found was said twice (2026-12-30).
+#[test]
+fn a_search_leaves_the_reviews_of_a_chat_out() {
+    let store = Store::open_in_memory().unwrap();
+    for source in ["deacon", "review", "background"] {
+        let id = SessionId::generate();
+        store
+            .create_session(&id, source, None, Some("prompt"), None)
+            .unwrap();
+        let said = ChatMessage::user("the coca cola building");
+        store.append_message(&id, &said, None, None).unwrap();
+    }
+    let hits = store.search_messages("coca cola", 10).unwrap();
+    let mut from: Vec<_> = hits.iter().map(|hit| hit.source.as_str()).collect();
+    from.sort_unstable();
+    assert_eq!(from, ["background", "deacon"]);
+}

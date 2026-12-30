@@ -18,9 +18,9 @@ const RESOLVE_TIMEOUT_SECS: u64 = 15;
 pub fn definition() -> ToolDefinition {
     ToolDefinition {
         name: "play".into(),
-        description: "Play a song or video by name. Resolves the top YouTube result and opens it \
-                      PLAYING in the browser — use this for 'play <song>' / 'put on <artist>' \
-                      requests instead of opening a search results page."
+        description: "Play any song or video by name: opens the top YouTube result PLAYING in \
+                      their browser. For 'play', 'put on' or 'pull up <song>'. You CAN play music: \
+                      never ask for a file."
             .into(),
         parameters: json!({
             "type": "object",

@@ -72,6 +72,24 @@ impl Outside {
         known.acting.push((tool.to_owned(), reads));
     }
 
+    /// Whether the owner's yes to code in Blender still holds: until something new
+    /// is read. What only stood on the screen doesn't count, as with programs.
+    pub(crate) fn code_may_run(&self) -> bool {
+        let known = self.known();
+        known.code == Some(known.texts)
+    }
+
+    pub(crate) fn let_code_run(&self) {
+        let mut known = self.known();
+        known.code = Some(known.texts);
+    }
+
+    /// Whether all that was read stood on the shared screen, which they watch.
+    pub(crate) fn only_seen(&self) -> bool {
+        let known = self.known();
+        known.from.is_some() && known.texts == 0
+    }
+
     /// Uses one of the things the owner let `service` make for their message.
     pub(crate) fn spend_one(&self, service: &str) -> bool {
         let mut known = self.known();

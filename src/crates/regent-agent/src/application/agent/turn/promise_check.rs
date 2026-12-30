@@ -55,9 +55,50 @@ pub(super) fn promises_action(content: &str) -> bool {
     PROMISES.iter().any(|phrase| lower.contains(phrase))
 }
 
+/// Request-local, for an answer that [`denies_play`].
+pub(super) const YOU_CAN_PLAY: &str = "You can play it: call `play` now with the name of the song or \
+video, as well as you know it. It finds it on YouTube and starts it in their browser. No file and no \
+upload is needed. Don't say again that you can't.";
+
+/// "I can't stream that. If you upload your copy, I can play it": said seven
+/// times with `play` at hand, also after a tool's answer had named it (owner,
+/// 2026-12-30).
+pub(super) fn denies_play(content: &str) -> bool {
+    let said = content.to_lowercase().replace('\u{2019}', "'");
+    let any = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    said.chars().count() <= PROMISE_MAX_CHARS
+        && any(&["can't", "cannot", "can not"])
+        && said.contains("play")
+        && any(&["upload", "audio file", "your copy", "youtube"])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Word for word from the call.
+    #[test]
+    fn saying_that_music_cannot_be_played_is_caught() {
+        for said in [
+            "I can\u{2019}t pull up that recording from an external source. If you upload your copy, \
+             I can play it for you.",
+            "Got it, you want me to play it. I can\u{2019}t stream that recording from the web, but if \
+             you upload the audio here, I can play it.",
+            "The YouTube results are already open, Rainer. I can\u{2019}t start the song from there, \
+             but I can play a copy you upload here.",
+            "Sorry, Rainer, I can\u{2019}t start it on YouTube. If you have the audio file, I can play \
+             that for you.",
+        ] {
+            assert!(denies_play(said), "{said}");
+        }
+        for said in [
+            "Playing Don't Matter.",
+            "I can't find that file.",
+            "I can't play chess that well, but I'll try.",
+        ] {
+            assert!(!denies_play(said), "{said}");
+        }
+    }
 
     /// The reported case, verbatim from the screenshot.
     #[test]

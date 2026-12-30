@@ -1,7 +1,7 @@
 //! What is said with a step on the screen that is not the last one: it is heard,
 //! and the turn goes on.
 
-use crate::helpers::{ScriptedProvider, call, test_context, tool_call_response};
+use crate::helpers::{ScriptedProvider, call, test_context, text_response, tool_call_response};
 use async_trait::async_trait;
 use regent_agent::{Agent, AgentConfig};
 use regent_kernel::{RegentError, Role, ToolDefinition};
@@ -23,13 +23,15 @@ impl ToolExecutor for Hands {
 /// What was said, and how many steps were done, for `words` with this script.
 async fn said_for(words: &str, replies: Vec<regent_providers::ChatResponse>) -> (String, usize) {
     let mut catalog = ToolCatalog::new();
-    let definition = ToolDefinition {
-        name: "computer_use".into(),
-        description: "the screen".into(),
-        parameters: json!({"type": "object"}),
-        toolset: "computer".into(),
-    };
-    catalog.register(definition, Arc::new(Hands)).unwrap();
+    for (name, toolset) in [("computer_use", "computer"), ("play", "media")] {
+        let definition = ToolDefinition {
+            name: name.into(),
+            description: "made up".into(),
+            parameters: json!({"type": "object"}),
+            toolset: toolset.into(),
+        };
+        catalog.register(definition, Arc::new(Hands)).unwrap();
+    }
     let store = Arc::new(Store::open_in_memory().unwrap());
     let streamed = Arc::new(Mutex::new(String::new()));
     let sink = Arc::clone(&streamed);
@@ -116,4 +118,18 @@ async fn words_for_the_meantime_are_heard_first_and_end_nothing() {
         (said.as_str(), steps),
         ("Drawing the cat now. There she is.", 2)
     );
+}
+
+/// Seven times in one call, with `play` at hand (owner, 2026-12-30).
+#[tokio::test]
+async fn a_song_it_says_it_cannot_play_is_played() {
+    let no = "I can\u{2019}t start it on YouTube. If you upload your copy, I can play it.";
+    let no = || text_response(no);
+    let plays = tool_call_response(vec![call("p", "play", json!({"query": "Don't Matter"}))]);
+    let there = text_response("Here it is.");
+    let (said, steps) = said_for("Please play it.", vec![no(), plays, there]).await;
+    assert_eq!(steps, 1);
+    assert!(said.ends_with("Here it is."), "{said}");
+    // Once: a model that insists isn't asked for ever.
+    assert_eq!(said_for("Please play it.", vec![no(), no()]).await.1, 0);
 }

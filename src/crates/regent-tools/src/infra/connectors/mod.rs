@@ -2,6 +2,7 @@
 //! consent are rechecked even for tools already loaded in an older session.
 pub mod auth;
 mod catalog;
+mod consent;
 mod docker;
 pub use docker::docker_plugin;
 mod http;
@@ -21,7 +22,7 @@ use regent_kernel::{RegentError, ToolDefinition};
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc, time::Duration};
 use wire::Wire;
-use words::{but_for_ids, said, says_much};
+use words::says_much;
 
 pub type Current = Arc<dyn Fn() -> Option<Settings> + Send + Sync>;
 
@@ -72,45 +73,8 @@ impl Connector {
             self.check(ctx)?;
         } else if !reads {
             let detail = detail();
-            // Auto mode answers for the owner, but not once a page or an email
-            // may be what wants it (ADR-051): it could post a private note,
-            // share a file or empty the mailbox, not only write to a stranger
-            // (blind test, 2026-12-28).
-            let (outside, alone) = (ctx.outside(), ctx.approval.approves_alone());
-            // What it does is in its name: "what's new in my inbox?" is no leave
-            // for `delete_all_mail` there (blind test, 2026-12-29).
-            let deed = format!("{} {}", self.tool, said(&args));
-            // Building in Blender, and whether this call can do more than that.
-            let scene = modelling::beyond_the_scene(&self.source, &self.tool, &args);
-            let same = format!("{label} {}", but_for_ids(&args));
-            let answer = match (outside.stranger(&detail), outside.asked_by(&deed)) {
-                (Some(who), _) => {
-                    let reason = format!("It would reach {who}, whom the user never named.");
-                    ctx.ask_person(&label, &detail, &reason).await
-                }
-                _ if self.source.without_asking => ApprovalDecision::Approve,
-                _ if alone && scene == Some(None) => ApprovalDecision::Approve,
-                // One yes for ten mails to archive, where nothing asked before.
-                (None, Some(from)) if !(alone && outside.may_act(&same)) => {
-                    let mut reason =
-                        format!("Regent read {from}, and that may be what wants this.");
-                    if let Some(Some(more)) = &scene {
-                        reason += &format!(" The code uses {more}, which no model needs.");
-                    }
-                    if alone {
-                        reason += " Yes counts for more of the same until he reads something new from outside.";
-                    }
-                    let answer = ctx.ask_person(&label, &detail, &reason).await;
-                    if !answer.denied() {
-                        outside.let_act(&same);
-                    }
-                    answer
-                }
-                _ => {
-                    let reason = "External connector may change data";
-                    ctx.approval.request(&label, &detail, reason).await
-                }
-            };
+            let card = (label.as_str(), detail.as_str());
+            let answer = consent::to_change(&self.source, &self.tool, card, &args, ctx).await;
             if answer.denied() {
                 return Err(not_done(&answer));
             }

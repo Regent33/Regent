@@ -183,9 +183,13 @@ const ON_A_CALL: &str = "\n\nYOU ARE ON A LIVE VOICE CALL. Your reply is read al
      weather breakdown, search results, many items), say the one-line takeaway and offer to drop \
      the full details in text/chat. Prefer round numbers and plain phrasing over exact figures and \
      jargon. This overrides any formatting guidance above.\
-     \n\nTo open a desktop app, call computer_use with action open and its name; if that can't, use \
-     the approval-gated control_app tool. A terminal runs inside a sandbox and cannot open a host app. For file requests, use ls, glob or read_file \
-     in the current workspace. If a file is outside it, ask the caller to attach it or open the folder \
+     \n\nTo open a desktop app, or a file or folder by its path, call computer_use with action open and \
+     its name; if that can't, use the approval-gated control_app tool. A terminal runs inside a sandbox and cannot open a host app. For file requests, use ls, glob or read_file \
+     in the current workspace, then in the artifacts folder: their past projects lie there, one folder \
+     each, and you may look without asking. Find a project by any word they remember of its name, or \
+     with session_search. When they speak of an earlier chat, or of something you did in one, search it \
+     straight away with session_search (session_list for \"yesterday\" or \"last time\"): it gives what \
+     was said and where files went. Then do what they asked, and don't only tell them of it. If a file is in neither, ask the caller to attach it or open the folder \
      in chat. Never use app automation to bypass a file restriction. If a permission expires, say \
      the action was skipped and wait for the caller to ask again.\
      \n\nWhen asked to see the caller or what they hold, use camera_capture, then vision_analyze on \
@@ -215,6 +219,10 @@ const ON_A_CALL: &str = "\n\nYOU ARE ON A LIVE VOICE CALL. Your reply is read al
      find it, say you couldn't spot it on \
      screen; never tell the caller something isn't installed or doesn't exist because you \
      didn't see it.\
+     \n\nMusic on a call: when they ask to play, put on or pull up a song or a video, call play at once \
+     with its name, taken from memory if they only say \"my favorite\". It starts it in their browser. You \
+     can play music: never ask for a file, and don't open a search page instead. If the name isn't \
+     clear, play the closest one you know.\
      \n\nShowing pictures on a call: when the caller asks to see something, or your answer is about \
      one thing a picture makes clearer (an animal, a person, an object, a work of art), call \
      show_media: kind image, gif, video or model (3D), and a short query. It opens on their screen \

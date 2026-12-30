@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-30 — Auto mode asks less, and past projects open
+
+In the version after 0.2.0. All of it from the log of one call through Regent anywhere.
+
+- **One yes for one piece of work in Blender.** A single dragon asked eleven times in five minutes, though each card said
+  that a yes counts for more of the same. It didn't: every step is other code. Now it does, until Regent reads something
+  new from outside, such as a web page or an email ([ADR-051](../adr/ADR-051-outside-text-cannot-act-for-the-owner.md)).
+- **"Can you animate this, please?" reaches a running job without a question,** while Regent has only looked at your screen.
+- **Regent finds your past projects.** He was asked for "the building with Coca-Cola", said five times that he couldn't
+  look, and sent the owner to open a folder he was allowed to read all along. The refusal now names the folders that are
+  open to him, and he is told to look there before he asks.
+- **On a call he looks in past chats by himself** when you speak of one, and does what you asked with what he finds. The
+  search also leaves out his own reviews of a chat, which were up to half of the results.
+- **Regent plays music when asked on a call.** He could all along, and said seven times that he can't and that the owner
+  should upload the song. He is told now, and when he still says it, he is stopped once and has to use his player.
+- **What he learns on a call no longer asks to be kept.** Harmless things like "uses Blender 5.3" are kept as a note. Only
+  what holds an address, a long number or a command still waits for your yes.
+- **Regent opens files and folders,** not only apps (Windows): documents, pictures, 3D models, videos. Programs and scripts
+  never start this way.
+
 ## 2026-12-30 — Regent can check his own work on Windows
 
 In the version after `20261230b`.

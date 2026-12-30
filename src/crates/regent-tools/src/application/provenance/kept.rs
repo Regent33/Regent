@@ -73,6 +73,22 @@ fn plain(text: &str) -> bool {
         && !text.contains(['@', '`', '$', '\\', '\n'])
 }
 
+/// What was learned while only their screen was seen: "Rainer uses Blender 5.3".
+/// On a call the screen is always seen, and each of these waited for a yes: 25
+/// in three days, all harmless (owner, 2026-12-30). It may be a note, which is
+/// never their own word; an address, a number to use or a command still waits.
+pub(super) fn may_be_noted(tool: &str, args: &Value, text: &str) -> bool {
+    let adds = matches!(
+        (tool, args["action"].as_str()),
+        ("memory", Some("add")) | ("update_persona", Some("append"))
+    );
+    let digits = text.chars().filter(char::is_ascii_digit).count();
+    adds && text.len() <= LONGEST_NOTE
+        && digits < 7
+        && !text.contains(['@', '$', '\n'])
+        && !text.contains("://")
+}
+
 /// How a call must be treated and the text it would keep, or `None` when it
 /// keeps nothing. In an `untrusted` session memory, profile and skills already
 /// have their own rules, and those are stricter. `later`: it writes a file that
@@ -148,7 +164,7 @@ pub(super) fn kept(
                 return None;
             }
             // Words for a worker that is busy, and not which one.
-            if matches!(method, "job.steer" | "kanban.tell") {
+            if tells_a_job(tool, args) || method == "kanban.tell" {
                 let words = args["params"]["text"].as_str().unwrap_or_default();
                 return Some((Keep::Ask, words.to_owned()));
             }
@@ -178,6 +194,11 @@ pub(super) fn kept(
     };
     // A blank call saves nothing: the tool names what is missing.
     (!text.trim().is_empty()).then_some((keep, text))
+}
+
+/// "And animate it", passed on to a job of this chat's.
+pub(super) fn tells_a_job(tool: &str, args: &Value) -> bool {
+    tool == "regent" && args["method"] == "job.steer"
 }
 
 fn starts_an_agent(args: &Value) -> bool {

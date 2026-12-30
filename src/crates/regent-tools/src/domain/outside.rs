@@ -63,6 +63,8 @@ struct Known {
     /// They let programs run: for which of their messages, and how much had
     /// been read by then.
     programs: Option<(usize, usize)>,
+    /// They let code run in Blender, and how much had been read by then.
+    code: Option<usize>,
     /// Connector tools they let act after something was read, and how much had
     /// been read by then.
     acting: Vec<(String, usize)>,
