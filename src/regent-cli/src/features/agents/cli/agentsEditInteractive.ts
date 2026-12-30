@@ -29,7 +29,7 @@ const truncate = (s: string, n: number): string => (s.length > n ? `${s.slice(0,
 
 export async function editInteractive(client: IRpcClient, current: AgentFields): Promise<number> {
   out("");
-  out(style.heading(`Edit agent — ${current.name}`));
+  out(style.heading(`Edit agent: ${current.name}`));
   out(style.grey('Enter keeps the current value. Long prompts: use --prompt "..." instead.'));
   out("");
 
@@ -41,11 +41,11 @@ export async function editInteractive(client: IRpcClient, current: AgentFields):
       current.system_prompt,
       "the agent's standing instructions",
     ),
-    model: askKeep("Model", current.model, "provider/model — empty inherits the session model"),
+    model: askKeep("Model", current.model, "provider/model: empty inherits the session model"),
     tools: askKeep(
       "Tools",
       current.tools,
-      "comma-separated tool names — empty allows the full catalog",
+      "comma-separated tool names: empty allows the full catalog",
     ),
   };
 

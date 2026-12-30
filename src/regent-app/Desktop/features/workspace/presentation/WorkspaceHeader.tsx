@@ -41,13 +41,14 @@ export function WorkspaceHeader({
 }: WorkspaceHeaderProps) {
   const s = t().workspace;
   const changing = folderButtonMode(isDefault) === 'change';
+  // Windows canonicalization returns the extended-length form (\\?\D:\proj);
+  // strip it so the hint reads like a path a person would type.
+  const path = root?.replace(/^\\\\\?\\/, '') ?? '';
   return (
-    <header className="flex items-center gap-1.5 border-b border-stroke-tertiary px-2 py-1.5">
-      {/* Windows canonicalization returns the extended-length form
-          (\\?\D:\proj); strip it so the header reads like a path a person
-          would type. */}
-      <span className="flex-1 truncate text-[11px] text-text-tertiary" title={root}>
-        {isDefault ? s.sandboxLabel : (root?.replace(/^\\\\\?\\/, '') ?? '')}
+    <header className="flex items-center gap-1 px-2 pt-2 pb-1.5 pl-3.5">
+      {/* The folder's own name: a long path lost exactly that part. */}
+      <span className="flex-1 truncate text-[13px] font-[620] text-text-primary" title={path || undefined}>
+        {isDefault ? s.sandboxLabel : (path.split(/[\\/]/).filter(Boolean).at(-1) ?? path)}
       </span>
       {/* Always offered, never only on the scratch space: picking the wrong
           repo has to be recoverable in place. `workspace.set` rebinds a live

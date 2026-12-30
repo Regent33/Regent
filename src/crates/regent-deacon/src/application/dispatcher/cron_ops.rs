@@ -1,10 +1,28 @@
 //! `cron.list/add/remove` — the cron job store's CRUD surface. Enable/run/edit
-//! live in `cron_edit_ops`.
+//! live in `cron_edit_ops`. The list says of each job when it runs (as
+//! `cron.add` takes it) and what came of its last run; the whole answer is
+//! `job.get` of that run.
 
 use super::Dispatcher;
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
 use regent_cron::{CronJob, Schedule};
-use serde_json::json;
+use regent_store::domain::job_entities::JobRow;
+use serde_json::{Value, json};
+
+/// A run in one word: `running`, `done` (it came back with an answer),
+/// `failed`, `timed_out` or `stopped`; `error` says why.
+fn run_json(run: &JobRow) -> Value {
+    let state = match run.state.as_str() {
+        "queued" | "running" => "running",
+        "failed" | "timed_out" => run.state.as_str(),
+        "succeeded" | "inconclusive" => "done",
+        _ => "stopped",
+    };
+    json!({
+        "id": run.id, "state": state, "error": run.error,
+        "started_at": run.created_at, "ended_at": run.updated_at,
+    })
+}
 
 impl Dispatcher {
     pub(super) fn cron_list(&self, req: RpcRequest) {
@@ -17,10 +35,14 @@ impl Dispatcher {
                 let items: Vec<_> = jobs
                     .iter()
                     .map(|j| {
+                        // Without its history a job is still a job: it is listed.
+                        let run = self.sessions.store_handle().last_cron_run(&j.id);
                         json!({
                             "id": j.id, "name": j.name, "prompt": j.prompt,
                             "enabled": j.enabled, "next_run_at": j.next_run_at,
                             "last_run_at": j.last_run_at,
+                            "schedule": j.schedule.to_string(), "target": j.target,
+                            "last_run": run.ok().flatten().as_ref().map(run_json),
                         })
                     })
                     .collect();
@@ -93,3 +115,7 @@ impl Dispatcher {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/cron_ops.rs"]
+mod tests;

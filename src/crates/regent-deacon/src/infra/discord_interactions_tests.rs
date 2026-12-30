@@ -7,6 +7,7 @@ use crate::infra::http_listener::ChatReply;
 use async_trait::async_trait;
 use axum::http::Request;
 use ed25519_dalek::{Signer, SigningKey};
+use regent_gateway::AuthSnapshot;
 use tower::ServiceExt;
 
 struct StubChat;
@@ -57,35 +58,105 @@ fn parses_ping_and_command() {
         }
         _ => panic!("expected a command"),
     }
+    // Discord sends a bare `/stop` as the name `stop`.
+    let bare = br#"{"type":2,"application_id":"app1","token":"tok1","data":{"name":"stop"}}"#;
+    assert!(matches!(parse(bare), Some(Interaction::Command(c)) if c.text == "/stop"));
 }
 
-async fn post_signed(sk: &SigningKey, pk: &str, body: &'static str, tamper: bool) -> StatusCode {
-    let ts = "1700000000";
-    let mut msg = ts.as_bytes().to_vec();
-    msg.extend_from_slice(body.as_bytes());
-    let sig = hex::encode(sk.sign(&msg).to_bytes());
-    let app = router(
+fn app(pk: &str, people: AuthSnapshot) -> Router {
+    router(
         pk.to_owned(),
         Arc::new(StubChat),
-        Arc::new(AuthPolicy::new(regent_gateway::AuthSnapshot::default())),
-        Arc::new(std::env::temp_dir()),
+        Arc::new(AuthPolicy::new(people)),
         Arc::new(RateLimiter::per_minute(0)),
         Arc::new(QueueGate::new(0)),
-    );
+        Arc::new(Seen::in_memory()),
+    )
+}
+
+async fn post(app: &Router, sig: String, ts: &str, body: &str) -> (StatusCode, String) {
     let req = Request::post("/discord/interactions")
-        .header(SIG_HEADER, if tamper { "00".to_owned() } else { sig })
+        .header(SIG_HEADER, sig)
         .header(TS_HEADER, ts)
-        .body(axum::body::Body::from(body))
+        .body(axum::body::Body::from(body.to_owned()))
         .unwrap();
-    app.oneshot(req).await.unwrap().status()
+    let answer = app.clone().oneshot(req).await.unwrap();
+    let status = answer.status();
+    let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+    (status, String::from_utf8(body.unwrap().to_vec()).unwrap())
+}
+
+fn sign(sk: &SigningKey, ts: &str, body: &str) -> String {
+    hex::encode(sk.sign(format!("{ts}{body}").as_bytes()).to_bytes())
+}
+
+fn now() -> String {
+    chrono::Utc::now().timestamp().to_string()
+}
+
+async fn post_signed(sk: &SigningKey, pk: &str, body: &str, tamper: bool, ts: &str) -> StatusCode {
+    let sig = match tamper {
+        true => "00".to_owned(),
+        false => sign(sk, ts, body),
+    };
+    post(&app(pk, AuthSnapshot::default()), sig, ts, body)
+        .await
+        .0
+}
+
+/// The answer to a command goes to whoever sent the request, and `/pair` says a
+/// code: somebody who recorded one must not get it.
+#[tokio::test]
+async fn a_recorded_command_works_once_and_a_group_gets_no_operator_code() {
+    let (sk, pk) = keypair();
+    let owner = AuthSnapshot {
+        allowlist: ["discord:U1".to_owned()].into(),
+        ..AuthSnapshot::default()
+    };
+    let app = app(&pk, owner);
+    let pair = |id: &str, whose: &str| {
+        format!(
+            r#"{{"type":2,"id":"{id}","application_id":"a","token":"t","channel_id":"C",{whose},
+            "data":{{"name":"ask","options":[{{"name":"q","value":"/pair operator"}}]}}}}"#
+        )
+    };
+    let alone = r#""user":{"id":"U1"}"#;
+    let (recorded, ts) = (pair("1", alone), now());
+    let sig = sign(&sk, &ts, &recorded);
+    let (status, answer) = post(&app, sig.clone(), &ts, &recorded).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(answer.contains("PAIR-"), "{answer}");
+    let (status, answer) = post(&app, sig, &ts, &recorded).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{answer}");
+
+    let on_a_server = r#""guild_id":"G","member":{"user":{"id":"U1"}}"#;
+    let several = r#""context":2,"user":{"id":"U1"}"#;
+    for (id, whose, code) in [
+        ("2", on_a_server, false),
+        ("3", several, false),
+        ("4", alone, true),
+    ] {
+        let body = pair(id, whose);
+        let (_, answer) = post(&app, sign(&sk, &ts, &body), &ts, &body).await;
+        assert_eq!(answer.contains("PAIR-"), code, "{answer}");
+    }
 }
 
 #[tokio::test]
 async fn ping_with_valid_signature_returns_ok() {
     let (sk, pk) = keypair();
     assert_eq!(
-        post_signed(&sk, &pk, r#"{"type":1}"#, false).await,
+        post_signed(&sk, &pk, r#"{"type":1}"#, false, &now()).await,
         StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn an_old_request_sent_again_is_refused() {
+    let (sk, pk) = keypair();
+    assert_eq!(
+        post_signed(&sk, &pk, r#"{"type":1}"#, false, "1700000000").await,
+        StatusCode::UNAUTHORIZED
     );
 }
 
@@ -93,7 +164,7 @@ async fn ping_with_valid_signature_returns_ok() {
 async fn bad_signature_is_unauthorized() {
     let (sk, pk) = keypair();
     assert_eq!(
-        post_signed(&sk, &pk, r#"{"type":1}"#, true).await,
+        post_signed(&sk, &pk, r#"{"type":1}"#, true, &now()).await,
         StatusCode::UNAUTHORIZED
     );
 }

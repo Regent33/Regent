@@ -13,6 +13,15 @@ hex.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+tonic = { workspace = true, optional = true }
+tonic-prost = { workspace = true, optional = true }
+prost = { workspace = true, optional = true }
+
+[features]
+# NVIDIA Magpie's gRPC client (`call_voices::riva`).
+riva = ["dep:tonic", "dep:tonic-prost", "dep:prost"]
 
 [dev-dependencies]
 tempfile.workspace = true
+# The live NVIDIA check (ignored by default) runs on a runtime.
+tokio.workspace = true

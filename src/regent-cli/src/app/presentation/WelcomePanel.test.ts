@@ -4,6 +4,7 @@
 //
 // Pure functions, so this needs no terminal.
 import { expect, test } from "bun:test";
+import { greetingSize } from "./WelcomeCard.tsx";
 import { fitCategory, leftColumnBudget, truncate } from "./WelcomePanel.tsx";
 
 const KING = 30;
@@ -91,4 +92,19 @@ test("nothing under the king mark is wider than the mark", () => {
   // The TAIL survives: the identifying half of a model id and of a path.
   expect(lines[0]).toEndWith("550b-a55b");
   expect(lines[0]).toStartWith("…");
+});
+
+// The panel took 33 rows whatever the window: at 80x24 the logo and the top of
+// the box were already out of sight when the chat opened.
+test("the greeting never takes more rows than the window has", () => {
+  for (let rows = 24; rows <= 70; rows++) {
+    const { logo, perSection } = greetingSize(rows);
+    const banner = logo ? 8 : 0;
+    const king = 24;
+    const box = perSection === 0 ? 7 : Math.max(king, 4 + 3 * (3 + perSection));
+    expect([rows, banner + box + 2 + 6 <= rows]).toEqual([rows, true]);
+  }
+  expect(greetingSize(20)).toEqual({ logo: false, perSection: 0 });
+  expect(greetingSize(24)).toEqual({ logo: true, perSection: 0 });
+  expect(greetingSize(60).perSection).toBe(6);
 });

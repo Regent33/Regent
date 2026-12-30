@@ -1,7 +1,12 @@
-//! Unit tests for `discord` (extracted for the file-size rule; same
-//! module tree via #[path] — `use super::*` still sees the parent).
+//! Unit tests for the Discord connection's payloads and parsing.
 
 use super::*;
+
+const ME: &str = "B1";
+
+fn heard(message: Value) -> Option<Heard> {
+    message_of(&json!({"op": 0, "t": "MESSAGE_CREATE", "d": message}), ME)
+}
 
 #[test]
 fn identify_carries_token_and_message_content_intent() {
@@ -19,40 +24,70 @@ fn heartbeat_uses_null_then_the_last_sequence() {
 }
 
 #[test]
-fn parses_a_user_message_and_skips_bots_and_non_messages() {
-    let msg = json!({"op":0,"t":"MESSAGE_CREATE","d":{
-        "id":"M1","channel_id":"C1","content":"hi there","author":{"id":"U1","bot":false}}});
-    let (event, message_id) = parse_message_create(&msg).unwrap();
-    assert_eq!(event.chat_id, "C1");
-    assert_eq!(event.user_id, "U1");
-    assert_eq!(event.text, "hi there");
-    // Carried beside the event so a later "react to that" has something to name.
-    assert_eq!(message_id, "M1");
+fn a_direct_message_is_heard_and_a_bots_is_not() {
+    let said = heard(json!({
+        "id": "M1", "channel_id": "C1", "content": "hi there", "author": {"id": "U1", "bot": false}
+    }));
+    let said = said.unwrap();
+    assert_eq!(said.event.chat_id, "C1");
+    assert_eq!(said.event.user_id, "U1");
+    assert_eq!(said.event.text, "hi there");
+    assert_eq!(said.message_id, "M1");
 
-    let bot = json!({"op":0,"t":"MESSAGE_CREATE","d":{
-        "id":"M2","channel_id":"C1","content":"x","author":{"id":"B1","bot":true}}});
-    assert!(
-        parse_message_create(&bot).is_none(),
-        "bot messages are skipped"
-    );
-
-    let typing = json!({"op":0,"t":"TYPING_START","d":{}});
-    assert!(parse_message_create(&typing).is_none());
-
-    let empty = json!({"op":0,"t":"MESSAGE_CREATE","d":{
-        "id":"M3","channel_id":"C1","content":"","author":{"id":"U1"}}});
-    assert!(
-        parse_message_create(&empty).is_none(),
-        "empty content skipped"
-    );
+    let person = json!({"id": "U1"});
+    for nothing in [
+        json!({"id": "M2", "channel_id": "C1", "content": "x", "author": {"id": "B2", "bot": true}}),
+        json!({"id": "M3", "channel_id": "C1", "content": "", "author": person}),
+        // With no id it can't be reacted to, so it is no usable event.
+        json!({"channel_id": "C1", "content": "hi", "author": person}),
+    ] {
+        assert!(heard(nothing.clone()).is_none(), "{nothing}");
+    }
+    let typing = json!({"op": 0, "t": "TYPING_START", "d": {}});
+    assert!(message_of(&typing, ME).is_none());
 }
 
-/// A message with no `id` cannot be reacted to, so it is not a usable event —
-/// better to skip it than to hand the runner an event whose reaction target is
-/// a lie.
+/// People on a server talk to each other. Regent used to answer all of them.
 #[test]
-fn a_message_without_an_id_is_skipped() {
-    let no_id = json!({"op":0,"t":"MESSAGE_CREATE","d":{
-        "channel_id":"C1","content":"hi","author":{"id":"U1"}}});
-    assert!(parse_message_create(&no_id).is_none());
+fn on_a_server_the_bot_answers_only_when_it_is_meant() {
+    let said = |content: &str, more: Value| {
+        let mut message = json!({"id": "M1", "channel_id": "C1", "guild_id": "G1",
+            "content": content, "author": {"id": "U1"}});
+        for (key, value) in more.as_object().unwrap() {
+            message[key] = value.clone();
+        }
+        let event = heard(message)?.event;
+        assert!(!event.private, "others read along");
+        Some(event.text)
+    };
+    assert_eq!(said("hello all", json!({})), None);
+    assert_eq!(
+        said("<@B2> hello", json!({"mentions": [{"id": "B2"}]})),
+        None
+    );
+    let named = said("<@B1> hello", json!({"mentions": [{"id": "B1"}]}));
+    assert_eq!(named.as_deref(), Some("hello"));
+    let answer = json!({"referenced_message": {"author": {"id": "B1"}}});
+    assert_eq!(said("yes", answer).as_deref(), Some("yes"));
+}
+
+#[test]
+fn a_picture_without_words_is_a_message_too() {
+    let file = json!({"id": "A1", "filename": "cat.png", "url": "https://cdn/cat.png", "size": 9});
+    let said = heard(json!({"id": "M1", "channel_id": "C1", "content": "",
+        "author": {"id": "U1"}, "attachments": [file]}));
+    let said = said.unwrap();
+    assert!(said.event.private, "a direct chat has no server");
+    let files = said.files;
+    assert_eq!((files[0].name.as_str(), files[0].size), ("cat.png", 9));
+}
+
+#[test]
+fn only_a_refusal_ends_the_connection_for_good() {
+    assert!(closed(None).is_ok() && closed(Some(1001)).is_ok());
+    for code in [4004, 4014] {
+        assert!(matches!(closed(Some(code)), Err(GatewayError::Refused(_))));
+    }
+    let hello = json!({"op": 0, "t": "READY", "d": {"user": {"id": "B1"}}});
+    assert_eq!(ready(&hello).as_deref(), Some("B1"));
 }

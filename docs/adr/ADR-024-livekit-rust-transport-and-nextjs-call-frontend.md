@@ -1,6 +1,6 @@
 # ADR-024: Real-time calls — LiveKit-Rust transport + a Next.js "Jarvis" frontend
 
-**Status:** Accepted — 2026-06-24
+**Status:** Accepted — 2026-06-24. The Next.js app (`src/regent-web`) and `regent call serve` were retired on 2026-12-23, `regent call` itself on 2026-12-29; the Rust transport stays.
 
 **Context:** ADR-021 chose LiveKit/WebRTC as the first real-time transport and a
 speech-to-speech provider as the brain, with "a tiny web page" as the client

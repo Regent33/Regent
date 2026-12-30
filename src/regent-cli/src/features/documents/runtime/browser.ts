@@ -1,4 +1,4 @@
-// Headless-Chromium HTML-to-PDF. We drive whatever browser is already installed
+// Headless Chromium: HTML in, a PDF, a picture or the laid-out page out. We drive whatever browser is already installed
 // (Edge / Chrome / Chromium) with `--headless=new --print-to-pdf` — the same
 // approach the documents skill already documents — so nothing bundles a ~200MB
 // browser and there is no Playwright driver to package into the bun binary.
@@ -11,9 +11,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { err, failure, ok, type Result } from "@shared/kernel/result.ts";
-import type { PageOptions } from "./types.ts";
+import { lockdown } from "./lockdown.ts";
+import type { Authored, PageOptions } from "./types.ts";
 
-const BASE_FLAGS = ["--headless=new", "--disable-gpu", "--no-pdf-header-footer"];
+// The names rule is half of the lock (see lockdown.ts): no name or address
+// resolves, so a page can't reach the network even through a gap in the CSP.
+const BASE_FLAGS = [
+  "--headless=new",
+  "--disable-gpu",
+  "--hide-scrollbars",
+  "--no-pdf-header-footer",
+  // Linux: a locked keyring would open a password window and hold the page up.
+  "--password-store=basic",
+  "--host-resolver-rules=MAP * ~NOTFOUND",
+  // WebRTC needs no name. The page's rules run no script that could use it; this
+  // is the second lock on that door (the old name is for older browsers).
+  "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+];
 const RENDER_TIMEOUT_MS = 60_000;
 
 /** Locate installed Chromium-family browsers, or a clear typed error. */
@@ -70,39 +85,9 @@ function browserCandidates(): readonly string[] {
   ];
 }
 
-/** Render a complete HTML document to PDF bytes. */
-export async function renderPdf(html: string, page?: PageOptions): Promise<Result<Uint8Array>> {
-  const browsers = discoverBrowsers();
-  if (!browsers.ok) return browsers;
-
-  let dir: string | undefined;
-  try {
-    dir = await mkdtemp(join(tmpdir(), "regent-render-"));
-    const htmlPath = join(dir, "page.html");
-    const pdfPath = join(dir, "out.pdf");
-    await writeFile(htmlPath, html, "utf8");
-
-    const flags = [...BASE_FLAGS];
-    if (page?.landscape) flags.push("--landscape");
-    const failures: string[] = [];
-    for (const [index, browser] of browsers.value.entries()) {
-      const args = [
-        ...flags,
-        `--user-data-dir=${join(dir, `profile-${index}`)}`,
-        `--print-to-pdf=${pdfPath}`,
-        pathToFileURL(htmlPath).href,
-      ];
-      const launched = await runBrowser(browser, args);
-      if (!launched.ok) failures.push(launched.error.message);
-      else if (existsSync(pdfPath)) return ok(new Uint8Array(await readFile(pdfPath)));
-      else failures.push(`${browser} exited cleanly but wrote no PDF`);
-    }
-    return err(failure("pdf-empty", failures.join("; ")));
-  } catch (cause) {
-    return err(failure("pdf-render-failed", "HTML-to-PDF rendering failed", cause));
-  } finally {
-    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-  }
+/** Print a document to PDF bytes. */
+export async function renderPdf(doc: Authored, page?: PageOptions): Promise<Result<Uint8Array>> {
+  return headless(lockdown(doc), "pdf", page?.landscape ? ["--landscape"] : []);
 }
 
 export interface ShotOptions {
@@ -110,50 +95,66 @@ export interface ShotOptions {
   readonly height?: number;
 }
 
-/** Screenshot a complete HTML document to PNG bytes — fully headless (no window,
- * no focus steal), so it is safe to run while the user is using the machine. Used
- * for the vision feedback loop's report preview. */
-export async function screenshot(html: string, opts?: ShotOptions): Promise<Result<Uint8Array>> {
+/** Screenshot a document to PNG bytes, fully headless (no window, no focus steal),
+ * so it is safe to run while the user is using the machine. A deck comes out as
+ * one contact sheet, two slides across. */
+export async function screenshot(doc: Authored, opts?: ShotOptions): Promise<Result<Uint8Array>> {
+  const slides = doc.html.match(/<section\b[^>]*\bslide\b/gi)?.length ?? 0;
+  // A4 at ~150dpi captures the cover + first content band for a QA glance.
+  const width = opts?.width ?? (slides ? 1280 : 1240);
+  const height = opts?.height ?? (slides ? 360 * Math.ceil(slides / 2) : 1754);
+  return headless(lockdown(doc, slides ? "sheet" : "page"), "png", [
+    `--window-size=${width},${height}`,
+  ]);
+}
+
+/** One headless run of a finished page: its PDF, its picture, or the DOM it ended
+ * up with. Pass only what `lockdown` built. */
+export async function headless(
+  page: string,
+  want: "pdf" | "png" | "dom",
+  args: readonly string[] = [],
+): Promise<Result<Uint8Array>> {
   const browsers = discoverBrowsers();
   if (!browsers.ok) return browsers;
 
   let dir: string | undefined;
   try {
-    dir = await mkdtemp(join(tmpdir(), "regent-shot-"));
+    dir = await mkdtemp(join(tmpdir(), "regent-render-"));
     const htmlPath = join(dir, "page.html");
-    const pngPath = join(dir, "shot.png");
-    await writeFile(htmlPath, html, "utf8");
+    const outPath = join(dir, `out.${want}`);
+    await writeFile(htmlPath, page, "utf8");
 
-    // A4 at ~150dpi captures the cover + first content band for a QA glance.
-    const width = opts?.width ?? 1240;
-    const height = opts?.height ?? 1754;
     const failures: string[] = [];
     for (const [index, browser] of browsers.value.entries()) {
-      const args = [
+      const launched = await runBrowser(browser, [
         ...BASE_FLAGS,
-        "--hide-scrollbars",
-        `--window-size=${width},${height}`,
+        ...args,
+        ...(want === "pdf" ? [`--print-to-pdf=${outPath}`] : []),
+        ...(want === "png" ? [`--screenshot=${outPath}`] : []),
+        ...(want === "dom" ? ["--virtual-time-budget=5000", "--dump-dom"] : []),
         `--user-data-dir=${join(dir, `profile-${index}`)}`,
-        `--screenshot=${pngPath}`,
         pathToFileURL(htmlPath).href,
-      ];
-      const launched = await runBrowser(browser, args);
+      ]);
       if (!launched.ok) failures.push(launched.error.message);
-      else if (existsSync(pngPath)) return ok(new Uint8Array(await readFile(pngPath)));
-      else failures.push(`${browser} exited cleanly but wrote no screenshot`);
+      else if (want === "dom" && launched.value.length) return ok(new Uint8Array(launched.value));
+      else if (existsSync(outPath)) return ok(new Uint8Array(await readFile(outPath)));
+      else failures.push(`${browser} exited cleanly but wrote no ${want}`);
     }
-    return err(failure("shot-empty", failures.join("; ")));
+    return err(failure("render-empty", failures.join("; ")));
   } catch (cause) {
-    return err(failure("screenshot-failed", "HTML screenshot failed", cause));
+    return err(failure("render-failed", "the browser could not render the document", cause));
   } finally {
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
-function runBrowser(exe: string, args: readonly string[]): Promise<Result<void>> {
+function runBrowser(exe: string, args: readonly string[]): Promise<Result<Buffer>> {
   return new Promise((resolve) => {
-    const child = spawn(exe, [...args], { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(exe, [...args], { stdio: ["ignore", "pipe", "pipe"] });
+    const stdout: Buffer[] = [];
     let stderr = "";
+    child.stdout?.on("data", (chunk) => stdout.push(chunk));
     child.stderr?.on("data", (chunk) => {
       stderr += String(chunk);
     });
@@ -165,9 +166,10 @@ function runBrowser(exe: string, args: readonly string[]): Promise<Result<void>>
       clearTimeout(timer);
       resolve(err(failure("browser-spawn-failed", `cannot launch ${exe}`, cause)));
     });
-    child.on("exit", (code) => {
+    // "close", not "exit": the page's text may still be in the pipe at exit.
+    child.on("close", (code) => {
       clearTimeout(timer);
-      if (code === 0) return resolve(ok(undefined));
+      if (code === 0) return resolve(ok(Buffer.concat(stdout)));
       resolve(err(failure("browser-failed", `browser exited ${code}: ${stderr.slice(0, 500)}`)));
     });
   });

@@ -16,10 +16,7 @@ export const BUSY_WATCHDOG_FRAMES = 1050; // ~45s of true silence ends a hung tu
 // A playback gap longer than this (~1s) is a real pause (filler → long think →
 // answer), not a sentence boundary (~150ms peak-hold release covers those).
 export const ECHO_REARM_QUIET_FRAMES = 24;
-// Barge-in must also reach this fraction of the caller's OWN learned speech
-// level: a real interruption is spoken AT the device; distant ambient beds
-// (birdsong — the live repro) sit well below how the caller actually sounds.
-export const USER_LEVEL_RATIO = 0.35;
+export { USER_LEVEL_RATIO } from '@/features/butler/domain/loudness';
 
 export const average = (levels: readonly number[]) =>
   levels.reduce((sum, level) => sum + level, 0) / levels.length;
@@ -30,6 +27,19 @@ export const frameRms = (d: Float32Array) => {
   return Math.sqrt(sum / d.length);
 };
 
+/** Something said while Regent talks or thinks, heard out until it is judged. */
+export interface Suspect {
+  buf: Float32Array[];
+  silence: number;
+  /** Caught while Regent was still thinking: it finishes the caller's sentence
+   * rather than interrupting a reply. */
+  continues?: boolean;
+  /** Milliseconds of it at which its words are asked for next. */
+  due?: number;
+  /** "Mm-hm": they listen, and he goes on. */
+  listening?: boolean;
+}
+
 export interface LoopState {
   buf: Float32Array[];
   speaking: boolean;
@@ -38,6 +48,7 @@ export interface LoopState {
   onsetSpeechLike: boolean[];
   preRoll: Float32Array[];
   busy: boolean;
+  waitingForAnswer: boolean; // a finished hold must not be reinterpreted as a mid-sentence pause
   replyAudible: boolean; // has Regent's TTS begun this turn? gates barge-in vs. the thinking phase
   playQuiet: number; // busy frames since a clip last played; a long run re-arms the echo warmup
   interruptLevels: number[];
@@ -48,7 +59,9 @@ export interface LoopState {
   userLevel: number; // EMA of the caller's own voiced-frame RMS — how loud THEY sound at this mic
   // A suspected barge being captured while the reply plays on, ducked. The
   // server's ASR (not an energy heuristic) will decide if it was real.
-  verify: { buf: Float32Array[]; silence: number } | null;
+  verify: Suspect | null;
+  joins: boolean; // what is being said now finishes the sentence before it
+  asking: boolean; // a card waits for an answer, aloud or not
   sustainLevels: number[];
   sustainSpeechLike: boolean[];
   voiced: number;
@@ -79,6 +92,7 @@ export function createLoopState(playbackFftSize: number): LoopState {
     preRoll: [],
     busy: false,
     replyAudible: false,
+    waitingForAnswer: false,
     playQuiet: 0,
     interruptLevels: [],
     interruptSpeechLike: [],
@@ -87,6 +101,8 @@ export function createLoopState(playbackFftSize: number): LoopState {
     noiseFloor: 0,
     userLevel: 0,
     verify: null,
+    joins: false,
+    asking: false,
     sustainLevels: [],
     sustainSpeechLike: [],
     voiced: 0,
@@ -120,6 +136,19 @@ export const resetCapture = (s: LoopState) => {
   s.sustainLevels = [];
   s.sustainSpeechLike = [];
   s.voiced = 0;
+  s.joins = false;
+};
+
+/** What was suspected is theirs: from here on it is an ordinary turn. */
+export const goesOnAs = (s: LoopState, { buf, silence, continues }: Suspect) => {
+  resetCapture(s);
+  s.turnGen += 1;
+  s.busy = s.waitingForAnswer = s.replyAudible = false;
+  s.speaking = true;
+  s.buf = buf;
+  s.silence = silence;
+  s.voiced = Math.max(MIN_VOICED_FRAMES, buf.length - silence);
+  s.joins = !!continues;
 };
 
 export const recalibrateRoom = (s: LoopState) => {

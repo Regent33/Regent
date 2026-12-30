@@ -1,5 +1,4 @@
-// The only search input — borderless, underline-on-focus (opts out of the
-// global focus ring in favor of the underline affordance).
+// The only search input: a well in its surface, with a teal line while you type.
 import type { InputHTMLAttributes } from 'react';
 import { SearchIcon } from '@/shared/ui/icons';
 
@@ -10,13 +9,13 @@ export interface SearchFieldProps extends InputHTMLAttributes<HTMLInputElement> 
 export function SearchField({ label, className = '', ...props }: SearchFieldProps) {
   return (
     <div
-      className={`flex items-center gap-2 border-b border-transparent px-1 py-1.5 text-text-tertiary transition-colors duration-100 focus-within:border-accent focus-within:text-text-secondary ${className}`}
+      className={`flex h-9 items-center gap-2.5 rounded-md bg-well px-3 text-text-tertiary transition-shadow duration-150 focus-within:text-text-secondary focus-within:shadow-[inset_0_0_0_1px_var(--accent)] ${className}`}
     >
-      <SearchIcon className="size-3.5 shrink-0" />
+      <SearchIcon className="size-4 shrink-0" />
       <input
         type="search"
         aria-label={label}
-        className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-tertiary focus-visible:outline-none"
+        className="w-full bg-transparent text-[13.5px] text-text-primary outline-none placeholder:text-text-tertiary focus-visible:outline-none"
         {...props}
       />
     </div>

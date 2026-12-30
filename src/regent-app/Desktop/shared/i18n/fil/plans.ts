@@ -1,0 +1,15 @@
+export const plans = {
+  title: 'Mga subscription mo',
+  name: 'ChatGPT plan',
+  chatgpt: 'Gamitin ang mga modelo ng OpenAI sa Go, Plus, Pro o Business plan mo, nang walang API key.',
+  signIn: 'Magpatuloy sa ChatGPT',
+  another: 'Ibang account',
+  waiting: 'Tapusin ang pag-sign in sa browser mo.',
+  again: 'Buksan ulit ang page',
+  signedIn: (who: string | undefined): string => `Naka-sign in${who === undefined ? '' : ` bilang ${who}`}. Nasa page ng Modelo na ang mga modelo nito.`,
+  usage: 'Tingnan ang nagamit',
+  signOut: 'Mag-sign out',
+  using: 'Ginagamit mo ang ChatGPT plan mo.',
+  others: 'Ibang plan',
+  othersHint: 'May sariling key ang bawat isa sa mga ito. Gumagana ang mga plan ng MiniMax at Ollama gamit ang karaniwan nilang key, sa ilalim ng Mga LLM provider.',
+};

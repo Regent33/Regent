@@ -7,10 +7,14 @@ use crate::application::catalog::ToolCatalog;
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
 use async_trait::async_trait;
-use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
+use regent_kernel::{RegentError, tool_error_json};
 use regent_skills::SkillLibrary;
 use serde_json::{Value, json};
 use std::sync::Arc;
+
+#[path = "skill_definitions.rs"]
+mod definitions;
+use definitions::{list_definition, manage_definition, view_definition};
 
 pub fn register_skill_tools(
     catalog: &mut ToolCatalog,
@@ -55,58 +59,6 @@ pub fn register_review_skill_tools(
     definition.parameters["properties"]["action"]["enum"] = json!(["create"]);
     catalog.register(definition, Arc::new(ReviewSkillManageTool { library }))?;
     Ok(())
-}
-
-fn list_definition() -> ToolDefinition {
-    ToolDefinition {
-        name: "skills_list".into(),
-        description: "List available skills (name + description). Load a matching one with \
-                      skill_view before doing the task it covers."
-            .into(),
-        parameters: json!({"type": "object", "properties": {}}),
-        toolset: "skills".into(),
-    }
-}
-
-fn view_definition() -> ToolDefinition {
-    ToolDefinition {
-        name: "skill_view".into(),
-        description: "Load a skill's full instructions (read it completely), or one of its \
-                      reference files via path."
-            .into(),
-        parameters: json!({
-            "type": "object",
-            "properties": {
-                "name": {"type": "string"},
-                "path": {"type": "string", "description": "Optional reference file inside the skill."}
-            },
-            "required": ["name"]
-        }),
-        toolset: "skills".into(),
-    }
-}
-
-fn manage_definition() -> ToolDefinition {
-    ToolDefinition {
-        name: "skill_manage".into(),
-        description: "Maintain the skill library: create (name, description ≤60 chars ending \
-                      with a period, body), patch (old_text→new_text, unique match), or archive. \
-                      Prefer patching an existing skill over creating a narrow new one."
-            .into(),
-        parameters: json!({
-            "type": "object",
-            "properties": {
-                "action": {"type": "string", "enum": ["create", "patch", "archive"]},
-                "name": {"type": "string"},
-                "description": {"type": "string"},
-                "body": {"type": "string"},
-                "old_text": {"type": "string"},
-                "new_text": {"type": "string"}
-            },
-            "required": ["action", "name"]
-        }),
-        toolset: "skills".into(),
-    }
 }
 
 struct SkillsListTool {
@@ -157,6 +109,9 @@ impl ToolExecutor for SkillViewTool {
                 }
                 Err(error) => tool_error_json(error.to_string()),
             },
+            None if library.is_off(&name) => {
+                tool_error_json(format!("the user switched the skill '{name}' off"))
+            }
             None => match library.view(&name) {
                 Ok(record) => json!({
                     "name": record.meta.name,
@@ -183,7 +138,10 @@ struct ReviewSkillManageTool {
 
 #[async_trait]
 impl ToolExecutor for ReviewSkillManageTool {
-    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, RegentError> {
+    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
+        if let Some(refusal) = refuse_untrusted(ctx) {
+            return Ok(refusal);
+        }
         if args.get("action").and_then(Value::as_str) != Some("create") {
             return Ok(tool_error_json(
                 "background review skills are create-only; patch/archive are denied",
@@ -196,13 +154,28 @@ impl ToolExecutor for ReviewSkillManageTool {
 
 #[async_trait]
 impl ToolExecutor for SkillManageTool {
-    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, RegentError> {
+    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
+        if let Some(refusal) = refuse_untrusted(ctx) {
+            return Ok(refusal);
+        }
         let library = Arc::clone(&self.library);
         bridge("skill_manage", move || run_manage(&library, &args)).await
     }
 }
 
-fn run_manage(library: &SkillLibrary, args: &Value) -> String {
+/// Skills are procedural memory: their names and descriptions are injected
+/// into every later prompt. A turn whose words came from outside the owner (a
+/// chat-platform session, or the background review of one) may read them and
+/// write none.
+fn refuse_untrusted(ctx: &ToolContext) -> Option<String> {
+    ctx.is_untrusted().then(|| {
+        tool_error_json(
+            "skills can't be changed in this session: its messages come from outside the user. Ask the user to save it from their own Regent session.",
+        )
+    })
+}
+
+pub(crate) fn run_manage(library: &SkillLibrary, args: &Value) -> String {
     let action = args
         .get("action")
         .and_then(Value::as_str)
@@ -245,3 +218,7 @@ async fn bridge(
             message: e.to_string(),
         })
 }
+
+#[cfg(test)]
+#[path = "tests/skill_trust.rs"]
+mod trust_tests;

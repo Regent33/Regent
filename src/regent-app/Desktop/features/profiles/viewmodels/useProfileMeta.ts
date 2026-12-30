@@ -1,10 +1,8 @@
 'use client';
-// Metadata for the single "default" profile card/detail: the active model
-// (model.get -> {model} per admin_ops.rs::model_get) and a skill count
-// (skills.list, counting non-archived rows — there's no per-profile scoping
-// in the backend yet, so this is the whole install's active skill count).
+// What all profiles share, for the line under the deck: the model in use
+// (model.get) and how many skills there are (skills.list, without the archived).
 import { useEffect, useState } from 'react';
-import { deaconRequestRetry, isTauri } from '@/shared/infrastructure/rpc/client';
+import { deaconRead, deaconRequestRetry, isTauri } from '@/shared/infrastructure/rpc/client';
 
 export interface ProfileMetaState {
   readonly model?: string;
@@ -31,16 +29,16 @@ export function useProfileMeta(): ProfileMetaState {
 
   useEffect(() => {
     if (!isTauri()) return;
-    let alive = true;
-    void deaconRequestRetry('model.get', {}).then((result) => {
-      if (alive && result.ok) setModel(readModel(result.value));
-    });
-    void deaconRequestRetry('skills.list', { include_archived: true }).then((result) => {
-      if (alive && result.ok) setSkillCount(countActiveSkills(result.value));
-    });
-    return () => {
-      alive = false;
-    };
+    const stop = [
+      deaconRead('model.get', {}, (r) => r.ok && setModel(readModel(r.value)), deaconRequestRetry),
+      deaconRead(
+        'skills.list',
+        { include_archived: true },
+        (r) => r.ok && setSkillCount(countActiveSkills(r.value)),
+        deaconRequestRetry,
+      ),
+    ];
+    return () => stop.forEach((end) => end());
   }, []);
 
   return { model, skillCount };

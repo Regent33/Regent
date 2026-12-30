@@ -1,7 +1,15 @@
 //! Conversation persistence, usage rollups, and schema reconciliation.
 
 use regent_kernel::{ChatMessage, Role, SessionId, ToolCall};
-use regent_store::Store;
+use regent_store::{Store, Used};
+
+fn used(input: i64, output: i64) -> Used<'static> {
+    Used {
+        input,
+        output,
+        ..Used::default()
+    }
+}
 
 fn sample_tool_call() -> ToolCall {
     ToolCall {
@@ -43,7 +51,7 @@ fn conversation_round_trip_preserves_messages() {
     assert_eq!(rows[1].finish_reason.as_deref(), Some("tool_calls"));
     assert_eq!(rows[2].message.tool_call_id.as_deref(), Some("call_1"));
 
-    store.record_usage(&session, 100, 25, true).unwrap();
+    store.record_usage(&session, &used(100, 25)).unwrap();
     assert_eq!(store.session_reviewed_message_count(&session).unwrap(), 0);
     store
         .advance_session_reviewed_message_count(&session, 2)
@@ -90,11 +98,11 @@ fn insights_rolls_up_usage_across_sessions() {
     store
         .append_message(&a, &ChatMessage::user("hi"), None, None)
         .unwrap();
-    store.record_usage(&a, 100, 25, true).unwrap(); // also bumps api_call_count
-    store.record_usage(&b, 40, 10, true).unwrap();
-    store.record_usage(&b, 0, 0, false).unwrap();
-    store.record_unscoped_usage(5, 2, true).unwrap();
-    store.record_unscoped_usage(0, 0, false).unwrap();
+    store.record_usage(&a, &used(100, 25)).unwrap(); // also bumps api_call_count
+    store.record_usage(&b, &used(40, 10)).unwrap();
+    store.record_usage(&b, &used(0, 0)).unwrap();
+    store.record_unscoped_usage(&used(5, 2)).unwrap();
+    store.record_unscoped_usage(&used(0, 0)).unwrap();
     store.record_turn(&a, "m", 2, "ok", None, 1.0).unwrap();
     store
         .record_turn(&b, "m", 1, "error", Some("boom"), 2.0)

@@ -1,4 +1,7 @@
+import { COPY } from "@app/config/brand.ts";
+import { fromHistory } from "@features/chat/domain/oldChat.ts";
 import { unattendedMarkers } from "@features/chat/domain/posture.ts";
+import type { TranscriptEntry } from "@features/chat/domain/transcript.ts";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 // Bootstrap viewmodel: connect → health → open a session → fetch the welcome
 // data, exposing a small state machine the App renders. Stale responses are
@@ -26,22 +29,33 @@ export interface BootstrapState {
   readonly tools: readonly ToolInfo[];
   /** Short markers for anything less guarded than default — usually empty. */
   readonly unattended: readonly string[];
+  /** What was said before, in a chat opened again. */
+  readonly before: readonly TranscriptEntry[];
 }
 
 const INITIAL: BootstrapState = {
   phase: "connecting",
   error: "",
-  model: "—",
+  model: "-",
   sessionId: "",
   skills: [],
   tools: [],
   unattended: [],
+  before: [],
 };
 
-export function useBootstrap(client: IRpcClient, resumeId: string | undefined): BootstrapState {
+/** The chat to open: one from before, or an empty one. */
+export interface Opened {
+  readonly id: string | undefined;
+  /** For its message box, from the chat before it. */
+  readonly begun?: string;
+}
+
+export function useBootstrap(client: IRpcClient, opened: Opened): BootstrapState {
   const [state, setState] = useState<BootstrapState>(INITIAL);
 
   useEffect(() => {
+    const resumeId = opened.id;
     let cancelled = false;
     const fail = (message: string) =>
       !cancelled && setState((s) => ({ ...s, phase: "error", error: message }));
@@ -69,15 +83,19 @@ export function useBootstrap(client: IRpcClient, resumeId: string | undefined): 
             30_000,
           );
       if (cancelled) return;
-      if (!created.ok) return fail(created.error.message);
+      if (!created.ok) {
+        const gone = created.error.message.includes("unknown session");
+        return fail(gone && resumeId ? COPY.noSuchChat(resumeId) : created.error.message);
+      }
 
-      const [model, skills, tools, config] = await Promise.all([
+      const [model, skills, tools, config, before] = await Promise.all([
         client.call<{ model: string }>("model.get", {}, 10_000),
         client.call<Array<{ name: string; tags?: string[] }>>("skills.list", {}, 10_000),
         client.call<Array<{ name: string; toolset?: string }>>("tools.list", {}, 10_000),
         // Only for the posture markers on the status line. A failure here must
         // never block the chat, so the markers just come back empty.
         client.call<unknown>("config.get", {}, 10_000),
+        resumeId ? client.call<unknown>("session.history", { session_id: resumeId }, 10_000) : null,
       ]);
       if (cancelled) return;
 
@@ -85,7 +103,7 @@ export function useBootstrap(client: IRpcClient, resumeId: string | undefined): 
         phase: "ready",
         error: "",
         sessionId: created.value.session_id,
-        model: model.ok ? model.value.model : "—",
+        model: model.ok ? model.value.model : "-",
         skills:
           skills.ok && Array.isArray(skills.value)
             ? skills.value.map((s) => ({ name: s.name, tags: s.tags ?? [] }))
@@ -94,6 +112,7 @@ export function useBootstrap(client: IRpcClient, resumeId: string | undefined): 
           tools.ok && Array.isArray(tools.value)
             ? tools.value.map((t) => ({ name: t.name, toolset: t.toolset ?? "other" }))
             : [],
+        before: fromHistory(before?.ok ? before.value : []),
         unattended: unattendedMarkers(config.ok ? config.value : null, process.env),
       });
     })();
@@ -101,7 +120,7 @@ export function useBootstrap(client: IRpcClient, resumeId: string | undefined): 
     return () => {
       cancelled = true;
     };
-  }, [client, resumeId]);
+  }, [client, opened]);
 
   return state;
 }

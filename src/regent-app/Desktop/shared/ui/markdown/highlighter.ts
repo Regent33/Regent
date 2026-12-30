@@ -85,6 +85,24 @@ const MAX_HIGHLIGHT_CHARS = 40_000;
  * `undefined` for an unsupported language or an oversized block — the caller
  * renders its own plain fallback in that case. */
 export async function highlightCode(code: string, rawLang: string): Promise<string | undefined> {
+  const ready = await highlighterFor(code, rawLang);
+  return ready?.highlighter.codeToHtml(code, { lang: ready.lang, themes: SHIKI_THEMES });
+}
+
+/** A word of code with its colours, light and dark (`--shiki-dark`). */
+export interface CodeWord {
+  readonly text: string;
+  readonly style: Record<string, string>;
+}
+
+/** The same, line by line, for lines that stand on grounds of their own. */
+export async function highlightLines(code: string, rawLang: string): Promise<CodeWord[][] | undefined> {
+  const ready = await highlighterFor(code, rawLang);
+  const { tokens } = ready?.highlighter.codeToTokens(code, { lang: ready.lang, themes: SHIKI_THEMES }) ?? {};
+  return tokens?.map((line) => line.map(({ content, htmlStyle }) => ({ text: content, style: htmlStyle ?? {} })));
+}
+
+async function highlighterFor(code: string, rawLang: string) {
   if (code.length > MAX_HIGHLIGHT_CHARS) return undefined;
   const lang = resolveLanguage(rawLang);
   const loader = LANG_LOADERS[lang];
@@ -97,5 +115,5 @@ export async function highlightCode(code: string, rawLang: string): Promise<stri
     await highlighter.loadLanguage(loader() as never);
     loadedLangs.add(lang);
   }
-  return highlighter.codeToHtml(code, { lang, themes: SHIKI_THEMES });
+  return { highlighter, lang };
 }

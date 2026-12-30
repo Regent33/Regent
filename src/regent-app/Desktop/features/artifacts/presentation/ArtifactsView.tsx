@@ -1,76 +1,123 @@
 'use client';
-// Artifacts — files a session saved under $REGENT_HOME/artifacts, one
-// section per run (slug dir), newest first (artifacts.list). Search filters
-// by file name; selecting a row loads its content via artifacts.get in the
-// right pane. Master-detail split, mirroring Settings/cron conventions.
-import { useMemo, useState } from 'react';
+// Artifacts: everything Regent made (artifacts.list), as a wall of pictures. The
+// newest is at the top left and they read across. One opens in a pop-up with the
+// files of its folder.
+import { useState } from 'react';
 import { t } from '@/shared/i18n/t';
-import { Loader } from '@/shared/ui/Loader';
+import { Button } from '@/shared/ui/Button';
+import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
+import { CodeFileIcon, MovieIcon } from '@/shared/ui/iconsPages';
+import { PictureIcon } from '@/shared/ui/iconsSettings';
+import { PageIcon } from '@/shared/ui/iconsShell';
+import { PageFrame, Skeleton } from '@/shared/ui/PageFrame';
 import { SearchField } from '@/shared/ui/SearchField';
+import { Segmented } from '@/shared/ui/Segmented';
+import { usePresence } from '@/shared/ui/usePresence';
+import { ArtifactSheet } from '@/features/artifacts/presentation/ArtifactSheet';
+import { ThingTile } from '@/features/artifacts/presentation/ThingTile';
 import { useArtifactsList } from '@/features/artifacts/viewmodels/useArtifactsList';
-import { ArtifactList } from '@/features/artifacts/presentation/ArtifactList';
-import { ArtifactDetail } from '@/features/artifacts/presentation/ArtifactDetail';
+import { type Shelf, type Thing, SHELVES, findThings, things } from '../domain/things';
+
+const SIGNS = { documents: PageIcon, pictures: PictureIcon, clips: MovieIcon, code: CodeFileIcon };
+const COLUMNS = [0, 1, 2];
+const SHOWN = 60;
 
 export function ArtifactsView() {
   const s = t().artifacts;
   const { groups, loading, error, deleteArtifact } = useArtifactsList();
+  const [shelf, setShelf] = useState<Shelf>();
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<string>();
+  const [count, setCount] = useState(SHOWN);
+  const [open, setOpen] = useState<Thing>();
   const [deleteError, setDeleteError] = useState<string>();
+  const found = findThings(things(groups), shelf, query);
+  // The folder as it is now: a deleted file is gone from it, and an empty one closes.
+  const sheet = usePresence(open !== undefined && groups.some((g) => g.slug === open.group.slug) ? open : undefined);
+  const folder = groups.find((g) => g.slug === sheet.shown?.group.slug) ?? sheet.shown?.group;
 
-  const onDelete = (path: string) => {
+  const show = (thing: Thing | undefined) => {
+    setDeleteError(undefined);
+    setOpen(thing);
+  };
+  const remove = (path: string) => {
     setDeleteError(undefined);
     void deleteArtifact(path).then((result) => {
-      if (!result.ok) {
-        setDeleteError(`${s.deleteFailed} (${result.error})`);
-        return;
-      }
-      setSelected((cur) => (cur === path || cur?.startsWith(`${path}/`) ? undefined : cur));
+      if (!result.ok) setDeleteError(`${s.deleteFailed} (${result.error})`);
     });
   };
 
-  const selectedName = useMemo(() => {
-    for (const group of groups) {
-      const file = group.files.find((f) => f.rel === selected);
-      if (file !== undefined) return file.name;
-    }
-    return undefined;
-  }, [groups, selected]);
-
   return (
-    <div className="flex h-full flex-col">
-      <h1 className="shrink-0 px-4 pb-2 pt-4 text-lg font-semibold text-text-primary">{t().pages.artifacts}</h1>
-      <div className="flex min-h-0 flex-1">
-        <nav className="w-[260px] shrink-0 overflow-y-auto border-r border-stroke-tertiary p-2">
+    <PageFrame title={s.title} about={s.about}>
+      {error !== undefined && <ErrorState compact description={error} />}
+      {groups.length > 0 && (
+        <div className="on-paper flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Segmented
+            label={s.shelfLabel}
+            look="chips"
+            className="-m-0.5"
+            value={shelf ?? 'all'}
+            onChange={(id) => setShelf(id === 'all' ? undefined : id)}
+            options={[
+              { id: 'all' as const, label: s.all },
+              ...SHELVES.map((id) => {
+                const Sign = SIGNS[id];
+                return { id, label: s.shelves[id], icon: <Sign className="size-3.75" /> };
+              }),
+            ]}
+          />
           <SearchField
             label={s.searchLabel}
             placeholder={s.searchPlaceholder}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="px-1.5"
+            className="ml-auto w-60"
           />
-          {loading && (
-            <div className="flex justify-center py-6">
-              <Loader />
-            </div>
-          )}
-          {error !== undefined && <ErrorState compact description={error} />}
-          {deleteError !== undefined && <ErrorState compact description={deleteError} />}
-          {!loading && error === undefined && (
-            <ArtifactList
-              groups={groups}
-              query={query}
-              selected={selected}
-              onSelect={setSelected}
-              onDelete={onDelete}
-            />
-          )}
-        </nav>
-        <div className="min-w-0 flex-1 overflow-y-auto">
-          <ArtifactDetail rel={selected} name={selectedName} />
         </div>
-      </div>
-    </div>
+      )}
+      {loading ? (
+        <div className="mt-5.5 grid grid-cols-3 gap-4">
+          <Skeleton className="h-52" />
+          <Skeleton className="h-40" />
+          <Skeleton className="h-60" />
+        </div>
+      ) : found.length === 0 ? (
+        error === undefined && (
+          <div className="on-paper alone mx-auto mt-12 w-max max-w-full">
+            <EmptyState title={groups.length === 0 ? s.empty : s.noMatches} hint={groups.length === 0 ? s.emptyHint : undefined} />
+          </div>
+        )
+      ) : (
+        <div className="mt-5.5 grid grid-cols-3 gap-4">
+          {COLUMNS.map((column) => (
+            <ul key={column} className="flex min-w-0 flex-col gap-5.5">
+              {found.slice(0, count).map((thing, i) =>
+                i % COLUMNS.length === column ? (
+                  <li key={thing.id}>
+                    <ThingTile thing={thing} onOpen={() => show(thing)} />
+                  </li>
+                ) : null,
+              )}
+            </ul>
+          ))}
+        </div>
+      )}
+      {found.length > count && (
+        <Button variant="secondary" className="mx-auto mt-8 flex! bg-paper" onClick={() => setCount(count + SHOWN)}>
+          {s.more}
+        </Button>
+      )}
+      {sheet.shown !== undefined && folder !== undefined && (
+        <ArtifactSheet
+          key={sheet.shown.id}
+          group={folder}
+          first={sheet.shown.file.rel}
+          error={deleteError}
+          onDelete={remove}
+          onClose={() => show(undefined)}
+          closing={sheet.closing}
+        />
+      )}
+    </PageFrame>
   );
 }

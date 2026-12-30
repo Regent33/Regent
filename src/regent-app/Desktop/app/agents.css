@@ -1,0 +1,89 @@
+/* The agents' characters, alive (shared/ui/shades/AgentCharacter `alive`).
+   At rest each breathes and blinks on its own clock (--alive-delay comes from
+   its look, so a row never moves in step). Hovered, or its button hovered, it
+   crouches, hops with a squash and stretch, and blinks. Whole elements move,
+   never a <g> inside the SVG: that would be a new layout of the page on every
+   frame, for ever. Where the art stands in its box, and how tall it is, comes
+   with it (`pivots`). Still under reduced motion. */
+.agent-breathe,
+.agent-hop {
+  transform-origin: var(--agent-foot);
+}
+.agent-face {
+  transform-origin: var(--agent-eyes);
+}
+
+/* A card's picture (features/profiles/ProfileCard): in the middle of the room it
+   gets, as big as fits, whatever that is. The art grows by whole pixels, 14 to
+   a character's side and 26 across the glasses, so it stays sharp. */
+.picture-stage {
+  container-type: size;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  width: 100%;
+  min-height: 0;
+  margin-bottom: 14px;
+}
+.picture-stage > .picture-photo {
+  width: min(100cqw, 100cqh, 252px);
+  height: auto !important;
+}
+.picture-stage .agent-body {
+  width: round(down, min(100cqw, 100cqh, 210px), 14px);
+  height: auto;
+}
+.picture-stage > .picture-glasses > svg {
+  width: round(down, min(86cqw, 208px), 26px);
+  height: auto;
+}
+.picture-stage > .picture-bust {
+  width: min(100cqw, 100cqh * 112 / 105);
+}
+.picture-photo {
+  border-radius: 22%;
+}
+
+.agent-breathe {
+  animation: agent-breathe 3.4s ease-in-out var(--alive-delay, 0ms) infinite;
+}
+@keyframes agent-breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.015, 1.035); }
+}
+
+.agent-face {
+  animation: agent-blink 4.7s steps(1) var(--alive-delay, 0ms) infinite;
+}
+@keyframes agent-blink {
+  0%, 94%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.15); }
+}
+
+:is(.agent-alive:hover, :hover > .agent-alive) .agent-hop {
+  animation: agent-hop 560ms var(--ease-pop, ease-out);
+}
+@keyframes agent-hop {
+  0% { transform: translateY(0) scale(1, 1); }
+  18% { transform: translateY(0) scale(1.12, 0.86); }
+  48% { transform: translateY(calc(-30% * var(--agent-tall))) scale(0.94, 1.08); }
+  74% { transform: translateY(0) scale(1.08, 0.92); }
+  88% { transform: translateY(calc(-6% * var(--agent-tall))) scale(0.98, 1.02); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+:is(.agent-alive:hover, :hover > .agent-alive) .agent-face {
+  animation: agent-blink-now 560ms steps(1);
+}
+@keyframes agent-blink-now {
+  0%, 30%, 100% { transform: scaleY(1); }
+  12% { transform: scaleY(0.15); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-breathe,
+  .agent-face,
+  :is(.agent-alive:hover, :hover > .agent-alive) .agent-hop,
+  :is(.agent-alive:hover, :hover > .agent-alive) .agent-face {
+    animation: none;
+  }
+}

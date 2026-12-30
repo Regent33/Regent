@@ -9,7 +9,10 @@
 //! (This is the shared-secret Outgoing Webhook, distinct from the Bot Framework
 //! / Azure Bot Service path, which authenticates with a rotating JWT.)
 
-use crate::domain::contracts::{SendAuth, SendBody, SendRequest, SyncReply, WebhookAdapter};
+use super::when::written;
+use crate::domain::contracts::{
+    SendAuth, SendBody, SendRequest, SyncReply, WebhookAdapter, WebhookRequest,
+};
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
 use base64::Engine;
@@ -102,6 +105,9 @@ impl WebhookAdapter for TeamsAdapter {
             chat_id: chat.to_owned(),
             user_id: user.to_owned(),
             text,
+            private: value
+                .pointer("/conversation/conversationType")
+                .is_some_and(|kind| kind == "personal"),
         }])
     }
 
@@ -115,8 +121,36 @@ impl WebhookAdapter for TeamsAdapter {
         }
     }
 
+    fn inbound_message_ids(&self, body: &[u8]) -> Vec<(String, String)> {
+        let value: Value = serde_json::from_slice(body).unwrap_or_default();
+        let word = |at: &str| value.pointer(at).and_then(Value::as_str);
+        let chat = word("/conversation/id").unwrap_or_default();
+        word("/id")
+            .map(|id| (chat.to_owned(), id.to_owned()))
+            .into_iter()
+            .collect()
+    }
+
+    fn written_at(&self, request: &WebhookRequest<'_>) -> Option<u64> {
+        written(request.body, "/timestamp")
+    }
+
+    /// Teams waits for the answer itself and never tries again: five minutes
+    /// are for clocks that go wrong.
+    fn tries_for(&self) -> u64 {
+        60 * 5
+    }
+
     fn signature_header(&self) -> Option<&str> {
         Some("authorization")
+    }
+
+    fn max_text(&self) -> usize {
+        20_000
+    }
+
+    fn markdown(&self) -> bool {
+        true
     }
 
     fn sync_reply(&self) -> bool {

@@ -1,256 +1,235 @@
-# Regent — Architecture, layer by layer
+# How Regent is built
 
-A visual walkthrough of how Regent is built. For the short version and the "why
-one process" argument, read [PROJECT-OVERVIEW](../PROJECT-OVERVIEW.md) first;
-this page goes deeper, one layer at a time.
+This page shows how the parts of Regent fit together and what happens when you use it. It is mostly pictures.
+You don't need to know Rust to follow it. For the short version, read the [project overview](../PROJECT-OVERVIEW.md).
 
-Everything here is drawn from the code: each crate's own `description` in its
-`Cargo.toml`, the [architecture decision records](../adr/), and the deacon's
-JSON-RPC method list. Nothing is invented — where a claim rests on a decision,
-the `ADR-xxx` tag points you at the record.
+Three words you will meet often:
 
----
+- The **engine** is the program that does the thinking. Its file is called `regent-deacon`.
+- A **model** is the AI that writes the answers, such as one from OpenRouter, Anthropic or Ollama.
+- A **tool** is something the engine can do for the model: read a file, search the web, click a button.
+
+Tags such as ADR-013 point to the [decision record](../adr/) that explains why something is the way it is.
 
 ## The whole picture
 
-One long-lived Rust process — **regent-deacon** — does all the thinking. Every
-interface is a thin client that talks to it over JSON-RPC 2.0. Fix a behavior
-once in the deacon and every surface inherits it.
-
 ```mermaid
 flowchart TD
-    subgraph S["① Surfaces — thin clients"]
-        CLI["regent-cli<br/>terminal · TS/Ink"]
-        APP["Regent Desktop<br/>Tauri + Vite"]
-        VS["regent-voice-server<br/>local ASR/TTS + browser call"]
-    end
-
-    subgraph ING["② Ingress — hosted loops"]
-        GW["regent-gateway<br/>messaging platforms"]
-        CR["regent-cron<br/>scheduled jobs"]
-        RT["regent-realtime<br/>live calls"]
-    end
-
-    D["③ regent-deacon<br/>JSON-RPC 2.0 core · sessions · config · dispatcher"]
-
-    subgraph RUN["④ Agent runtime"]
-        AG["regent-agent<br/>turn loop"]
-        CO["regent-code<br/>coding harness"]
-    end
-
-    subgraph CAP["⑤ Capabilities"]
-        PR["regent-providers<br/>LLM + native tools"]
-        TO["regent-tools<br/>catalog + danger guard"]
-        SK["regent-skills<br/>procedural memory"]
-        SP["regent-speech<br/>ASR/TTS registry"]
-    end
-
-    subgraph MEM["⑥ Memory — tri-modal"]
-        ST["regent-store<br/>SQLite WAL+FTS5"]
-        GR["regent-graph<br/>graph memory"]
-        EM["regent-embed<br/>vector"]
-    end
-
-    subgraph FND["⑦ Foundation"]
-        KE["regent-kernel<br/>shared contracts"]
-        OR["or-core / or-mcp<br/>vendored Orchustr"]
-    end
-
-    CLI --> D
-    APP --> D
-    VS --> D
-    GW --> D
-    CR --> D
-    RT --> D
-    D --> RUN
-    RUN --> CAP
-    RUN --> MEM
-    CAP --> MEM
-    CAP --> FND
-    MEM --> FND
-    RUN --> FND
+    CLI["Terminal<br/>regent"] --> E
+    APP["Desktop App"] --> E
+    VOICE["Voice server<br/>calls"] --> E
+    HOOKS["Slack, WhatsApp, Teams<br/>and 14 more"] --> E
+    TG["Telegram"] --> G["Chat gateway"]
+    E["Engine"] --> MODEL["AI model you chose"]
+    E --> TOOLS["Tools"]
+    E --> DATA[("Your Regent folder<br/>chats, memory, settings")]
+    G --> MODEL
+    G --> TOOLS
+    G --> DATA
 ```
 
-The arrows from ① and ② are **JSON-RPC 2.0 over stdio** (ADR-011, ADR-033).
-Below the deacon, the arrows are ordinary Rust crate dependencies — `path`
-dependencies inside one Cargo workspace, so the whole thing builds standalone
-(ADR-032).
+- The terminal, the App and the voice server each start an engine of their own and talk to it. They show things and
+  pass on what you say. The engine decides.
+- Sixteen chat services send their messages to the engine's small web address. It is closed until you turn it on.
+- Telegram is the exception. It has its own program, the gateway, which runs the same agent code itself.
+- All of them share one folder, `~/.regent`. A chat you start in the terminal is there when you open the App.
 
----
+The parts talk over a simple text protocol called JSON-RPC (ADR-011, ADR-033): one line of text per request, sent
+directly from program to program and not over the network.
 
-## ① Surfaces — thin clients
-
-The parts you actually touch. Each renders; none of them think.
-
-| Crate / path | What it is |
-|---|---|
-| `src/regent-cli` | The terminal front-end — TypeScript + [Ink](https://github.com/vadimdemedes/ink), compiled by Bun into one binary (ADR-014). The **sole** CLI plane. |
-| `src/regent-app/Desktop` | The desktop app — a Tauri shell over the deacon's stdio JSON-RPC (ADR-033), web layer on Vite + React Router (ADR-034). |
-| `regent-voice-server` | "Local speech server — OpenAI-compatible ASR/TTS endpoints + the hands-free browser call" (ADR-029). |
-| `src/regent-web` | The small web page `regent call` opens for the hands-free browser call UI, paired with `regent-voice-server`. |
-
-All of them speak the same JSON-RPC vocabulary — `prompt.submit`,
-`session.*`, `model.*`, `agents.*`, `memory.*`, and the rest of the method list
-below. A behavior lands in the deacon; every surface gets it for free.
-
----
-
-## ② Ingress — hosted loops
-
-These aren't clients you open — they're loops the deacon hosts, each turning an
-outside event into an agent turn.
-
-```mermaid
-flowchart LR
-    TG["Telegram / Slack / Discord / …"] --> GW
-    CLK["clock / schedule"] --> CR
-    CALL["voice call transport"] --> RT
-    GW["regent-gateway"] --> J{{"auth + jail<br/>ADR-009 / ADR-030"}}
-    CR["regent-cron"] --> AG["agent turn"]
-    RT["regent-realtime"] --> AG
-    J --> AG
-```
-
-| Crate | What it is |
-|---|---|
-| `regent-gateway` | "Messaging gateway: platform adapter contract, auth (allowlist + pairing), session routing, approval-over-chat" (ADR-009). External ingress is **jailed**, and its memory writes are **staged for approval** (ADR-030). |
-| `regent-cron` | "Prospective memory: scheduled agent jobs with tick locking, catch-up clamps, and hard timeouts" (ADR-008). |
-| `regent-realtime` | "Real-time voice-call engine: a transport-agnostic relay between a call transport and a speech-to-speech provider, bridging tool calls to Regent's tools" (ADR-018, ADR-021). |
-
-The rule that makes this safe: **auth before everything**. A message from
-outside is authenticated and sandboxed before it can reach a tool, and anything
-it wants to remember waits for your yes.
-
----
-
-## ③ regent-deacon — the core
-
-> "Long-lived JSON-RPC 2.0 core process: session management, config loading,
-> all-crate composition root."
-
-This is the boundary. It loads one `config.yaml`, owns the SQLite database,
-composes every crate below, and answers a single JSON-RPC method table. A
-sample of the real surface (grouped):
-
-| Group | Methods |
-|---|---|
-| Conversation | `prompt.submit` · `turn.interrupt` · `session.create/resume/history/list/search/…` |
-| Models | `model.get/set/list` · `providers.list/models/catalog/test` |
-| Memory | `memory.list/graph/pending/approve/reject/pin/forget` |
-| Agents & skills | `agents.list/set/show/remove` · `skills.list/create/opt_in/opt_out/view` |
-| Coding | `code.plan` · `code.start` |
-| Automation | `cron.add/edit/list/remove/run/set_enabled` · `kanban.*` |
-| Voice | `voice.models/ensure_models/set/status/test` |
-| Config & persona | `config.get/set` · `persona.get/set` · `env.*` |
-
-Internally the deacon follows crate-internal clean architecture — `domain/`,
-`application/`, `infra/` (ADR-007) — visible in its own source tree
-(`src/crates/regent-deacon/src/{domain,application,infra}`).
-
----
-
-## ④ Agent runtime
-
-The loop that turns a prompt into a reply, and the coding harness built on top.
-
-| Crate | What it is |
-|---|---|
-| `regent-agent` | "The Regent turn loop: harness-owned budgets, interrupts, parallel tool dispatch, persistence." Message alternation is enforced by construction (ADR-004); compaction is a child-session split, never history mutation (ADR-005). |
-| `regent-code` | "Coding harness over regent-agent: plan-mode gate → edit → per-step verify → revert-to-last-green" (ADR-027). |
-
-### What a chat turn looks like
+## What happens when you ask something
 
 ```mermaid
 sequenceDiagram
-    participant U as You (a surface)
-    participant D as regent-deacon
-    participant A as regent-agent
-    participant P as regent-providers
-    participant T as regent-tools
-    participant M as memory (store/graph/embed)
-
-    U->>D: prompt.submit
-    D->>A: run turn (load session from store)
-    A->>P: chat request (native tool calling)
-    P-->>A: reply, maybe tool calls
-    A->>T: dispatch tools (parallel) · danger guard
-    T-->>A: results
-    A->>M: recall / persist (tool-mediated, ADR-006)
-    A-->>D: stream tokens + events
-    D-->>U: JSON-RPC stream
-    Note over A: budgets, interrupts (turn.interrupt),<br/>alternation (ADR-004) held by the harness
+    participant You
+    participant Engine
+    participant Model
+    participant Tools
+    You->>Engine: "What's on my calendar today?"
+    Engine->>Model: your question, the chat so far, the tools it may use
+    Model-->>Engine: use the calendar tool
+    Engine->>Tools: run it, after the safety checks
+    Tools-->>Engine: the result
+    Engine->>Model: here is what the tool found
+    Model-->>You: the answer, word by word
+    Engine->>Engine: save the chat, note anything worth remembering
 ```
 
-### The coding harness
+The middle part repeats until the model has what it needs. The engine counts the steps and stops at a limit. You can
+stop it at any moment, or add something while it works with `/steer`.
 
-```mermaid
-flowchart LR
-    P["plan-mode gate"] --> E["edit"]
-    E --> V{"per-step verify<br/>(your repo's tests)"}
-    V -- pass --> N["next step"]
-    V -- fail --> R["revert to last green"]
-    N --> E
-```
+After a longer chat a second, smaller agent looks back and saves what is worth keeping: a fact about you, or a skill
+it learned. It never changes the chat itself (ADR-007).
 
----
+When a chat grows too long for the model, the engine writes a summary and goes on in a new session. The old one is kept
+as it was (ADR-005).
 
-## ⑤ Capabilities
+## When Regent asks you first
 
-What the agent can actually do. Each is a crate the runtime calls into.
-
-| Crate | What it is |
-|---|---|
-| `regent-providers` | "LLM chat providers with native (OpenAI-style) tool calling, built on or-core retry/budget primitives." Multi-provider registry, per-agent models (ADR-026). |
-| `regent-tools` | "Regent tool catalog, dangerous-command guard, and core tool executors (terminal, files, search)." MCP is the plugin surface; toolsets are deferred until needed (ADR-010, ADR-031). |
-| `regent-skills` | "Procedural memory: skills library (agentskills.io-compatible), usage telemetry, curator lifecycle." |
-| `regent-speech` | "Pluggable voice stack: ASR/TTS provider registry, model manager, VAD, and robustness layer. Disabled by default" (ADR-017). |
-
----
-
-## ⑥ Memory — tri-modal
-
-Three lanes, one database. A recall query fans out to all three and the results
-are merged (ADR-013); recall is mediated by a tool, not injected blindly (ADR-006).
+Reading, searching the web and editing files in the folder you are working in just run. This is what happens with
+steps that need care: deleting files, dangerous commands, clicking or typing on your screen, acting in a browser or a
+connected service, and starting something later.
 
 ```mermaid
 flowchart TD
-    Q["recall query"] --> GR["regent-graph<br/>provenance-tagged nodes/edges"]
-    Q --> FT["regent-store<br/>SQLite FTS5 keyword"]
-    Q --> VE["regent-embed<br/>ONNX vector (all-MiniLM-L6-v2)"]
-    GR --> MRG["merge → ranked context"]
-    FT --> MRG
-    VE --> MRG
+    A["The model wants to do something"] --> B{"Does the step<br/>need care?"}
+    B -- no --> RUN["Do it"]
+    B -- yes --> C{"Does it cost money, or is it<br/>one of the four risky steps after<br/>reading text from outside?"}
+    C -- yes --> ASK["Show you a card"]
+    C -- no --> D{"Is Auto mode on?"}
+    D -- yes --> RUN
+    D -- no --> ASK
+    ASK -- "you allow it" --> RUN
+    ASK -- "you refuse,<br/>or nobody answers" --> STOP["Don't do it"]
 ```
 
-| Crate | Lane | What it is |
-|---|---|---|
-| `regent-store` | keyword + system of record | "SQLite (WAL + FTS5) persistence: sessions, messages, search" (ADR-003). |
-| `regent-graph` | graph | "Graph memory engine: provenance-tagged nodes/edges, bounded prompt stores, hybrid FTS+graph retrieval" (ADR-006). |
-| `regent-embed` | semantic | "Local ONNX text embeddings (fastembed / all-MiniLM-L6-v2) — the semantic lane of tri-modal memory." |
+- **Text from outside** is anything Regent read that you didn't write: a web page, an email, a document, your screen.
+  Such text can contain orders meant to trick the model. Once a chat has read some, four risky steps need a person,
+  even in Auto mode: deleting or running a dangerous command, scheduling something, changing a file that runs by itself,
+  and mail to someone you never named (ADR-051).
+- Spending money on a picture or a clip always asks, in every mode.
+- With **Ask before what can't be undone** switched on, Regent also asks before it sends, deletes or pays on your
+  screen.
+- These checks are ordinary code around the model. A model that was tricked can't switch them off.
 
-The graph lives inside the session database, so memory and conversation share
-one file and one transaction boundary (ADR-006).
+## Where commands run
 
----
+When the model wants to run a command, such as a test or a script, it runs inside a sandbox: a closed-off place
+where it can't change files outside the folder you are working in, and can't open your keys. The virtual machine also
+keeps it off the internet, except for the websites on your list. The system's own sandbox does that on Linux and a Mac,
+but not fully on Windows.
 
-## ⑦ Foundation
+```mermaid
+flowchart TD
+    CMD["A command to run"] --> WHO{"Who is asking?"}
+    WHO -- "you, on this computer" --> VM{"Is the virtual<br/>machine set up?"}
+    VM -- yes --> INVM["Run it in the<br/>virtual machine"]
+    VM -- no --> NAT{"Is the system's own<br/>sandbox available?"}
+    NAT -- yes --> INNAT["Run it there"]
+    NAT -- no --> NO["Refuse, and say why"]
+    WHO -- "someone in a chat app" --> VM2{"Is the virtual<br/>machine set up?"}
+    VM2 -- yes --> INVM
+    VM2 -- no --> NO
+```
 
-The contracts and vendored primitives everything above is built on.
+The system's own sandbox is Bubblewrap on Linux, Seatbelt on a Mac, and a restricted process on Windows. The sandbox is
+on by default. Only you can turn it off, and only for your own chats. More in [Sandboxing](../others/SANDBOXING.md).
 
-| Crate | What it is |
+## Who may do what in chat apps
+
+```mermaid
+flowchart LR
+    M["A message arrives"] --> S{"Is the sender<br/>known?"}
+    S -- no --> X["Ignored, or asked<br/>for a pairing code"]
+    S -- "an operator" --> OP["Can approve steps<br/>and let others in"]
+    S -- "a guest" --> GU["Can chat, search the web and<br/>make files in a folder of their own"]
+```
+
+An operator is you, or someone you named on this computer. A guest never sees your memory, your keys or your connected
+services (ADR-050). Email, SMS, Jira and Azure DevOps can't prove who wrote a message, so everyone there is a guest.
+
+## How a call works
+
+```mermaid
+flowchart LR
+    MIC["You speak"] --> HEAR["Speech to text<br/>Parakeet or Whisper"]
+    HEAR --> E["Engine and model"]
+    SCREEN["Your screen or camera,<br/>if you share it"] --> E
+    E --> SAY["Text to speech<br/>Kokoro"]
+    SAY --> EAR["You hear it,<br/>sentence by sentence"]
+    E --> SHOW["Drawings, pictures and<br/>pointers on your screen"]
+```
+
+- Hearing and speaking run on your computer by default. Parakeet hears English and Whisper every other language
+  (ADR-049). The voice starts with the first sentence, while the model is still writing the rest.
+- You can talk over Regent. It stops and listens.
+- With **Live AI** on, one cloud model hears and speaks by itself. It may answer sooner, but it has no screen,
+  camera or tools. See [Live AI](../others/live-voice.md).
+
+Butler is the full-window call in the App. Regent anywhere is the small pill you open with Ctrl + Alt over any other
+program. Both use the same voice server.
+
+## How Regent remembers
+
+```mermaid
+flowchart LR
+    Q["A question"] --> K["Same words<br/>keyword search"]
+    Q --> S["Same meaning<br/>small local AI model"]
+    K --> J["Best matches from both"]
+    S --> J
+    J --> N["Add what is linked<br/>to them"]
+    N --> R["Ranked by trust and age,<br/>with where each came from"]
+```
+
+Everything is in one SQLite file, `state.db`, in your Regent folder (ADR-003, ADR-006, ADR-013). The model that compares
+meaning also runs on your computer. An automatic test fails when a change makes the memory search worse.
+
+Regent keeps three kinds of things there:
+
+- short facts about you and your work, which every chat starts with;
+- notes from outside text, which are only quoted with their source and forgotten after 90 days;
+- the Library: linked pages about files and links you gave it. The pages themselves are plain Markdown files.
+
+## How it edits code safely
+
+`regent code "<task>"` follows this path (ADR-027):
+
+```mermaid
+flowchart LR
+    P["Read the project<br/>and write a plan"] --> Y{"You agree?"}
+    Y -- no --> END1["Nothing changed"]
+    Y -- yes --> ED["Edit the files"]
+    ED --> T{"Do the project's<br/>own checks pass?"}
+    T -- yes --> DONE["Done"]
+    T -- "no, up to 2 tries" --> FIX["Fix it"]
+    FIX --> T
+    T -- "still no" --> BACK["Put every file back"]
+```
+
+Putting files back needs a git project. In any other folder Regent tells you the checks failed and leaves its edits in
+place. `regent auto` does the same as `regent code` without asking about the plan first.
+
+## Which part is in which folder
+
+The engine is split into 23 Rust packages under `src/crates`. These are the ones to know:
+
+| You want to change | Look in |
 |---|---|
-| `regent-kernel` | "Shared contracts for Regent: messages, transcript invariants, tool definitions, failures." The vocabulary every other crate imports. |
-| `or-core` / `or-mcp` | Vendored [Orchustr](../adr/) primitives — retry/budget and the MCP tool surface. Regent adopts them selectively and owns its own tool-calling provider layer (ADR-002); they're vendored in-repo so Regent builds standalone (ADR-032). |
+| How a turn runs, limits, summaries, looking back | `regent-agent` |
+| Which models it can use | `regent-providers` |
+| What it can do: files, web, screen, documents | `regent-tools` |
+| The coding steps | `regent-code` |
+| Where commands run | `regent-sandbox` |
+| Memory, the Library | `regent-graph`, `regent-embed` |
+| The database | `regent-store` |
+| Skills | `regent-skills` |
+| Scheduled and background jobs | `regent-cron`, `regent-jobs` |
+| Chat apps and who may write | `regent-gateway` |
+| Old chats from Claude Code and Codex | `regent-import` |
+| Calls | `regent-voice-server`, `regent-speech` |
+| Video export in Create | `regent-media` |
+| Jev, the optional helper that makes quick yes-or-no decisions | `regent-gatekeeper` |
+| The engine program that joins them all | `regent-deacon` |
+| Types every part shares | `regent-kernel` |
 
----
+The front ends are in `src/regent-cli` (terminal, TypeScript with Ink), `src/regent-app/Desktop` (App, Tauri and React)
+and `src/regent-app/Installer` (Setup).
 
-## How to read the dependency direction
+Three packages come from elsewhere or stand apart. `or-core` and `or-mcp` are copied in from Orchustr so that Regent
+builds without it (ADR-032). `paddle-ocr-rs` reads text in pictures. `regent-realtime` is an earlier engine for live
+calls; no other part uses it today.
 
-Arrows point **downward only** — a surface depends on the deacon, the deacon on
-the runtime, the runtime on capabilities and memory, and everything bottoms out
-at the kernel. Nothing lower reaches back up. That one-way flow is what lets the
-learning loop run as a whitelisted sub-agent instead of tangling into the core
-(ADR-007), and it's why swapping a provider or adding a platform never touches
-the layers above it.
+Inside a package the rules live in `domain/`, the steps in `application/`, and everything that touches files, the
+network or a database in `infra/`. `domain/` never depends on the other two.
 
-Full rationale for every decision cited here lives in [docs/adr/](../adr/).
+## Which way the parts depend on each other
+
+```mermaid
+flowchart TD
+    D["regent-deacon<br/>the engine"] --> A["regent-agent, regent-code<br/>how it works"]
+    A --> C["regent-tools, regent-providers,<br/>regent-skills<br/>what it can do"]
+    C --> M["regent-graph, regent-store<br/>what it knows"]
+    M --> K["regent-kernel<br/>shared types"]
+```
+
+Arrows only point down. That is why you can add a model provider or a tool without touching the parts above it.

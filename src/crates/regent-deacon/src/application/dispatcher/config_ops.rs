@@ -8,6 +8,8 @@
 //!   use this method for config changes.
 
 use super::Dispatcher;
+pub use super::config_write::{set_config_path, set_config_paths};
+pub(crate) use super::config_write::{set_config_paths_as, set_config_with};
 use crate::domain::config::DeaconConfig;
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
 use serde_json::json;
@@ -31,7 +33,8 @@ impl Dispatcher {
             self.send(err_response(req.id, -32000, "REGENT_HOME is not set"));
             return;
         };
-        match set_config_path(Path::new(&home), path, value) {
+        let edit = [(path.to_owned(), value.clone())];
+        match set_config_paths_as(Path::new(&home), &edit, self.caller) {
             Ok((changed, config)) => {
                 // A CUSTOM model applied as primary/fallback (free-text entry —
                 // no catalog offers it) joins its provider's `models:` list, so
@@ -47,20 +50,16 @@ impl Dispatcher {
                 // the old model, which silently demotes the just-applied
                 // primary to a fallback — and the composer pill / status bar
                 // honestly keep showing the stale model.
-                if path == "agents_defaults.primary"
-                    && let Some(p) = &config.agents_defaults.primary
-                {
-                    self.sessions
-                        .set_model(format!("{}/{}", p.provider, p.model));
-                }
+                let model = chosen_model(path, &config);
                 // Refresh the in-process snapshot + live routing, so the change
-                // reaches the NEXT session/turn without a restart.
-                self.apply_config(config);
+                // reaches the NEXT session/turn without a restart; the model
+                // moves after the routing (critic M1).
+                self.apply_config_and_model(config, model);
                 self.send(ok_response(
                     req.id,
                     json!({
                         "changed": changed,
-                        "note": "saved to config.yaml and applied — takes effect from your next message (open sessions re-route too)",
+                        "note": "Saved. It holds from your next message, in open chats too.",
                     }),
                 ));
             }
@@ -71,74 +70,12 @@ impl Dispatcher {
     }
 }
 
-/// Set `dotted.path = value` in config.yaml, VALIDATE the whole file against
-/// `DeaconConfig`, and only then write. Returns `("path=value", parsed config)`
-/// on success — the caller feeds the parsed config to the live-reload hook —
-/// or a human error (invalid enum, unknown key, wrong type) with disk untouched.
-/// `pub(super)` so `env.set`'s provider auto-add goes through this same gate
-/// instead of growing a second config-write path.
-pub fn set_config_path(
-    home: &Path,
-    path: &str,
-    value: &serde_json::Value,
-) -> Result<(String, DeaconConfig), String> {
-    set_config_paths(
-        home,
-        std::slice::from_ref(&(path.to_owned(), value.clone())),
-    )
-}
-
-/// Several keys in ONE locked, validated transaction.
-///
-/// Not a convenience: a command that sets four related keys (setup's provider +
-/// model + base_url + constitution) one call at a time is four transactions, so
-/// a refusal on the third leaves the first two applied — a half-configured
-/// install. All-or-nothing here, and one process spawn instead of four for the
-/// offline caller.
-pub fn set_config_paths(
-    home: &Path,
-    edits: &[(String, serde_json::Value)],
-) -> Result<(String, DeaconConfig), String> {
-    if edits.is_empty() {
-        return Err("no keys to set".to_owned());
-    }
-    let file = home.join("config.yaml");
-    // The READ happens inside the lock (see `mutate_config_locked`): locking
-    // only the write still loses an update when two writers interleave, because
-    // both start from the same revision. Validation stops a BAD write; this is
-    // what stops a LOST one.
-    let mut parsed: Option<DeaconConfig> = None;
-    crate::infra::config_offline::mutate_config_locked(&file, |current| {
-        // No config yet → start from the serialized defaults, same as the loader.
-        let raw = if current.is_empty() {
-            serde_yaml::to_string(&DeaconConfig::default()).map_err(|e| e.to_string())?
-        } else {
-            current.to_owned()
-        };
-        let mut doc: serde_yaml::Value = serde_yaml::from_str(&raw)
-            .map_err(|e| format!("config.yaml is not valid YAML: {e}"))?;
-        for (path, value) in edits {
-            let yaml_value = serde_yaml::to_value(value).map_err(|e| e.to_string())?;
-            set_path(&mut doc, path, yaml_value)?;
-        }
-        let out = serde_yaml::to_string(&doc).map_err(|e| e.to_string())?;
-        // THE GATE: prove the edited file still parses as the real config type.
-        let cfg = serde_yaml::from_str::<DeaconConfig>(&out)
-            .map_err(|e| format!("rejected — this would break config.yaml: {e}"))?;
-        // Semantic bounds serde can't express (e.g. key_slot within MAX_KEY_SLOTS).
-        cfg.agents_defaults
-            .validate()
-            .map_err(|e| format!("rejected — {e}"))?;
-        parsed = Some(cfg);
-        Ok(out)
-    })?;
-    let parsed = parsed.ok_or_else(|| "config write produced no config".to_owned())?;
-    let changed = edits
-        .iter()
-        .map(|(p, v)| format!("{p}={v}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    Ok((changed, parsed))
+/// The main model, when a save at `path` is one that names it: the whole of
+/// it, its name alone, or the block around it.
+fn chosen_model(path: &str, config: &DeaconConfig) -> Option<String> {
+    let names_it = path == "agents_defaults" || path.starts_with("agents_defaults.primary");
+    let main = config.agents_defaults.primary.as_ref()?;
+    names_it.then(|| format!("{}/{}", main.provider, main.model))
 }
 
 /// Persists any primary/fallback model no catalog offers (neither its
@@ -167,7 +104,9 @@ pub(super) fn adopt_custom_models(home: &Path, config: DeaconConfig) -> DeaconCo
         let Some(spec) = current.providers.get(&r.provider) else {
             continue;
         };
-        if spec.offers(&r.model) {
+        // Offered already, or a curated id's shown label with the provider's
+        // name cut off: a broken bare id, never a custom one (critic I1).
+        if spec.offers(&r.model) || spec.id_for(&r.provider, &r.model) != r.model {
             continue;
         }
         let mut models = spec.models.clone();
@@ -179,34 +118,6 @@ pub(super) fn adopt_custom_models(home: &Path, config: DeaconConfig) -> DeaconCo
         }
     }
     current
-}
-
-/// Set a dotted path in a YAML mapping, creating intermediate maps as needed.
-fn set_path(
-    doc: &mut serde_yaml::Value,
-    path: &str,
-    value: serde_yaml::Value,
-) -> Result<(), String> {
-    let segments: Vec<&str> = path.split('.').filter(|s| !s.is_empty()).collect();
-    if segments.is_empty() {
-        return Err("empty path".to_owned());
-    }
-    let mut cur = doc;
-    for seg in &segments[..segments.len() - 1] {
-        let map = cur
-            .as_mapping_mut()
-            .ok_or_else(|| format!("'{seg}' is not a config section"))?;
-        let key = serde_yaml::Value::from(*seg);
-        if !map.get(&key).is_some_and(serde_yaml::Value::is_mapping) {
-            map.insert(key.clone(), serde_yaml::Value::Mapping(Default::default()));
-        }
-        cur = map.get_mut(&key).unwrap();
-    }
-    let last = *segments.last().unwrap();
-    cur.as_mapping_mut()
-        .ok_or_else(|| format!("parent of '{last}' is not a config section"))?
-        .insert(serde_yaml::Value::from(last), value);
-    Ok(())
 }
 
 #[cfg(test)]

@@ -1,0 +1,15 @@
+export const plans = {
+  title: 'Tus suscripciones',
+  name: 'Plan de ChatGPT',
+  chatgpt: 'Usa los modelos de OpenAI con tu plan Go, Plus, Pro o Business, sin clave de API.',
+  signIn: 'Continuar con ChatGPT',
+  another: 'Otra cuenta',
+  waiting: 'Termina de iniciar sesión en tu navegador.',
+  again: 'Abrir la página otra vez',
+  signedIn: (who: string | undefined): string => `Sesión iniciada${who === undefined ? '' : ` como ${who}`}. Sus modelos ya están en la página Modelo.`,
+  usage: 'Gestionar el uso',
+  signOut: 'Cerrar sesión',
+  using: 'Estás usando tu plan de ChatGPT.',
+  others: 'Otros planes',
+  othersHint: 'Cada uno trae su propia clave. Los planes de MiniMax y Ollama funcionan con su clave habitual, en Proveedores de LLM.',
+};

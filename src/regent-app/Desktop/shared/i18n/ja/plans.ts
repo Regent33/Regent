@@ -1,0 +1,15 @@
+export const plans = {
+  title: '契約中のプラン',
+  name: 'ChatGPT プラン',
+  chatgpt: 'Go、Plus、Pro、Business のプランで、API キーなしで OpenAI のモデルを使えます。',
+  signIn: 'ChatGPT で続ける',
+  another: '別のアカウント',
+  waiting: 'ブラウザでサインインを完了してください。',
+  again: 'ページをもう一度開く',
+  signedIn: (who: string | undefined): string => `${who === undefined ? '' : `${who} で`}サインインしました。モデルは「モデル」ページで選べます。`,
+  usage: '使用量を管理',
+  signOut: 'サインアウト',
+  using: 'ChatGPT プランを使用中です。',
+  others: 'その他のプラン',
+  othersHint: 'それぞれに専用のキーが付いています。MiniMax と Ollama のプランは、「LLM プロバイダー」にある通常のキーで使えます。',
+};

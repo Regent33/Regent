@@ -29,7 +29,9 @@ impl JobLedger {
             .live_jobs()
             .unwrap_or_default()
             .into_iter()
-            .filter(|job| job.deadline_at.is_some_and(|deadline| now >= deadline))
+            .filter(|job| {
+                !super::is_paused(job) && job.deadline_at.is_some_and(|deadline| now >= deadline)
+            })
             .collect()
     }
 
@@ -54,6 +56,19 @@ impl JobLedger {
 
     /// Requests cancellation. The running job notices on its next poll, which
     /// is why this returns "asked", not "stopped" — see `background_task_tool`.
+    /// This job read nothing from outside, so its report is no stranger's.
+    pub fn read_nothing(&self, id: &str) {
+        let mut own = self.own.lock().unwrap_or_else(|e| e.into_inner());
+        own.insert(id.to_owned());
+    }
+
+    /// Whether one of these reports may hold words from outside. After a
+    /// restart nobody knows, and that counts as yes.
+    pub fn may_be_from_outside(&self, ids: &[String]) -> bool {
+        let own = self.own.lock().unwrap_or_else(|e| e.into_inner());
+        ids.iter().any(|id| !own.contains(id))
+    }
+
     pub fn request_cancel(&self, id: &str) -> bool {
         self.store.request_job_cancel(id).unwrap_or(false)
     }

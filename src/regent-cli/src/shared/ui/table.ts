@@ -28,7 +28,9 @@ const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 export const visibleWidth = (s: string): number => s.replace(ANSI, "").length;
 
 /** Truncate (with …) or pad `s` to exactly `w` visible columns. */
-function fit(s: string, w: number, align?: "right"): string {
+function fit(cell: string, w: number, align?: "right"): string {
+  // Room at the end is no text that got cut off.
+  const s = visibleWidth(cell) > w ? cell.trimEnd() : cell;
   const len = visibleWidth(s);
   if (len > w) return w <= 1 ? "…" : `${s.slice(0, w - 1)}…`;
   const padding = " ".repeat(w - len);
@@ -37,7 +39,8 @@ function fit(s: string, w: number, align?: "right"): string {
 
 /** Render `rows` as box-table lines. Caller handles the empty case + heading. */
 export function renderTable<T>(rows: readonly T[], cols: readonly Column<T>[]): string[] {
-  const term = process.stdout.columns && process.stdout.columns > 0 ? process.stdout.columns : 100;
+  // Two less: that is the chat's margin, and there the last border wrapped.
+  const term = process.stdout.columns > 0 ? process.stdout.columns - 2 : 100;
 
   const layout = cols.map((col) => ({
     col,
@@ -55,6 +58,18 @@ export function renderTable<T>(rows: readonly T[], cols: readonly Column<T>[]): 
     const others = layout.reduce((sum, l) => (l === flex ? sum : sum + l.width), 0);
     const avail = term - overhead - others;
     flex.width = Math.max(flex.col.min ?? 8, Math.min(flex.width, avail));
+  }
+
+  // Too narrow even so, whole ids and all: a line for each cell, as a box that
+  // wraps is no box. A pipe has no width, and keeps the table.
+  const wide = layout.reduce((sum, l) => sum + l.width, overhead);
+  if (process.stdout.columns > 0 && wide > term) {
+    const names = Math.max(...cols.map((col) => visibleWidth(col.header)));
+    const cell = (col: Column<T>, r: T) => {
+      const said = col.get(r);
+      return `${style.grey(col.header.padEnd(names))}  ${col.paint ? col.paint(said, r) : said}`;
+    };
+    return rows.flatMap((r, i) => [...(i > 0 ? [""] : []), ...cols.map((col) => cell(col, r))]);
   }
 
   const rule = (l: string, mid: string, r: string): string =>

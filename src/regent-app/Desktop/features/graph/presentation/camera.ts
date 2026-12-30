@@ -8,8 +8,8 @@ export interface Camera {
   readonly k: number;
 }
 
-export const K_MIN = 0.05;
-export const K_MAX = 8;
+export const K_MIN = 0.08;
+export const K_MAX = 5;
 
 export const clampK = (k: number): number => Math.min(K_MAX, Math.max(K_MIN, k));
 
@@ -34,27 +34,30 @@ export function zoomAt(cam: Camera, sx: number, sy: number, factor: number): Cam
   return { k, x: sx - world.x * k, y: sy - world.y * k };
 }
 
-/** Camera that centres world point (wx,wy) in a viewport of w×h at zoom k. */
-export function centerOn(wx: number, wy: number, k: number, w: number, h: number): Camera {
-  return { k, x: w / 2 - wx * k, y: h / 2 - wy * k };
+/** Space along each side the picture should stay out of: the title above, a
+ * panel to the right. */
+export interface Insets {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
 }
 
-/** Frame a set of world points into w×h. Two constraints, whichever is tighter:
- * (1) the whole graph must fit inside the padded viewport, and (2) a typical
- * node shouldn't render bigger than `targetNodePx`. Zooming by node size (not
- * just bounding box) is what makes a 5-node graph and a 500-node graph read at
- * the SAME apparent scale — a tight cluster fills comfortably instead of
- * becoming a speck, and a dense field isn't slammed in. `refRadius` is a
- * representative (median) node radius. Empty/degenerate input → a sane default. */
+/** Centre of the part of a w by h view the insets leave free. */
+export function freeCenter(w: number, h: number, inset: Insets): Point {
+  return { x: (inset.left + w - inset.right) / 2, y: (inset.top + h - inset.bottom) / 2 };
+}
+
+/** Frame a set of world points in the free part of a w by h view. Never closer
+ * than `maxK`, so five memories do not fill the page with five huge dots. */
 export function fitToContent(
   points: readonly Point[],
   w: number,
   h: number,
-  refRadius = 12,
-  pad = 90,
-  targetNodePx = 13,
+  inset: Insets,
+  maxK: number,
 ): Camera {
-  if (points.length === 0 || w === 0 || h === 0) return centerOn(0, 0, 1, w, h);
+  const at = freeCenter(w, h, inset);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of points) {
     if (p.x < minX) minX = p.x;
@@ -62,10 +65,9 @@ export function fitToContent(
     if (p.x > maxX) maxX = p.x;
     if (p.y > maxY) maxY = p.y;
   }
-  const spanX = Math.max(1, maxX - minX);
-  const spanY = Math.max(1, maxY - minY);
-  const kFit = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanY);
-  const kNode = targetNodePx / Math.max(1, refRadius);
-  const k = clampK(Math.min(kFit, kNode));
-  return centerOn((minX + maxX) / 2, (minY + maxY) / 2, k, w, h);
+  if (minX > maxX) return { k: 1, x: at.x, y: at.y };
+  const kx = (w - inset.left - inset.right) / Math.max(1, maxX - minX);
+  const ky = (h - inset.top - inset.bottom) / Math.max(1, maxY - minY);
+  const k = clampK(Math.min(kx, ky, maxK));
+  return { k, x: at.x - ((minX + maxX) / 2) * k, y: at.y - ((minY + maxY) / 2) * k };
 }
