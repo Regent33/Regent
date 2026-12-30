@@ -17,6 +17,7 @@ In the version after `20261230b`.
   and until the others were done the install line found a newest version without its files.
 - **Settings, API keys: "Your subscriptions" folds,** and the keys of OpenCode Go, Alibaba, Xiaomi and StepFun stand in it
   under "Other plans". They were at the end of a list of 32 providers. What you fold stays folded until Regent is closed.
+  Claude and Google no longer stand there: neither lets another app use a plan. Their keys work as before.
 - **"Try again" stands under the steps,** at the right end. It was pressed into the corner of their card.
 - **`main` on GitHub is protected.** It can't be deleted or rewritten, and takes only what has passed every check. Nobody
   can change Regent's constitution there: a check of its own compares it with a fingerprint outside the code

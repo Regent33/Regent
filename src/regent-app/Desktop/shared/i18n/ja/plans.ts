@@ -10,9 +10,6 @@ export const plans = {
   usage: '使用量を管理',
   signOut: 'サインアウト',
   using: 'ChatGPT プランを使用中です。',
-  claude: 'Anthropic は、ほかのアプリがプランでサインインすることを認めていません。ただし Max、Ultra、Team には API キー用の月間クレジットが付きます。受け取ってから、下の Anthropic にキーを追加してください。',
-  google: 'Google も認めていません。ただし AI Pro と Ultra には API キー用の月間クレジットが付きます。受け取ってから、下の Google Gemini にキーを追加してください。',
   others: 'その他のプラン',
   othersHint: 'それぞれに専用のキーが付いています。MiniMax と Ollama のプランは、「LLM プロバイダー」にある通常のキーで使えます。',
-  how: '受け取り方',
 };

@@ -10,9 +10,6 @@ export const plans = {
   usage: '管理用量',
   signOut: '退出登录',
   using: '正在使用你的 ChatGPT 套餐。',
-  claude: 'Anthropic 不允许其他应用用套餐登录。不过 Max、Ultra 和 Team 套餐每月附带 API 密钥额度。领取后，把密钥添加到下方的 Anthropic。',
-  google: 'Google 也不允许。不过 AI Pro 和 Ultra 套餐每月附带 API 密钥额度。领取后，把密钥添加到下方的 Google Gemini。',
   others: '其他套餐',
   othersHint: '每个套餐都附带自己的密钥。MiniMax 和 Ollama 的套餐使用其常规密钥，位于“LLM 提供商”下。',
-  how: '如何领取',
 };

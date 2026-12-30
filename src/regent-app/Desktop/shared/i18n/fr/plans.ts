@@ -10,9 +10,6 @@ export const plans = {
   usage: 'Gérer l’utilisation',
   signOut: 'Se déconnecter',
   using: 'Vous utilisez votre forfait ChatGPT.',
-  claude: 'Anthropic ne permet pas aux autres applications de se connecter avec un forfait. Les forfaits Max, Ultra et Team incluent toutefois un crédit mensuel pour une clé API. Activez-le, puis ajoutez la clé sous Anthropic, plus bas.',
-  google: 'Google ne le permet pas non plus. Les forfaits AI Pro et Ultra incluent toutefois un crédit mensuel pour une clé API. Activez-le, puis ajoutez la clé sous Google Gemini, plus bas.',
   others: 'Autres forfaits',
   othersHint: 'Chacun est fourni avec sa propre clé. Les forfaits de MiniMax et d’Ollama fonctionnent avec leur clé habituelle, sous Fournisseurs LLM.',
-  how: 'Comment l’activer',
 };
