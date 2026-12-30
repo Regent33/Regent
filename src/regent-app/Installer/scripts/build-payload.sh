@@ -40,9 +40,9 @@ if [ -z "${SKIP_CORE:-}" ]; then
   # The mic and Butler Mode spawn this, and it was missing from the Linux
   # payload entirely — the Windows side was fixed first. Fatal on purpose: this
   # is a hand-run build, and a setup that silently cannot do voice is the bug
-  # being fixed. Needs libclang for bindgen (apt install libclang-dev).
+  # being fixed.
   (cd "$repo" && cargo build --release -p regent-voice-server) || {
-    echo "regent-voice-server failed to build — install libclang-dev, then retry" >&2
+    echo "regent-voice-server failed to build" >&2
     exit 1
   }
 
@@ -56,7 +56,16 @@ if [ -z "${SKIP_CORE:-}" ]; then
   # necessity — sherpa's static feature rules out the prebuilt binaries, see
   # ADR-029). It finds them beside itself via the rpath its build.rs sets, but
   # only if they are actually there.
-  cp "$repo"/target/release/*sherpa*.so* "$repo"/target/release/*onnxruntime*.so* "$stage/" 2>/dev/null || true
+  # Linux calls them .so, macOS .dylib.
+  for lib in "$repo"/target/release/*sherpa*.so* "$repo"/target/release/*onnxruntime*.so* \
+             "$repo"/target/release/*sherpa*.dylib "$repo"/target/release/*onnxruntime*.dylib; do
+    if [ -e "$lib" ]; then cp "$lib" "$stage/"; fi
+  done
+  # Sandboxed commands reach the network through it; it sits beside the engine.
+  if [ "$os" = linux ]; then
+    (cd "$repo" && cargo build --release -p regent-sandbox --bin regent-sandbox-bridge)
+    cp "$repo/target/release/regent-sandbox-bridge" "$stage/"
+  fi
   ls "$stage"/*sherpa* >/dev/null 2>&1 || {
     echo "no sherpa runtime library in target/release — the voice server would not start" >&2
     exit 1

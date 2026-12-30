@@ -6,10 +6,11 @@
 //! Configure the outgoing webhook with content type `application/json`.
 
 use crate::domain::contracts::{
-    SendAuth, SendBody, SendRequest, WebhookAdapter, WebhookFileSender,
+    SendAuth, SendBody, SendRequest, WebhookAdapter, WebhookFileSender, WebhookRequest,
 };
 use crate::domain::entities::{MessageEvent, OutboundMessage};
 use crate::domain::errors::GatewayError;
+use crate::infra::send::{accepted, at};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -75,6 +76,8 @@ impl WebhookAdapter for MattermostAdapter {
             chat_id: channel.to_owned(),
             user_id: user.to_owned(),
             text: text.to_owned(),
+            // Mattermost only sends what is written in a public channel.
+            private: false,
         }])
     }
 
@@ -86,9 +89,25 @@ impl WebhookAdapter for MattermostAdapter {
         }
     }
 
+    /// Its text is no mark: nothing in it is signed, and "yes" said twice may
+    /// look the same.
+    fn marks(&self, request: &WebhookRequest<'_>) -> Vec<String> {
+        let value: Value = serde_json::from_slice(request.body).unwrap_or_default();
+        let id = value.get("post_id").and_then(Value::as_str);
+        id.map(str::to_owned).into_iter().collect()
+    }
+
     /// Mattermost carries the shared token in the body, not a header.
     fn signature_header(&self) -> Option<&str> {
         None
+    }
+
+    fn max_text(&self) -> usize {
+        16_000
+    }
+
+    fn markdown(&self) -> bool {
+        true
     }
 }
 
@@ -119,17 +138,12 @@ impl WebhookFileSender for MattermostAdapter {
             .text("channel_id", chat_id.to_owned())
             .part("files", part);
         let resp = client
-            .post(format!("{base}/api/v4/files"))
+            .post(at(&format!("{base}/api/v4/files")))
             .bearer_auth(&self.bot_token)
             .multipart(form)
             .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        let status = resp.status();
-        let parsed: Value = resp
-            .json()
-            .await
-            .map_err(|e| GatewayError::Parse(e.to_string()))?;
+            .await?;
+        let parsed = accepted(resp).await?;
         let file_id = parsed
             .get("file_infos")
             .and_then(Value::as_array)
@@ -137,21 +151,18 @@ impl WebhookFileSender for MattermostAdapter {
             .and_then(|f| f.get("id"))
             .and_then(Value::as_str)
             .ok_or_else(|| {
-                GatewayError::Transport(format!(
-                    "mattermost file upload failed ({status}): {parsed}"
-                ))
+                GatewayError::Transport(format!("mattermost file upload failed: {parsed}"))
             })?;
 
         // 2. Post a message referencing the uploaded file.
         let body = json!({"channel_id": chat_id, "message": caption, "file_ids": [file_id]});
-        client
-            .post(format!("{base}/api/v4/posts"))
+        let resp = client
+            .post(at(&format!("{base}/api/v4/posts")))
             .bearer_auth(&self.bot_token)
             .json(&body)
             .send()
-            .await
-            .map_err(|e| GatewayError::Transport(e.to_string()))?;
-        Ok(())
+            .await?;
+        accepted(resp).await.map(drop)
     }
 }
 

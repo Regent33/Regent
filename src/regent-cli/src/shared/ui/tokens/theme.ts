@@ -3,6 +3,12 @@
 // hex (Ink renders 24-bit) lets us use the exact brand teal instead of the
 // 256-color approximation the Go surface settled for.
 
+/** They asked for no colours, so nothing may be said by colour alone. */
+export const plain = Boolean(process.env.NO_COLOR);
+// Ink colours through a library that only knows this name for it. It reads it
+// when it loads, so this file goes first (main.tsx).
+if (plain) process.env.FORCE_COLOR = "0";
+
 export const palette = {
   teal: "#00A19B", // brand accent (mandated): headings, spinner, prompt
   tealDim: "#0A6F6B", // dim teal for labels/keys
@@ -11,6 +17,8 @@ export const palette = {
   silver: "#E4DDD3", // brand silver (warm off-white): panel borders / mid tone
   white: "#FFFFFF",
   grey: "#8A8A8A",
+  added: "#5FBF8F", // a line of code that came
+  removed: "#E07A70", // and one that went
 } as const;
 
 // Warm silver gradient anchored on the brand silver (#E4DDD3): bright warm-white

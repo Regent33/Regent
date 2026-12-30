@@ -4,7 +4,8 @@
 // stream discipline and the terminal event are the public API the moment
 // `--events` ships, and none of them should need a live provider to verify.
 
-/** A small shell taxonomy. Detail lives in the terminal event, not the code. */
+/** A small shell taxonomy. Detail lives in the terminal event, not the code.
+ * `regent ask --help` lists these (`exitCodes` in its spec). */
 export const ASK_EXIT = {
   ok: 0,
   /** Execution or runtime failure. */
@@ -22,16 +23,27 @@ export type AskStatus =
   /** No terminal event has arrived yet. Never an exit status. */
   "running" | "completed" | "denied_by_policy" | "timed_out" | "interrupted" | "failed";
 
+interface PendingApproval {
+  readonly tool: string;
+  readonly action: string;
+  /** Saying yes pays for something. */
+  readonly spends?: boolean;
+  /** Which card it is, to the engine. */
+  readonly card?: string;
+}
+
 export interface AskState {
   /** The answer so far. */
   readonly answer: string;
   readonly done: boolean;
   readonly status: AskStatus;
+  /** Why there is no whole answer, in words for a person. */
+  readonly error?: string;
   /** Tools refused because this run is not `--yes`. */
   readonly deniedApprovals: number;
   readonly toolCalls: number;
   /** An approval the run must answer, or null. */
-  readonly pendingApproval: { readonly tool: string; readonly action: string } | null;
+  readonly pendingApproval: PendingApproval | null;
 }
 
 export const ASK_INITIAL: AskState = {
@@ -68,7 +80,12 @@ export function reduceAsk(s: AskState, method: string, params: Record<string, un
     case "approval.request":
       return {
         ...s,
-        pendingApproval: { tool: str(params, "tool"), action: str(params, "action") },
+        pendingApproval: {
+          tool: str(params, "tool"),
+          action: str(params, "action"),
+          ...(params.spends === true && { spends: true }),
+          ...(str(params, "card") && { card: str(params, "card") }),
+        },
       };
     case "turn.interrupted":
       return { ...s, done: true, status: "interrupted" };
@@ -77,6 +94,11 @@ export function reduceAsk(s: AskState, method: string, params: Record<string, un
     default:
       return s;
   }
+}
+
+/** Whether `--yes` may answer it. Paying takes a person who has seen the price. */
+export function yesCovers(asked: PendingApproval | null): boolean {
+  return asked !== null && asked.spends !== true;
 }
 
 /** Record that a pending approval was answered. */
@@ -131,5 +153,6 @@ export function terminalEvent(
     tool_calls: s.toolCalls,
     run_id: ids.runId,
     session_id: ids.sessionId,
+    ...(s.error ? { error: s.error } : {}),
   };
 }

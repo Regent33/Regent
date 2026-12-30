@@ -8,6 +8,7 @@ use crate::application::catalog::ToolCatalog;
 use crate::domain::contracts::{DeliverySink, ToolExecutor};
 use crate::domain::entities::ToolContext;
 use async_trait::async_trait;
+use regent_kernel::paths::on_another_computer;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -66,6 +67,13 @@ impl ToolExecutor for SendFileTool {
         };
         let caption = args.get("caption").and_then(Value::as_str).unwrap_or("");
         let target = args.get("target").and_then(Value::as_str).unwrap_or("");
+        // A chat-platform session may send only what it may reach: the same
+        // jail and own-artifacts rule every file tool uses (critic I1).
+        if ctx.is_untrusted()
+            && let Err(e) = ctx.resolve(path)
+        {
+            return Ok(tool_error_json(e.to_string()));
+        }
         let resolved = match resolve_sendable(path, &ctx.cwd) {
             Ok(p) => p,
             Err(e) => return Ok(tool_error_json(e)),
@@ -90,6 +98,9 @@ fn resolve_sendable(path: &str, cwd: &Path) -> Result<PathBuf, String> {
     } else {
         cwd.join(path)
     };
+    if on_another_computer(path) && !candidate.starts_with(cwd) {
+        return Err(format!("send_file: '{path}' is on another computer"));
+    }
     let canon = candidate
         .canonicalize()
         .map_err(|_| format!("send_file: file not found: {path}"))?;

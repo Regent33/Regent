@@ -1,77 +1,61 @@
 # Regent documentation
 
-Start here. Each section stands alone — read only what you need.
+New here? Read two pages: the [README](../README.md) for what Regent does, then the [quickstart](QUICKSTART.md) to get it
+running. Everything else is for when you have a question.
 
-**New to Regent?** Read exactly two pages, in this order: [../README.md](../README.md)
-to see what it does, then [QUICKSTART.md](QUICKSTART.md) to get it running and chatting.
-Everything below is lookup material — come back for it when you have a question, not
-before. Nothing here is required reading.
+## Find what you need
 
-## If you want to…
-
-| Goal | Read |
+| You want to | Read |
 |---|---|
-| **Install and run Regent** (any OS) | [../README.md](../README.md) → [QUICKSTART.md](QUICKSTART.md) |
-| **Get the 5-minute architecture tour** | [PROJECT-OVERVIEW.md](PROJECT-OVERVIEW.md) |
-| **Look up a command** | [reference/commands.md](reference/commands.md) |
-| **Look up an env var / secret** | [reference/env-vars.md](reference/env-vars.md) |
-| **Wire a chat platform** (Telegram, Slack, WhatsApp, …) | [QUICKSTART §6](QUICKSTART.md#6-messaging-platforms) |
-| **Understand the architecture** | [../README.md §Architecture](../README.md), then [adr/](adr/) in order |
-| **Build / test / hack on it** | [development/](development/) + [../contributions/README.md](../contributions/README.md) |
-| **See what changed and how it was verified** | [changelogs/CHANGELOG.md](changelogs/CHANGELOG.md) |
-| **Pick up where the last session left off** | [handoffs/](handoffs/) — newest file wins; each says what is done, what is not, and what is still unproven |
-| **Read a past bug's root cause** | [incidents/](incidents/) and [fixes-notes/](fixes-notes/) |
-| **Audit its security posture** | [2026-07-23 security/completeness audit](audits/2026-07-23-security-completeness-audit.md) + [audits/](audits/) + ADR-030/031 |
-| **Read the forward plans** | [plans/](plans/) |
+| Install Regent and send the first message | [Quickstart](QUICKSTART.md) |
+| Know what Regent is, in five minutes | [Project overview](PROJECT-OVERVIEW.md) |
+| See how it works, in pictures | [Architecture](architecture-design/README.md) |
+| Look up a command | [Commands](reference/commands.md), or the longer [CLI guide](reference/cli-guide.md) |
+| Look up a setting in the environment | [Environment variables](reference/env-vars.md) |
+| Connect Telegram, Slack or another chat app | [Quickstart, messaging](QUICKSTART.md#6-messaging-platforms) |
+| Let one online model listen and speak on calls | [Live AI](others/live-voice.md) |
+| Bring in old chats from Claude Code or Codex | [Old chats](others/import-chats.md) |
+| Know where commands run and what they can reach | [Sandboxing](others/SANDBOXING.md) |
+| See how Regent handles known attacks | [Security attacks](reference/security-attacks.md) |
+| Report a security problem | [Security policy](../SECURITY.md) |
+| Build, test or change Regent | [Development](development/README.md) and [Contributing](../contributions/README.md) |
+| Know why something is the way it is | [Decision records](adr/) |
+| See what changed | [Changelog](changelogs/CHANGELOG.md) |
+| Read what is new in a version, and what doesn't work yet | Release notes |
+| Know what is being worked on | Progress |
+| Show Regent to somebody | [Showcase of 0.2.0](showcase/0.2.0/README.md) |
 
-## For researchers
+## What is in each folder
 
-Regent is a local-first personal agent: Rust/Tokio core (`regent-deacon`) driven over
-JSON-RPC by a TypeScript/Ink CLI, with tri-modal graph memory (FTS5 + vector + graph,
-eval-gated: recall@5 ≥ 0.75 enforced in CI tests), a self-learning SKILL.md library, a
-verify-and-revert coding harness, signature-verified webhook adapters for 17 platforms,
-and a fully local voice stack (sherpa-onnx) with screen+camera vision.
+Two kinds of pages live here. Guides and reference pages describe Regent as it is now. Records describe what was true on
+the day they were written, and we don't rewrite them.
 
-Suggested reading order:
+| Folder | What it holds | Kind |
+|---|---|---|
+| `architecture-design/` | How the parts fit together, and the [design system](architecture-design/design-system.md): how the App looks and moves | guide |
+| `development/` | Building and testing the engine, the terminal, the App and voice | guide |
+| `reference/` | Commands, environment variables, known attacks | guide |
+| `sandbox/` | Testing the Windows virtual machine | guide |
+| `others/` | [Sandboxing](others/SANDBOXING.md) and [Live AI](others/live-voice.md), plus older notes on memory, the engine and voice | mixed |
+| `showcase/` | Pictures, clips, captions and the story of a version | guide |
+| `releases/` | The notes of each version, as they stand on the release page | record |
+| `backlog/` | Work that hasn't started, one file per item | plan |
+| `plans/` | Progress and the spec of 0.2.0 are kept up to date. The other plans are records | mixed |
+| `superpowers/` | Detailed plans for parts of 0.2.0 | record |
+| `adr/` | Decisions: why we chose something and what it costs | record |
+| `changelogs/` | What shipped, newest first | record |
+| `audits/` | Reviews and measurements | record |
+| `handoffs/` | Where a working session stopped | record |
+| `incidents/`, `fixes-notes/` | What broke, why, and how it was fixed | record |
 
-1. [../README.md](../README.md) — what it is, repo map
-2. [adr/](adr/) — architecture decision records; ADR-001/002 (runtime), ADR-006/013 (memory),
-   ADR-027 (coding harness), ADR-028 (constitution), ADR-029 (voice), ADR-030–032 (security,
-   token efficiency, vendoring)
-3. [audits/](audits/) — the 2026-07-02 full scan and the remediation it drove
-   (see the CHANGELOG entry of the same date for what shipped)
+## Where Regent comes from
 
-**Credits / lineage:** before this rebuild we studied
-[NousResearch's hermes-agent](https://github.com/NousResearch/hermes-agent) in
-depth — how it works, how its pieces interconnect, and where its gaps were —
-and built Regent as our own independent, improved implementation of those
-ideas (Rust core, tri-modal memory, verify-and-revert coding, local voice).
-The detailed study notes are internal working documents and aren't shipped in
-this repo.
+Before we wrote Regent we studied [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research: how it
+works and where it fell short. Regent is our own implementation. The study notes, some research folders and one PDF aren't
+published, so a few old links in the records lead nowhere.
 
-Reproducibility: every crate tests with `cargo test -p <crate>`; the CLI with `bun test` +
-`tsc` in `src/regent-cli`; memory quality gates live in `regent-graph/tests/golden_retrieval.rs`
-and `regent-embed/tests/fusion_eval.rs`.
+## Checking our claims
 
-## Folder map
-
-Every folder that ships with the repo, so nothing here is a surprise:
-
-| Folder | Contents |
-|---|---|
-| `adr/` | Architecture Decision Records (numbered, ≤1 page each) |
-| `architecture-design/` | longer design write-ups behind the ADRs |
-| `audits/` | security/robustness scan reports |
-| `changelogs/CHANGELOG.md` | dated, verified change log |
-| `development/` | per-toolchain build/test guides (Rust, TS CLI, voice, desktop) |
-| `fixes-notes/` | how individual fixes were made, and why that way |
-| `handoffs/` | end-of-session state: done, not done, and still unverified |
-| `incidents/` | things that broke in real use, and their root causes |
-| `others/` | deep dives that fit no other folder (sandboxing, memory retrieval, daemon design, …) |
-| `plans/` | forward-looking plans & designs (including executed ones, kept for the record) |
-| `reference/` | flat lookup tables: commands, env vars |
-| `superpowers/` | agent skill packs bundled with the repo |
-| `QUICKSTART.md` | zero-to-chatting walkthrough |
-
-Some internal study/research folders are deliberately kept local and are not
-published (owner decision) — if a link points somewhere you cannot see, that is why.
+- Engine: `cargo test -p <package>`, for example `cargo test -p regent-graph`.
+- Terminal: `bun test` and `bun run typecheck` in `src/regent-cli`.
+- Memory search: `src/crates/regent-graph/tests/golden_retrieval.rs` and `src/crates/regent-embed/tests/fusion_eval.rs`.

@@ -1,5 +1,6 @@
-// `regent status` — a compact deacon health/state snapshot (status.get).
+// `regent status` — a compact snapshot of the engine's state (status.get).
 import { out, printError } from "@app/cli/runtime.ts";
+import { NONE_YET, nothingYet } from "@features/inspect/cli/nothingYet.ts";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 import { displayModel } from "@shared/ui/displayModel.ts";
 import { style } from "@shared/ui/style.ts";
@@ -7,7 +8,6 @@ import { fmtTime } from "@shared/ui/time.ts";
 
 interface Status {
   model: string;
-  active_sessions: number;
   cron: { jobs: number; enabled: number; next_run_at: number | null } | null;
 }
 
@@ -18,12 +18,13 @@ export async function statusCommand(client: IRpcClient): Promise<number> {
     return 1;
   }
   const s = res.value;
+  const none = await nothingYet(client);
   out(style.heading("Regent status"));
-  out(`  ${"model".padEnd(16)} ${style.value(displayModel(s.model))}`);
-  out(`  ${"active sessions".padEnd(16)} ${String(s.active_sessions)}`);
+  const model = none ? NONE_YET : style.value(displayModel(s.model));
+  out(`  ${"model".padEnd(16)} ${model}`);
   if (s.cron) {
     const next = s.cron.next_run_at ? `  (next ${fmtTime(s.cron.next_run_at)})` : "";
-    out(`  ${"cron jobs".padEnd(16)} ${s.cron.enabled}/${s.cron.jobs} enabled${next}`);
+    out(`  ${"scheduled jobs".padEnd(16)} ${s.cron.enabled} of ${s.cron.jobs} on${next}`);
   }
   return 0;
 }

@@ -1,3 +1,5 @@
+import { placeCandidates } from '@/features/butler/domain/placeWords';
+
 /** A resolved place: its map coordinates plus Nominatim's full display name
  * (the marker label shows the name; the coords place it). */
 export interface GeoHit {
@@ -8,6 +10,25 @@ export interface GeoHit {
    * the place is. Drives the globe's landing altitude and the street map's
    * fit (a country fits its outline; a landmark sinks to building scale). */
   readonly bbox?: readonly [number, number, number, number];
+  /** What it is: "city", "country", "park"… (Nominatim's own word). */
+  readonly kind?: string;
+}
+
+/** Where people live. Their borders reach far past what is meant by the name:
+ * Manila's cover its bay, Tokyo's an island 1,000 km out. */
+const SETTLEMENTS = new Set([
+  'city', 'town', 'village', 'hamlet', 'municipality', 'borough', 'city_district', 'suburb', 'quarter',
+  'neighbourhood', 'neighborhood',
+]);
+const SETTLEMENT_ZOOM = 13;
+const PUSH_IN = 2;
+
+/** The street view's camera: where it lands, and the wider view it opens on.
+ * It always moves IN. It used to open at one fixed zoom and then fit the
+ * border, so for any big city it pulled away from the place just shown. */
+export function streetZoom(fit: number, kind?: string): { from: number; to: number } {
+  const to = kind !== undefined && SETTLEMENTS.has(kind) ? Math.max(fit, SETTLEMENT_ZOOM) : fit;
+  return { from: Math.max(1, to - PUSH_IN), to };
 }
 
 /** A sane [south, north, west, east] box, or null — guards against a stray
@@ -35,8 +56,10 @@ const cache = new Map<string, GeoHit | null>();
 // nearly any word happens to name SOME obscure hamlet/stream on Earth. A
 // floor of 0.2 (small-town-and-up) keeps genuine "where is Manila / the
 // Eiffel Tower / Yellowstone" asks working while dropping the trivial-word
-// matches that were popping the map during normal chat.
+// matches that were popping the map during normal chat. A name of several
+// words is no such accident: Rizal Park scores 0.08 and still has to open.
 const MIN_IMPORTANCE = 0.2;
+const MIN_IMPORTANCE_NAMED = 0.05;
 
 // Place → coordinates + label via Nominatim (CSP-allowed). Null on miss/offline.
 export async function geocodePlace(query: string): Promise<GeoHit | null> {
@@ -46,7 +69,7 @@ export async function geocodePlace(query: string): Promise<GeoHit | null> {
   if (cached !== undefined) return cached;
   try {
     const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=json&limit=3&q=${encodeURIComponent(query.trim())}`,
+      `https://nominatim.openstreetmap.org/search?format=json&limit=3&extratags=1&q=${encodeURIComponent(query.trim())}`,
     );
     const hits = (await res.json()) as Array<{
       lat?: string;
@@ -54,8 +77,18 @@ export async function geocodePlace(query: string): Promise<GeoHit | null> {
       display_name?: string;
       boundingbox?: string[];
       importance?: number;
+      addresstype?: string;
+      extratags?: { linked_place?: string } | null;
     }>;
-    const hit = hits.find((h) => (h.importance ?? 1) >= MIN_IMPORTANCE);
+    const least = /\s/.test(query.trim()) ? MIN_IMPORTANCE_NAMED : MIN_IMPORTANCE;
+    const known = hits.filter((h) => (h.importance ?? 1) >= least);
+    // "Rizal Park, Manila": the hit in Manila itself, before one that only has
+    // the word somewhere in its address (Las Piñas, "Metro Manila").
+    const [, within] = key.split(/\s*,\s*/);
+    const inside = (h: (typeof hits)[number]) => (h.display_name ?? '').toLowerCase().split(', ').includes(within);
+    const hit = known.find(inside) ?? known[0];
+    // Tokyo is a "province" by its border and a city by its place.
+    const kind = hit?.extratags?.linked_place ?? hit?.addresstype;
     // Nominatim's boundingbox arrives as ["latmin","latmax","lonmin","lonmax"].
     const bb =
       hit?.boundingbox?.length === 4 ? hit.boundingbox.map(Number) : undefined;
@@ -70,6 +103,7 @@ export async function geocodePlace(query: string): Promise<GeoHit | null> {
             lat: Number(hit.lat),
             label: hit.display_name ?? query.trim(),
             ...(bbox ? { bbox } : {}),
+            ...(kind ? { kind } : {}),
           }
         : null;
     cache.set(key, result);
@@ -77,119 +111,6 @@ export async function geocodePlace(query: string): Promise<GeoHit | null> {
   } catch {
     return null; // offline / blocked — don't cache, allow retry
   }
-}
-
-// Cue words that clearly signal a LOCATION query (not an explanation). Kept
-// tight: ambiguous verbs like "show me" / "find" / "go to" are excluded because
-// "show me how X works" / "find my file" / "go to sleep" are not map asks. The
-// "show … on the map" case has its own pattern below (it needs the map suffix).
-// "where" requires its verb ("where is/are/'s") — bare "where" matched
-// conversational filler ("where do we start", "that's where it gets fun").
-const CUES =
-  'where(?:\'s| is| are|\'re)|map(?:s)? of|locate|navigate to|directions?(?: to)?|take me to|how far (?:is|to)|route to|fly(?:ing)? to|flights? to|driv(?:e|ing) to|capital of|weather (?:in|at|for)';
-
-// A place-shaped span: starts with a letter, runs through words/spaces and the
-// light punctuation place names carry (Ā, hyphen, apostrophe, comma, dot).
-const SPAN = '([\\p{L}][\\p{L}\\s.\'\\-,]{1,58}?)';
-const CUE_RE = new RegExp(`\\b(?:${CUES})\\s+${SPAN}(?=[?.!,;]|\\s+(?:and|on|in|for|to|please|now)\\b|$)`, 'giu');
-// "show/pull up/put X on the map" — the map suffix is what makes it a location ask.
-const SHOW_MAP_RE = /(?:show(?: me)?|pull up|put|display)\s+(.{2,60}?)\s+on (?:the |a )?maps?\b/giu;
-// "where <SUBJECT> is [in/at/near <PLACE>]" — the subject sits BETWEEN 'where'
-// and 'is', which the adjacent "where is" cue above misses. This is the natural
-// spoken form ("where the Tesla factory is in China"); we take the subject, and
-// when a trailing place is named, the more specific "<subject> <place>" too.
-const WHERE_SUBJECT_RE =
-  /\bwhere\s+([\p{L}][\p{L}\s.'\-]{1,48}?)\s+(?:is|are|'s|'re)\b(?:\s+(?:in|on|at|near)\s+([\p{L}][\p{L}\s.'\-]{1,40}?))?(?=[?.!,;]|\s|$)/giu;
-
-// Once the map ALREADY holds the stage the conversation is demonstrably about
-// places, so follow-ups drop the explicit cue: "what about Tokyo", "now
-// Japan", "and Rome?". None of these is trustworthy in open conversation —
-// which is exactly why they are opt-in, requested only while the map is up
-// (see `followUp`). Without them the globe stayed pinned to the FIRST place
-// for the rest of the call: the reported "I want to search another place and
-// it doesn't move". Every candidate is still geocode-gated afterwards.
-const FOLLOW_CUES =
-  'what about|how about|what of|and|now|then|next|also|search(?: for)?|look up|find|go to|show me|pull up|zoom (?:to|in on|into)|move to|switch to|jump to';
-const FOLLOW_RE = new RegExp(
-  `\\b(?:${FOLLOW_CUES})\\s+${SPAN}(?=[?.!,;]|\\s+(?:and|on|in|for|to|please|now)\\b|$)`,
-  'giu',
-);
-
-// Words a cue can capture but that are never places — question words (a common
-// trap: "how"/"what" geocode to obscure towns) and filler.
-const STOP = new Set([
-  'i', 'the', 'a', 'an', 'no', 'yes', 'ok', 'okay', 'so', 'well', 'hey', 'hi',
-  'regent', 'got', 'it', 'sure', 'right', 'now', 'here', 'there', 'this', 'that',
-  'them', 'my file', 'my files', 'my stuff',
-  'how', 'why', 'what', 'when', 'who', 'which', 'whom', 'whose', 'that one',
-]);
-
-// A follow-up cue is loose enough to swallow a whole instruction ("and how
-// does it work", "now explain the Krebs cycle"). The geocode gate would drop
-// those, but the SYNC `hasPlaceCandidate` has no such backstop and decides
-// whether a place ask owns the stage — so a diagram question asked while the
-// map is up would wrongly hold the globe. A follow-up span must therefore
-// look like a NAME: short, and not opening with a question word, pronoun,
-// auxiliary, or request verb.
-const FOLLOW_MAX_WORDS = 4;
-const NON_PLACE_HEAD = new Set([
-  'how', 'why', 'what', 'when', 'who', 'which', 'whose', 'that', 'this', 'it', 'they', 'we',
-  'you', 'he', 'she', 'i', 'is', 'are', 'was', 'were', 'do', 'does', 'did', 'can', 'could',
-  'should', 'would', 'will', 'about', 'if', 'not', 'much', 'many', 'more', 'again', 'else',
-  'explain', 'tell', 'describe', 'compare', 'summarize', 'summarise', 'list', 'draw', 'make',
-  'create', 'write', 'give', 'help', 'teach', 'define', 'calculate', 'translate', 'remind',
-  'open', 'play', 'send', 'check', 'read', 'build', 'fix', 'add', 'change', 'set', 'stop',
-]);
-
-/** A follow-up capture that plausibly names a place rather than a request. */
-function looksLikeName(span: string): boolean {
-  const words = span.trim().replace(/^(?:the|a|an)\s+/i, '').split(/\s+/);
-  const head = words[0]?.toLowerCase();
-  return words.length <= FOLLOW_MAX_WORDS && head !== undefined && !NON_PLACE_HEAD.has(head);
-}
-
-/** Pull candidate place phrases — ONLY from an explicit location cue ("where is
- * X", "X on the map", "directions to X"…). A bare proper noun in an explanation
- * ("the history of Rome") or an ambiguous verb ("show me how…") is deliberately
- * NOT a candidate, so explaining a topic never hijacks the globe. Each candidate
- * is still geocode-checked before anything opens. */
-export function placeCandidates(text: string, followUp = false): string[] {
-  const out = new Set<string>();
-  const add = (raw: string | undefined) => {
-    // Strip a leading article — "the Eiffel Tower" geocodes to a US replica,
-    // "Eiffel Tower" to Paris; the article measurably changes the ranking.
-    const c = raw
-      ?.trim()
-      .replace(/[?.!,;]+$/, '')
-      .replace(/^(?:the|a|an)\s+/i, '')
-      .trim();
-    if (c && c.length >= 2 && !STOP.has(c.toLowerCase())) out.add(c);
-  };
-  for (const m of text.matchAll(CUE_RE)) add(m[1]);
-  for (const m of text.matchAll(SHOW_MAP_RE)) add(m[1]);
-  for (const m of text.matchAll(WHERE_SUBJECT_RE)) {
-    // "where IS X is in Y" (a repeated "is" right after "where") lets the
-    // non-greedy subject capture swallow that first "is" as its own first
-    // word ("is tesla factory" instead of "tesla factory") — strip it back
-    // off, the same way a leading article gets stripped above.
-    const subject = m[1].replace(/^(?:is|are|was|were)\s+/i, '');
-    // Join subject+place with a comma, not a bare space: Nominatim reads
-    // "tesla factory, china" as containment (factory IN China) but
-    // "tesla factory china" as three loose keywords, which let "Tesla" (the
-    // company, HQ'd in the US) outrank the actual Shanghai gigafactory.
-    add(m[2] ? `${subject}, ${m[2]}` : subject); // "<subject>, <place>" — the sharper hit
-    add(subject); // …and the bare subject as a fallback
-  }
-  if (followUp) {
-    for (const m of text.matchAll(FOLLOW_RE)) if (looksLikeName(m[1])) add(m[1]);
-  }
-  return [...out];
-}
-
-/** True if the text has ANY place-shaped candidate — a cheap sync check so the
- * turn router can avoid flipping the globe off while an async lookup is pending. */
-export function hasPlaceCandidate(text: string, followUp = false): boolean {
-  return placeCandidates(text, followUp).length > 0;
 }
 
 /** Geocode-gate: return the candidate queries that resolve to a real place.

@@ -2,6 +2,8 @@
 //! (default `./samples-out`) — the runnable proof that the four writers
 //! produce files real readers open. Run:
 //! `cargo run -p regent-tools --example create_documents -- --out <dir>`
+//! Add `--jobs a.json b.json` to make those instead: each file is what a model would
+//! send to the tool, so a design can be looked at without asking a model.
 
 use regent_tools::{DenyAll, ToolContext, core_catalog};
 use std::sync::Arc;
@@ -43,6 +45,17 @@ async fn main() {
                 ["PPTX", "hand-rolled", 3], ["XLSX", "rust_xlsxwriter", 4]]}
         ]}),
     ];
+    let files: Vec<String> = std::env::args()
+        .skip_while(|a| a != "--jobs")
+        .skip(1)
+        .collect();
+    let jobs: Vec<serde_json::Value> = if files.is_empty() {
+        jobs.into()
+    } else {
+        let read = |f: &String| std::fs::read_to_string(f).expect("read the job file");
+        let parse = |f| serde_json::from_str(&read(f)).expect("the job is JSON");
+        files.iter().map(parse).collect()
+    };
 
     for job in jobs {
         let result = catalog
@@ -54,5 +67,5 @@ async fn main() {
             "create_document failed: {result}"
         );
     }
-    println!("all four samples written to {out}");
+    println!("all of them written to {out}");
 }

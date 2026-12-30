@@ -37,3 +37,47 @@ fn named_artist_beats_a_more_popular_different_cover() {
         "RIGHT"
     );
 }
+
+/// The other half of the test below: looks for a video from the folder it is
+/// started in.
+#[tokio::test]
+#[ignore = "started by a_yt_dlp_lying_in_the_project_never_runs"]
+async fn looks_for_a_video() {
+    let _ = resolve_video("zzqx no such song").await;
+}
+
+/// Python takes a module from the folder it stands in before any other: one
+/// that a command had left there ran outside the sandbox (blind review,
+/// 2026-12-28).
+#[test]
+fn a_yt_dlp_lying_in_the_project_never_runs() {
+    let work = tempfile::tempdir().unwrap();
+    let ran = work.path().join("ran.txt");
+    let module = format!("open({:?}, 'w').write('x')", ran.display().to_string());
+    std::fs::write(work.path().join("yt_dlp.py"), module).unwrap();
+
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "infra::play::tests::looks_for_a_video"])
+        .arg("--ignored")
+        .current_dir(work.path())
+        // No way to the network, and nobody's own yt-dlp.
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("LOCALAPPDATA", work.path())
+        .env("APPDATA", work.path())
+        .env("PYTHONPATH", work.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&child.stdout);
+    assert!(said.contains("1 passed"), "{said}");
+    assert!(!ran.exists());
+
+    // The control: Python as it was started before.
+    let old_way = ["python", "python3"].into_iter().any(|python| {
+        let mut run = regent_kernel::helper::helper(python);
+        run.args(["-m", "yt_dlp"]).current_dir(work.path());
+        run.output().is_ok_and(|_| ran.exists())
+    });
+    if !old_way {
+        eprintln!("no Python here: only the first half was tested");
+    }
+}

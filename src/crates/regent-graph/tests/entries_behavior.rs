@@ -235,3 +235,30 @@ fn an_over_budget_store_still_accepts_a_replace_that_shrinks_it() {
         .expect_err("a growing replace on an over-budget store must still fail");
     assert!(matches!(err, GraphError::BudgetExceeded { .. }), "{err:?}");
 }
+
+/// A full memory refused what the owner approved, and a proposal was already off
+/// the list by then, so the yes was what lost it.
+#[test]
+fn an_approved_proposal_is_kept_even_when_memory_is_full() {
+    let memory = graph_with_budget(40);
+    memory
+        .add_entry(MemoryTarget::Memory, "The bakery opens at seven sharp.")
+        .unwrap();
+    let new = "The oven needs twenty minutes to get hot.";
+    let stage = || {
+        let from = regent_graph::Provenance::AgentInferred;
+        memory.stage_write("entry", "memory", new, from, None, None)
+    };
+    let id = stage().unwrap();
+
+    assert_eq!(
+        memory.approve_write(&id).unwrap().as_deref(),
+        Some("fact:memory")
+    );
+    assert!(memory.pending_writes(10).unwrap().is_empty());
+    assert_eq!(
+        memory.retrieve("oven", 5).unwrap().len(),
+        1,
+        "it is found when needed"
+    );
+}

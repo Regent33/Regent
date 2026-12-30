@@ -3,13 +3,15 @@
 //! One running turn per session; `/stop` cancels it; busy sessions answer
 //! immediately instead of silently queueing.
 
-use crate::application::approval::ApprovalRouter;
-use crate::domain::auth::AuthPolicy;
+use crate::application::approval::{ApprovalRouter, auto_command};
+use crate::application::guest::conversation_for;
+use crate::domain::auth::{AuthPolicy, Role};
 use crate::domain::contracts::{ConversationHandler, PlatformAdapter};
 use crate::domain::entities::{
     MessageEvent, OutboundMessage, build_session_key, render_help, resolve_command,
 };
 use crate::domain::errors::GatewayError;
+use crate::domain::gate::{NO_WORDS, admit, operators_only, pair, turn_reply};
 use crate::domain::rate::RateLimiter;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -44,13 +46,24 @@ impl GatewayRunner {
     }
 
     /// Main loop: pull events, dispatch each. Adapter errors back off
-    /// briefly instead of busy-spinning.
+    /// briefly instead of busy-spinning. Ends only when the app won't have
+    /// Regent any more: asking again with the same key is no use.
     pub async fn run(self: &Arc<Self>) -> Result<(), GatewayError> {
+        let mut said = String::new();
         loop {
             match self.adapter.next_event().await {
-                Ok(event) => self.dispatch(event).await,
+                Ok(event) => {
+                    said.clear();
+                    self.dispatch(event).await;
+                }
+                Err(error @ GatewayError::Refused(_)) => return Err(error),
                 Err(error) => {
-                    tracing::warn!(%error, "adapter event failure; backing off");
+                    // Once per kind of trouble: offline, this comes every 2 seconds.
+                    let error = error.to_string();
+                    if error != said {
+                        tracing::warn!(%error, "adapter event failure; backing off");
+                        said = error;
+                    }
                     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                 }
             }
@@ -58,38 +71,32 @@ impl GatewayRunner {
     }
 
     pub async fn dispatch(self: &Arc<Self>, event: MessageEvent) {
-        // 1. Authorization before anything else (default deny). Unknown
-        //    users get exactly one capability: redeeming a pairing code.
-        if !self.auth.is_authorized(&event.user_key()) {
-            let reply = if self.auth.try_redeem_code(&event.text, &event.user_key()) {
-                "✅ Paired! You can talk to the agent now."
-            } else {
-                "Not authorized. Ask an operator for a pairing code and send it here."
-            };
-            self.reply(&event, reply).await;
-            return;
-        }
-
-        // 1b. Rate limit per user (W2.4) — a flood brake after authz, before any
-        //     work. Over-limit → told to slow down; no turn runs.
-        if !self.rate.check(&event.user_key()) {
-            self.reply(
-                &event,
-                "⏳ You're sending messages too fast — give me a moment.",
-            )
-            .await;
-            return;
-        }
+        // 1. Who is this, and may they (default deny)?
+        let role = match admit(&self.auth, &self.rate, &event.user_key(), &event.text) {
+            Ok(role) => role,
+            Err(reply) => {
+                if let Some(reply) = reply {
+                    self.reply(&event, &reply).await;
+                }
+                return;
+            }
+        };
+        let session_key =
+            conversation_for(role, build_session_key(&event.platform, &event.chat_id));
 
         // 2. Slash commands resolve through the shared registry.
-        if let Some((command, args)) = resolve_command(&event.text) {
-            let args = args.to_owned();
-            self.dispatch_command(command.name, &args, &event).await;
+        // A model command (`/create`...) is a normal turn, so it falls through.
+        if let Some((command, args)) = resolve_command(&event.text).filter(|(c, _)| !c.model_turn) {
+            if command.operator_only && role != Role::Operator {
+                self.reply(&event, &operators_only(&event.user_key())).await;
+                return;
+            }
+            self.dispatch_command(command.name, args, &session_key, &event)
+                .await;
             return;
         }
 
         // 3. Conversation routing — one running turn per session.
-        let session_key = build_session_key(&event.platform, &event.chat_id);
         let cancel = CancellationToken::new();
         let already_running = {
             let mut running = self.running.lock().expect("running mutex poisoned");
@@ -126,21 +133,21 @@ impl GatewayRunner {
                 .lock()
                 .expect("running mutex poisoned")
                 .remove(&session_key);
-            let text = match outcome {
-                Ok(reply) => reply,
-                Err(error) => format!("⚠ turn failed: {error}"),
-            };
-            this.reply(&event, &text).await;
+            this.reply(&event, &turn_reply(outcome)).await;
         });
     }
 
-    async fn dispatch_command(self: &Arc<Self>, name: &str, args: &str, event: &MessageEvent) {
-        let session_key = build_session_key(&event.platform, &event.chat_id);
+    async fn dispatch_command(
+        self: &Arc<Self>,
+        name: &str,
+        args: &str,
+        session_key: &str,
+        event: &MessageEvent,
+    ) {
         match name {
             "help" => self.reply(event, &render_help()).await,
             "pair" => {
-                let code = self.auth.create_pairing_code();
-                self.reply(event, &format!("Pairing code (one-time): {code}"))
+                self.reply(event, &pair(&self.auth, args, event.private))
                     .await;
             }
             "stop" => {
@@ -148,7 +155,7 @@ impl GatewayRunner {
                     .running
                     .lock()
                     .expect("running mutex poisoned")
-                    .get(&session_key)
+                    .get(session_key)
                     .map(|token| token.cancel())
                     .is_some();
                 let reply = if cancelled {
@@ -173,36 +180,14 @@ impl GatewayRunner {
                     .running
                     .lock()
                     .expect("running mutex poisoned")
-                    .get(&session_key)
+                    .get(session_key)
                 {
                     token.cancel();
                 }
-                self.handler.reset(&session_key).await;
+                self.handler.reset(session_key).await;
                 self.reply(event, "🆕 Fresh session started.").await;
             }
-            "auto" => {
-                let reply = match args.trim().to_lowercase().as_str() {
-                    "on" | "enable" | "yes" => {
-                        match crate::application::approval::set_gateway_auto(true) {
-                            Ok(()) => {
-                                "✅ Auto mode ON — I'll run dangerous actions without asking. Turn off with /auto off."
-                            }
-                            Err(_) => "Couldn't save the auto-mode setting.",
-                        }
-                    }
-                    "off" | "disable" | "no" => {
-                        match crate::application::approval::set_gateway_auto(false) {
-                            Ok(()) => "Auto mode OFF — I'll ask before dangerous actions.",
-                            Err(_) => "Couldn't save the auto-mode setting.",
-                        }
-                    }
-                    _ if crate::application::approval::gateway_auto_on() => {
-                        "Auto mode is ON. Send /auto off to require approval again."
-                    }
-                    _ => "Auto mode is OFF. Send /auto on to skip approval prompts.",
-                };
-                self.reply(event, reply).await;
-            }
+            "auto" => self.reply(event, auto_command(args)).await,
             other => {
                 tracing::warn!(command = other, "registry command without a runner arm");
                 self.reply(event, "Command not available here.").await;
@@ -211,18 +196,18 @@ impl GatewayRunner {
     }
 
     async fn reply(&self, event: &MessageEvent, text: &str) {
-        // Chat platforms show raw markdown literally; flatten it to plain text
-        // here (the CLI renders markdown itself and never takes this path).
-        let mut body = crate::application::format::flatten_markdown(text);
+        // Most chat apps show raw markdown literally: there it is made plain.
+        let mut body = match self.adapter.markdown() {
+            true => text.to_owned(),
+            false => crate::application::format::flatten_markdown(text),
+        };
         // A turn that ends without final text (model stopped on a tool call,
         // hit the iteration cap) used to send an empty message — which the
         // platform API rejects, leaving the user in total silence AFTER the
         // work was actually done. Silence is never an acceptable reply.
         if body.trim().is_empty() {
             tracing::warn!(chat = event.chat_id, "turn produced no reply text");
-            body = "I finished that, but didn't write a reply — ask me what I just did and \
-                    I'll summarise it."
-                .to_owned();
+            body = NO_WORDS.to_owned();
         }
         let message = OutboundMessage {
             chat_id: event.chat_id.clone(),

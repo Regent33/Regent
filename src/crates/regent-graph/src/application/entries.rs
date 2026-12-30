@@ -4,7 +4,7 @@
 //! replace/remove, exact duplicates are a friendly no-op.
 
 use crate::application::orchestrators::GraphMemory;
-use crate::domain::entities::{AddOutcome, MemoryTarget, Provenance};
+use crate::domain::entities::{AddOutcome, Kept, MemoryTarget, Provenance};
 use crate::domain::errors::GraphError;
 use crate::domain::policy;
 
@@ -28,7 +28,7 @@ impl BlockMetrics {
 
 impl GraphMemory {
     pub fn add_entry(&self, target: MemoryTarget, content: &str) -> Result<AddOutcome, GraphError> {
-        policy::validate_content(content)?;
+        policy::validate_entry(target.kind(), content)?;
         let entries = self.entry_nodes(target)?;
         if entries.iter().any(|(_, text)| text == content) {
             return Ok(AddOutcome::Duplicate);
@@ -55,13 +55,40 @@ impl GraphMemory {
         Ok(AddOutcome::Added)
     }
 
+    /// Keeps what the owner said yes to, however full the entries are: those
+    /// are in every prompt and have little room. What doesn't fit is kept as a
+    /// fact, which is found when it's needed.
+    pub fn keep_entry(&self, target: MemoryTarget, content: &str) -> Result<Kept, GraphError> {
+        match self.add_entry(target, content) {
+            Err(GraphError::BudgetExceeded { .. }) => {
+                let name: String = content
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(60)
+                    .collect();
+                self.add_node(
+                    "fact",
+                    &name,
+                    content,
+                    Provenance::AgentInferred,
+                    None,
+                    None,
+                )?;
+                Ok(Kept::ToLookUp)
+            }
+            kept => kept.map(|_| Kept::Entry),
+        }
+    }
+
     pub fn replace_entry(
         &self,
         target: MemoryTarget,
         old_text: &str,
         content: &str,
     ) -> Result<(), GraphError> {
-        policy::validate_content(content)?;
+        policy::validate_entry(target.kind(), content)?;
         let entries = self.entry_nodes(target)?;
         let (node_id, old_content) = match_one(&entries, old_text)?;
         // `replace` is bound by the budget too: a longer entry can overflow.

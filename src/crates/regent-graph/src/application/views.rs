@@ -12,6 +12,8 @@ pub struct MemoryNode {
     pub name: String,
     pub content: String,
     pub pinned: bool,
+    /// Unix epoch seconds.
+    pub created_at: f64,
 }
 
 /// A graph edge, surfaced by the full-graph dump (`memory.graph`).
@@ -42,6 +44,7 @@ impl GraphMemory {
                 kind: n.kind,
                 name: n.name,
                 content: n.content,
+                created_at: n.created_at,
             })
             .collect())
     }
@@ -49,8 +52,10 @@ impl GraphMemory {
     /// Full knowledge-graph dump for the visualization page: the most-recently
     /// updated nodes (capped at `limit`) plus every edge whose `src` and `dst`
     /// are both within that node set (`pinned` = no TTL, as in `memory list`).
+    /// The constitution isn't shown: it is kept there, but it is no memory.
     pub fn graph_dump(&self, limit: u32) -> Result<MemoryGraph, GraphError> {
-        let rows = self.store.list_nodes(limit)?;
+        let mut rows = self.store.list_nodes(limit)?;
+        rows.retain(|n| n.kind != "constitution");
         let ids: Vec<String> = rows.iter().map(|n| n.id.clone()).collect();
         let edges = self
             .store
@@ -71,6 +76,7 @@ impl GraphMemory {
                 kind: n.kind,
                 name: n.name,
                 content: n.content,
+                created_at: n.created_at,
             })
             .collect();
         Ok(MemoryGraph { nodes, edges })

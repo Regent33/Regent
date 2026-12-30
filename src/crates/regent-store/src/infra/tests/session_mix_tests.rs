@@ -2,6 +2,7 @@
 //! module tree via #[path] — `use super::*` still sees the parent).
 
 use super::*;
+use crate::infra::usage_days::Used;
 use regent_kernel::{ChatMessage, SessionId, ToolCall};
 
 fn seed_session(
@@ -23,9 +24,11 @@ fn seed_session(
             .unwrap();
     }
     for _ in 0..api_calls {
-        store
-            .record_usage(&sid, input_tokens_per_call, 0, true)
-            .unwrap();
+        let used = Used {
+            input: input_tokens_per_call,
+            ..Used::default()
+        };
+        store.record_usage(&sid, &used).unwrap();
     }
     if escalate {
         store

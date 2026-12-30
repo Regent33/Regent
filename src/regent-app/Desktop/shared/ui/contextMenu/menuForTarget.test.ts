@@ -21,6 +21,11 @@ test('an editable field with a selection enables everything', () => {
   expect(items.every((i) => i.enabled)).toBe(true);
 });
 
+test('a terminal gives and takes words, and nothing can be cut out of it', () => {
+  const items = menuForTarget({ editable: true, hasSelection: true, canPaste: true, canCut: false });
+  expect(items.filter((i) => i.enabled).map((i) => i.id)).toEqual(['copy', 'paste', 'selectAll']);
+});
+
 test('Cut and Copy are disabled without a selection, Paste stays available', () => {
   const items = menuForTarget({ editable: true, hasSelection: false, canPaste: true });
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));

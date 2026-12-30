@@ -30,6 +30,8 @@ async fn stream_turn_yields_deltas_then_closes() {
                 }
                 "prompt.submit" => {
                     for line in [
+                        json!({"method":"model.credit","params":{"session_id":"other","text":"Wrong session."}}),
+                        json!({"method":"model.credit","params":{"session_id":"s1","text":"No credit."}}),
                         json!({"method":"message.delta","params":{"text":"Hel"}}),
                         json!({"method":"message.delta","params":{"text":"lo."}}),
                         json!({"method":"message.complete","params":{"reply":"Hello."}}),
@@ -49,7 +51,7 @@ async fn stream_turn_yields_deltas_then_closes() {
     while let Some(d) = drx.recv().await {
         got.push(d);
     }
-    assert_eq!(got, ["Hel", "lo."]);
+    assert_eq!(got.concat(), "No credit. Hello.");
 }
 
 #[tokio::test]
@@ -97,7 +99,10 @@ async fn beginning_a_butler_call_creates_a_distinct_unkeyed_session() {
         Some(&json!(["questions"])),
         "a fresh call still declares the question card, or the deacon flattens          every structured question to numbered text"
     );
-    assert_eq!(rpc.ensure_session().await.as_deref(), Some("new-call"));
+    assert_eq!(
+        rpc.caller_session(Some("new-call")).await.as_deref(),
+        Some("new-call")
+    );
     assert!(
         tokio::time::timeout(Duration::from_millis(50), seen_rx.recv())
             .await
@@ -127,6 +132,9 @@ async fn sync_model_tracks_the_exact_provider_pair_and_skips_redundant_sets() {
                 }
                 "model.set" => {
                     assert_eq!(msg["params"]["model"], "openrouter/openai/gpt-next");
+                    // Each start saved the call's model as the main one, over
+                    // what the owner had picked for chat (2026-12-26).
+                    assert_eq!(msg["params"]["save"], false);
                     json!({"jsonrpc":"2.0","id":id,"result":{"model":"openrouter/openai/gpt-next"}})
                 }
                 other => panic!("unexpected method {other}"),
@@ -146,5 +154,49 @@ async fn sync_model_tracks_the_exact_provider_pair_and_skips_redundant_sets() {
         tokio::time::timeout(Duration::from_millis(50), seen_rx.recv())
             .await
             .is_err()
+    );
+}
+
+/// Butler Point: the deacon's `point_at` completion reaches the call's own
+/// stream as a `{"point": …}` line beside the reply, never as spoken text.
+#[tokio::test]
+async fn a_point_at_result_reaches_the_call_stream_as_a_point_line() {
+    let (client_io, server_io) = tokio::io::duplex(4096);
+    let (cr, cw) = tokio::io::split(client_io);
+    let (sr, mut sw) = tokio::io::split(server_io);
+    let rpc = DeaconRpc::from_io(cr, cw);
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(sr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let msg: Value = serde_json::from_str(&line).unwrap();
+            let id = msg.get("id").cloned().unwrap_or(Value::Null);
+            let replies = match msg["method"].as_str().unwrap() {
+                "session.create" => {
+                    vec![json!({"jsonrpc":"2.0","id":id,"result":{"session_id":"s1"}})]
+                }
+                "turn.interrupt" => {
+                    vec![json!({"jsonrpc":"2.0","id":id,"result":{"cancelled":false}})]
+                }
+                "prompt.submit" => vec![
+                    json!({"method":"tool.complete","params":{"session_id":"s1","tool":"point_at","ok":true,
+                        "result_summary":"{\"point\":{\"x\":10,\"y\":20,\"label\":\"Export\",\"via\":\"uia\"}}"}}),
+                    json!({"method":"message.delta","params":{"session_id":"s1","text":"Up there."}}),
+                    json!({"method":"turn.complete","params":{"session_id":"s1"}}),
+                ],
+                other => panic!("unexpected method {other}"),
+            };
+            for r in replies {
+                sw.write_all(format!("{r}\n").as_bytes()).await.unwrap();
+            }
+        }
+    });
+    let (dtx, mut drx) = mpsc::unbounded_channel();
+    let (ltx, mut lrx) = mpsc::unbounded_channel();
+    rpc.stream_turn_with_questions(None, "where is export?", dtx, Some(ltx))
+        .await;
+    assert_eq!(drx.recv().await.as_deref(), Some("Up there."));
+    assert_eq!(
+        lrx.recv().await,
+        Some(json!({"point": {"x": 10, "y": 20, "label": "Export", "via": "uia"}}))
     );
 }

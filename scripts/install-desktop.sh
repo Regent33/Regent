@@ -3,8 +3,10 @@
 #   curl -fsSL https://raw.githubusercontent.com/Regent33/Regent/main/scripts/install-desktop.sh | sh
 # The desktop app is experimental and source-built: it needs the regent-deacon
 # agent core (built here into ~/.regent/bin) plus a native bundle produced by
-# Tauri (.dmg/.app on macOS, .deb/.AppImage on Linux). Run from a repo checkout,
-# or it clones one to ~/.regent/src. Toolchains are checked, never auto-installed.
+# Tauri (.dmg/.app on macOS, .deb/.AppImage on Linux). It clones the source to
+# ~/.regent/src. Started as a file from a checkout (sh scripts/install-desktop.sh)
+# it builds that one, and with --source <folder> the one you name.
+# Toolchains are checked, never auto-installed.
 set -eu
 
 REPO="${REGENT_REPO:-Regent33/Regent}"
@@ -23,18 +25,27 @@ case "$(uname -s)" in
          echo "        libayatana-appindicator3, and build-essential — install via your package manager first." ;;
 esac
 
-# Locate the source: this checkout if we're in one, else clone/update ~/.regent/src.
+# The source: the folder you name, the checkout this file lies in, else a clone.
+# Never the folder you happen to stand in. What is built here runs with all your
+# rights, and a stranger's project can look like Regent's.
 is_root() { [ -f "$1/src/regent-app/Desktop/src-tauri/tauri.conf.json" ]; }
 ROOT=""
-probe="$(pwd)"
-while [ -n "$probe" ]; do
-  if is_root "$probe"; then ROOT="$probe"; break; fi
-  parent="$(dirname "$probe")"
-  [ "$parent" = "$probe" ] && break
-  probe="$parent"
-done
+if [ "${1:-}" = "--source" ]; then
+  ROOT="${2:-}"
+  if [ -z "$ROOT" ] || ! is_root "$ROOT"; then
+    echo "--source needs a folder with Regent's source; this is none: $ROOT"; exit 1
+  fi
+  ROOT="$(cd "$ROOT" && pwd)"
+else
+  # Piped into sh, $0 is the shell and there is no such file.
+  case "$0" in
+    */install-desktop.sh|install-desktop.sh)
+      own="$(cd "$(dirname "$0")/.." && pwd)"
+      if is_root "$own"; then ROOT="$own"; fi ;;
+  esac
+fi
 if [ -z "$ROOT" ]; then
-  echo "→ no local checkout found; cloning $REPO → $SRC_DIR"
+  echo "→ cloning $REPO → $SRC_DIR"
   if [ -d "$SRC_DIR/.git" ]; then git -C "$SRC_DIR" pull --ff-only
   else git clone --depth 1 "https://github.com/$REPO" "$SRC_DIR"; fi
   ROOT="$SRC_DIR"
@@ -66,7 +77,7 @@ echo "  REGENT_DEACON_PATH → $DEACON  (added to $PROFILE)"
 # 2) Desktop bundle — bun install, then Tauri build (frontend + native bundle).
 DESKTOP="$ROOT/src/regent-app/Desktop"
 echo "→ building the desktop app (this takes a few minutes)…"
-( cd "$DESKTOP" && bun install && bun run tauri build )
+( cd "$DESKTOP" && bun install --frozen-lockfile && bun run tauri build )
 
 # 3) Point the user at what Tauri produced.
 BUNDLE="$DESKTOP/src-tauri/target/release/bundle"

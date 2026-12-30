@@ -1,0 +1,37 @@
+import { gatekeeperKeys } from './gatekeeper';
+import { keyMigration } from './keyMigration';
+
+export const apiKeys = {
+  odd: 'この提供元のキーではないようです。このまま使う場合は、もう一度保存してください。',
+  title: 'API キー',
+  llmHeading: 'LLM プロバイダー',
+  localHeading: 'ローカルと自前サーバーの AI',
+  searchHeading: '検索',
+  speechHeading: '声',
+  visionHeading: '画像と動画の解析',
+  imageHeading: '画像生成プロバイダー',
+  videoHeading: '動画生成プロバイダー',
+  integrationsHeading: '連携と自動化',
+  gatekeeperHeading: 'ツールの先読み (Jev)',
+  gatekeeper: gatekeeperKeys,
+  keyMigration,
+  mediaCredentialNote: 'Regent は OpenRouter、OpenAI、Higgsfield で画像を、OpenRouter と Higgsfield でクリップを作ります。「画像、動画、音」で選んでください。ほかのキーは、今のところ保存するだけです。',
+  moreKeys: '個のキー',
+  empty: 'プロバイダーのキーはありません',
+  set: '設定済み',
+  unset: '未設定',
+  replace: '置き換え',
+  remove: '削除',
+  addKey: 'キーを追加',
+  save: '保存',
+  cancel: 'キャンセル',
+  placeholder: 'キーを貼り付け…',
+  removeAsk: 'このキーを削除しますか？',
+  check: {
+    button: '確認',
+    left: '使えます。このキーの上限 {limit} のうち {left} 残っています。',
+    noLimit: '使えます。このキー自体に上限はありません。',
+    usedUp: 'このキーの上限 {limit} を使い切りました。openrouter.ai/settings/keys で上げてください。',
+    refused: '拒否されました。OpenRouter はこのキーを知りません。',
+  },
+};

@@ -110,7 +110,7 @@ test("at most one reconnect per health call returns a friendly failure if the re
   expect(res.ok).toBe(false);
   if (!res.ok) {
     expect(res.error.message).toBe(
-      "regent-deacon stopped during startup; run `regent doctor` for details",
+      "Regent's engine stopped while it started. `regent doctor` looks for the reason",
     );
   }
   expect(reconnects).toBe(1);

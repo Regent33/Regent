@@ -2,6 +2,7 @@
 //! module tree via #[path] — `use super::*` still sees the parent).
 
 use super::ProviderKind;
+use crate::domain::config::ProviderModels;
 
 // This file used to keep its OWN hand-copied list of variants and iterate that.
 // It had already drifted — no `OllamaCloud`, and it would have missed every kind
@@ -26,7 +27,7 @@ fn all_covers_every_kind_and_names_round_trip() {
         assert_eq!(format!("\"{}\"", kind.name()), wire);
     }
     // A new enum variant must be added to ALL — this count pins it.
-    assert_eq!(ProviderKind::ALL.len(), 33);
+    assert_eq!(ProviderKind::ALL.len(), 37);
 }
 
 // Every kind must produce an endpoint that can actually be called: an absolute

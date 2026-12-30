@@ -8,7 +8,7 @@ pub enum DeaconError {
     Json(#[from] serde_json::Error),
     #[error("yaml: {0}")]
     Yaml(#[from] serde_yaml::Error),
-    #[error("core: {0}")]
+    #[error("{0}")]
     Core(#[from] regent_kernel::RegentError),
     #[error("store: {0}")]
     Store(#[from] regent_store::StoreError),

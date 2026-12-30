@@ -20,9 +20,7 @@ struct RegisteredTool {
 /// deterministic — the schema list must be byte-stable across turns for
 /// prompt caching.
 ///
-/// `Clone` is cheap (executors and hooks are `Arc`) and lets a caller derive a
-/// variant catalog — e.g. delegation builds a child catalog = this one plus a
-/// depth-bounded `delegate_task`.
+/// `Clone` is cheap: delegation builds a child's catalog from this one.
 #[derive(Default, Clone)]
 pub struct ToolCatalog {
     tools: BTreeMap<String, RegisteredTool>,
@@ -37,6 +35,7 @@ pub struct ToolCatalog {
     /// Spill-file sequence for truncated results — shared across clones so
     /// names never collide within a process.
     spill_seq: Arc<AtomicU64>,
+    switches: Switches,
 }
 
 impl ToolCatalog {
@@ -82,19 +81,22 @@ impl ToolCatalog {
         self.tools
             .values()
             .filter(|t| {
-                !self.deferred.contains(&t.definition.name)
-                    || activated.contains(&t.definition.name)
+                let shown = !self.deferred.contains(&t.definition.name)
+                    || activated.contains(&t.definition.name);
+                shown && !self.switches.is_off(&t.definition.name)
             })
             .map(|t| t.definition.clone())
             .collect()
     }
 
-    /// Every registered tool name, deferred ones included. Restriction
-    /// allow-lists must intersect against the whole roster — `definitions()`
-    /// hides deferred tools, so deriving names from it silently drops them.
+    /// The name of every tool that isn't switched off, deferred ones included.
+    /// Restriction allow-lists must intersect against this roster —
+    /// `definitions()` hides deferred tools, so deriving names from it silently
+    /// drops them.
     #[must_use]
     pub fn names(&self) -> Vec<String> {
-        self.tools.keys().cloned().collect()
+        let on = |name: &&String| !self.switches.is_off(name);
+        self.tools.keys().filter(on).cloned().collect()
     }
 
     #[must_use]
@@ -107,16 +109,49 @@ impl ToolCatalog {
         self.tools.is_empty()
     }
 
-    /// Dispatches one tool call. Always returns a JSON string — unknown
-    /// tools, argument parse failures, and executor errors all come back as
+    /// Where a call's result came from, or `None` for the owner's own things.
+    /// For a conversation picked up again from its stored messages.
+    #[must_use]
+    pub fn origin(
+        &self,
+        name: &str,
+        args: &Value,
+        result: &str,
+        ctx: &ToolContext,
+    ) -> Option<&'static str> {
+        super::provenance::origin::of(name, self.group(name, args), args, result, ctx)
+    }
+
+    /// Dispatches one tool call. Always returns a JSON string, for some tools
+    /// with a text under it — unknown tools, argument parse failures, and executor errors all come back as
     /// `{"error": ...}` so the model sees well-formed JSON every time.
     pub async fn dispatch(&self, name: &str, arguments_json: &str, ctx: &ToolContext) -> String {
+        let began = std::time::Instant::now();
+        let result = self.dispatch_with(name, arguments_json, ctx, true).await;
+        // Names and times only: where a slow turn went is asked again and again.
+        let took_ms = began.elapsed().as_millis() as u64;
+        tracing::info!(tool = name, took_ms, "tool ran");
+        result
+    }
+
+    /// `dispatch`, minus activating a deferred tool when `activate` is false
+    /// (code-run reads must not reset the cached tool list; see `readonly`).
+    async fn dispatch_with(
+        &self,
+        name: &str,
+        arguments_json: &str,
+        ctx: &ToolContext,
+        activate: bool,
+    ) -> String {
         let Some(entry) = self.tools.get(name) else {
             return tool_error_json(format!("unknown tool: {name}"));
         };
+        if self.switches.is_off(name) {
+            return tool_error_json(format!("the user switched '{name}' off"));
+        }
         // A direct call to a deferred tool activates it (forgiving path — the
         // model knew the name from the load_tools index and guessed the args).
-        if self.deferred.contains(name) {
+        if activate && self.deferred.contains(name) {
             self.activated
                 .write()
                 .expect("catalog lock poisoned")
@@ -143,39 +178,49 @@ impl ToolCatalog {
                 PermissionAction::Ask => {
                     let decision = ctx
                         .approval
-                        .request(
-                            name,
-                            &subject_of(&args),
-                            "a permission rule requires approval",
-                        )
+                        .request(name, &subject_of(&args), PERMISSION_RULE)
                         .await;
                     if decision.denied() {
-                        let message = decision
-                            .feedback()
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| format!("'{name}' was not approved"));
+                        let plain = || format!("'{name}' was not approved");
+                        let message = decision.feedback().map_or_else(plain, str::to_owned);
                         return tool_error_json(message);
                     }
                 }
             }
         }
+        // ADR-051: what a page or an email asked for is never saved, scheduled
+        // or sent out in an address as if the owner had asked.
+        if let Some(reply) = super::provenance::before(name, &args, ctx).await {
+            return reply;
+        }
         for hook in &self.hooks {
             hook.before_dispatch(name, &args);
         }
-        let result = match entry.executor.execute(args, ctx).await {
+        let result = match entry.executor.execute(args.clone(), ctx).await {
             Ok(result) => result,
             Err(error) => {
                 tracing::warn!(tool = name, %error, "tool execution failed");
                 tool_error_json(format!("tool execution failed: {error}"))
             }
         };
+        // Secrets never enter history: a project's `.env`, `printenv`, a token
+        // in an API reply. Before the spill below, so its full copy on disk is
+        // masked too (blind audit 2026-10-17).
+        // Except file contents (critic round 3 BLOCKER): the agent edits and
+        // writes back from what it read, and a masked copy written back puts
+        // `***` over the real value. Writes refuse masked values instead.
+        let result = if SHOWS_FILE_CONTENTS.contains(&name) {
+            result
+        } else {
+            regent_kernel::redact_secrets(&result)
+        };
+        // ADR-051: note what came from outside, and take hidden characters
+        // out of it. Before the spill, so the full copy on disk is clean too.
+        let group = self.group(name, &args).unwrap_or_default();
+        let result = super::provenance::after(name, group, &args, result, ctx);
         // Gap T6: an oversized result never enters history raw — the model
         // gets the head plus a receipt; hooks see what the model sees.
         let result = super::truncation::truncate_oversized(&self.spill_seq, name, result, ctx);
-        // W8: record a result that reads like an injection attempt. Returns it
-        // byte-identical — see `screening` for why this records and does not
-        // block or annotate.
-        let result = super::screening::record_injection_shape(name, result, ctx);
         for hook in &self.hooks {
             hook.after_dispatch(name, &result);
         }
@@ -183,8 +228,23 @@ impl ToolCatalog {
     }
 }
 
+const PERMISSION_RULE: &str = "a permission rule requires approval";
+
+/// Tools whose result is a file's own text, shown unmasked (see `dispatch`).
+const SHOWS_FILE_CONTENTS: &[&str] = &["read_file", "search_files"];
+
+mod own_apps;
+mod readonly;
+mod switches;
 mod tiering;
+
+pub use readonly::is_read_only;
+pub use switches::Switches;
 
 #[cfg(test)]
 #[path = "catalog_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/output_redaction.rs"]
+mod output_redaction_tests;

@@ -1,53 +1,51 @@
-# Regent Setup — unified GUI installer
+# Regent Setup
 
-One graphical installer for all of Regent — the agent core (`regent-deacon`),
-the CLI (`regent`), and the desktop app — in a single flow. Tauri + Vite +
-React, reusing the Desktop app's exact design tokens, Chorus display font, and
-icon so Setup reads as the same product.
+Regent Setup is the graphical installer. In one go it installs the engine (`regent-deacon`), the
+terminal app (`regent`), the voice server, the chat gateway and the desktop App.
 
-It carries everything it installs, so the machine running it needs no network,
-no Rust, and no Bun.
+Regent is inside the installer, so the computer doesn't need Rust, Bun or a download from us. Setup
+is built with Tauri, Vite and React, and it follows the computer's light or dark setting.
 
-## Preview the UI as a dev — no native build needed
+It wears the App's look: the colours, the dotted paper, REGENT, the buttons and the switches come
+straight from `../Desktop/app` and `../Desktop/shared`. Change them there, and Setup changes too. What
+only Setup has is in `app/setup.css` and `app/ui`.
+
+## Look at the screens
+
+You don't need to compile anything. Run `bun install` once in `src/regent-app/Desktop`, then this in
+`src/regent-app/Installer`:
 
 ```bash
 bun install
-bun run dev        # → http://localhost:3100
+bun run dev        # http://localhost:3100
 ```
 
-The browser preview walks the **whole** wizard — welcome → license → location →
-progress → finish — with a *simulated* install, so you can iterate on the UI
-without compiling the Rust shell or staging a payload.
+The browser shows every screen, with a pretend install. Add one of these to the address:
 
-Add `?uninstall` (→ http://localhost:3100/?uninstall) for the uninstall flow:
-confirm → progress → removed. Same binary, same design, second mode.
+| Address | What you see |
+|---|---|
+| `?uninstall` | The uninstall screens |
+| `?fail=core`, `?fail=app`, `?fail=wire` | A failure at that step |
+| `?existing` | "Regent is already installed" |
 
-## Run the real thing
+The pretend install is in `app/backend.ts`.
+
+## Run the real one
+
+This installs Regent on your computer. Build what it carries first:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-payload.ps1   # Windows
+```
 
 ```bash
-bun run tauri dev                      # real window, real backend, real install
-bun run tauri dev -- -- --uninstall    # the uninstall flow
+sh scripts/build-payload.sh            # Linux
+bun run tauri dev                      # the real window and a real install
+bun run tauri dev -- -- --uninstall    # the uninstall screens
 ```
 
-The `--uninstall` flag exists only for dev: the shipped uninstaller is routed by
-its file name, which `tauri dev` cannot change.
+If you skip the first step, Setup stops at `core` and says that nothing is bundled. That is expected.
 
-This runs the actual install code. Without a staged payload it fails the `core`
-stage with a clear message — that is the failure screen working, not a bug. To
-exercise the real path, stage a payload first:
+## Build an installer to share
 
-```bash
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-payload.ps1
-```
-
-A dev run reads `src-tauri/payload/` straight from the source tree.
-
-## Build a shippable installer
-
-See **[docs/BUILDING.md](docs/BUILDING.md)** — what the payload contains, per-OS
-artifacts, where things get installed, uninstall, and code signing.
-
-```bash
-bun run build        # frontend only: tsc --noEmit + vite build → out/
-bun run tauri build  # the installer itself (stage a payload first)
-```
+See [docs/BUILDING.md](docs/BUILDING.md).

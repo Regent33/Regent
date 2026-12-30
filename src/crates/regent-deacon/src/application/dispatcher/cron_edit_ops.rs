@@ -50,7 +50,7 @@ impl Dispatcher {
         }
     }
 
-    /// Mark a job due now (and enabled) so the next scheduler tick runs it.
+    /// Mark a job due now, so the next scheduler tick runs it.
     pub(super) fn cron_run(&self, req: RpcRequest) {
         let Some(repo) = &self.cron_repo else {
             self.send(err_response(req.id, -32000, "cron not wired"));
@@ -66,8 +66,7 @@ impl Dispatcher {
             .mutate(&mut |jobs| {
                 for j in jobs.iter_mut() {
                     if j.id == job_id {
-                        j.enabled = true;
-                        j.next_run_at = now;
+                        j.run_now(now);
                         found = true;
                         break;
                     }
@@ -81,6 +80,7 @@ impl Dispatcher {
     }
 
     /// Edit a job's name/schedule/prompt; a new schedule recomputes `next_run_at`.
+    /// A time that is over is refused, and then nothing changes.
     pub(super) fn cron_edit(&self, req: RpcRequest) {
         let Some(repo) = &self.cron_repo else {
             self.send(err_response(req.id, -32000, "cron not wired"));
@@ -112,34 +112,36 @@ impl Dispatcher {
         };
         let now = regent_store::now_epoch();
         let mut found = false;
+        let mut refused = None;
         let result = repo
             .mutate(&mut |jobs| {
                 for j in jobs.iter_mut() {
                     if j.id == job_id {
+                        found = true;
+                        if let Some(s) = &new_schedule
+                            && let Err(why) = j.reschedule(s.clone(), now)
+                        {
+                            refused = Some(why);
+                            break;
+                        }
                         if let Some(n) = &new_name {
                             j.name = n.clone();
                         }
                         if let Some(p) = &new_prompt {
                             j.prompt = p.clone();
                         }
-                        if let Some(s) = &new_schedule {
-                            j.schedule = s.clone();
-                            if let Some(next) = j.schedule.next_after(now) {
-                                j.next_run_at = next;
-                            }
-                        }
-                        found = true;
                         break;
                     }
                 }
             })
             .map(|()| found);
-        match result {
-            Ok(updated) => self.send(ok_response(
+        match (refused, result) {
+            (Some(why), _) => self.send(err_response(req.id, -32602, why.to_string())),
+            (None, Ok(updated)) => self.send(ok_response(
                 req.id,
                 json!({"id": job_id, "updated": updated}),
             )),
-            Err(e) => self.send(err_response(req.id, -32000, e.to_string())),
+            (None, Err(e)) => self.send(err_response(req.id, -32000, e.to_string())),
         }
     }
 }

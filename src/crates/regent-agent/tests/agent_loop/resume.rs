@@ -1,6 +1,8 @@
 //! Compression session-split and resume (including repair of corrupt history).
 
-use crate::helpers::{ScriptedProvider, echo_catalog, test_context, text_response};
+use crate::helpers::{
+    ScriptedProvider, constitution_room, echo_catalog, test_context, text_response,
+};
 use regent_agent::{Agent, AgentConfig};
 use regent_kernel::SessionId;
 use regent_store::Store;
@@ -21,10 +23,11 @@ async fn compression_splits_into_child_session_with_lineage() {
         text_response("SUMMARY OF EARLIER WORK"),
         text_response("final answer"),
     ]);
-    // Estimates (chars/4, +16/message): turn-2 preflight ≈ 216 tokens stays
+    // Estimates (chars/4, +16/message; the constitution on top of each, and
+    // room for it in the window): turn-2 preflight ≈ 216 tokens stays
     // under the 250 threshold; turn-3 preflight ≈ 326 crosses it.
     let config = AgentConfig {
-        max_context_tokens: 500,
+        max_context_tokens: 500 + constitution_room(),
         compression: regent_agent::CompressionConfig {
             protect_last_n: 2,
             ..Default::default()
@@ -55,7 +58,10 @@ async fn compression_splits_into_child_session_with_lineage() {
         child_meta.parent_session_id.as_deref(),
         Some(original.as_str())
     );
-    assert_eq!(child_meta.system_prompt.as_deref(), Some("system"));
+    // The child keeps the whole prompt, the constitution with it.
+    let prompt = agent.system_prompt();
+    assert!(prompt.starts_with("system") && prompt.len() > "system".len());
+    assert_eq!(child_meta.system_prompt.as_deref(), Some(prompt));
     let parent_meta = store.session_meta(&original).unwrap();
     assert_eq!(parent_meta.end_reason.as_deref(), Some("compressed"));
 
@@ -208,7 +214,7 @@ fn resume_rebases_an_older_regent_prompt_schema_once() {
     )
     .unwrap();
 
-    assert_eq!(resumed.system_prompt(), current);
+    assert!(resumed.system_prompt().starts_with(current));
     assert_eq!(
         store.session_system_prompt(&session_id).unwrap().as_deref(),
         Some(current)
@@ -240,6 +246,6 @@ fn resume_keeps_custom_and_same_schema_prompts_frozen() {
             session_id,
         )
         .unwrap();
-        assert_eq!(resumed.system_prompt(), stored);
+        assert!(resumed.system_prompt().starts_with(stored));
     }
 }

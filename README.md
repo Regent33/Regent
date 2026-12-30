@@ -7,35 +7,53 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen" />
   <img alt="built by" src="https://img.shields.io/badge/built%20by-Regent33-6b21a8" />
   <img alt="platform" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-0b8782" />
-  <img alt="local" src="https://img.shields.io/badge/works-fully%20offline%20with%20Ollama-19b3ac" />
+  <img alt="local" src="https://img.shields.io/badge/works-offline%20with%20Ollama-19b3ac" />
   <a href="https://discord.gg/dM3ZjUbgHs"><img alt="discord" src="https://img.shields.io/badge/discord-join%20the%20community-5865F2?logo=discord&logoColor=white" /></a>
 </p>
 
-**Your own AI assistant, living on your computer — not in someone else's cloud.**
-It chats in your terminal, talks on live voice calls (and *sees* — your camera and your
-screen), messages you on 17+ platforms, fixes code without breaking your project,
-remembers everything it learns, and builds real documents. Rust core, single-binary CLI,
-your keys and data never leave your machine.
+**Your own AI assistant, on your own computer.**
+Type to it, call it, or write to it from a chat app. It can see your screen when you share it, work with your files, edit
+code, make documents and videos, and remember what you tell it.
 
-Use any model you want — Anthropic, OpenRouter, OpenAI-compatible hosts, or fully
-offline with [Ollama](https://ollama.com). Switch with `regent model` — no code changes,
-no lock-in.
+You choose the model: one from OpenRouter, Anthropic and about 30 other providers, or one that runs on your own computer
+with [Ollama](https://ollama.com). Regent keeps your keys, chats and memory on your computer. With an online model, what
+you ask goes to that provider so it can answer. With a local model it goes nowhere. There is no telemetry.
+
+Regent is in beta: it works, and it still changes a lot from one version to the next.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/showcase/0.2.0/images/app-chat.png" alt="The Regent App with a chat: a plan for three quiet days, with a table of costs and a few lines of code" /><br />The App, with an example chat</td>
+    <td width="50%"><img src="docs/showcase/0.2.0/images/create-in-app.png" alt="Regent Create playing a children's animation, with a box beside it to ask for changes" /><br />Create: an animation made from a written description</td>
+  </tr>
+  <tr>
+    <td><img src="docs/showcase/0.2.0/images/graph-300.png" alt="A map of 300 example memories, coloured by kind and joined by lines" /><br />Memory as a map and knowledge graph, with example data</td>
+    <td><img src="docs/showcase/0.2.0/images/document-deck.png" alt="Five slides of an example pitch deck with a chart, designed by Regent" /><br />A PowerPoint file Regent designed, with example data</td>
+  </tr>
+</table>
+
+## What it does
 
 | | |
 |---|---|
-| **A real terminal interface** | Full TUI with streaming replies, slash commands, session history, interrupt/redirect, and approval prompts for anything risky. |
-| **Lives where you do** | Telegram, Slack, Discord, WhatsApp, Messenger, LINE, Teams, Google Chat, WeChat, WeCom, Feishu, Twilio SMS/voice, email, Jira, Azure DevOps, Trello, Mattermost — signature-verified, sandboxed by default. |
-| **Voice calls with vision** | `regent call` — speech runs locally (whisper + Kokoro). Ask *"are you seeing what I'm seeing?"* (screen) or *"what am I holding?"* (camera). |
-| **Careful coding** | `regent code "<task>"` (or just ask in chat) plans first, edits, runs **your repo's own tests**, and reverts everything if they fail. |
-| **A closed learning loop** | Tri-modal memory (keyword + semantic + graph), episode capture across sessions, self-authored SKILL.md playbooks, and a curator that archives stale agent-created playbooks without deleting them. |
-| **Scheduled automations** | Cron jobs in natural language that survive reboots — daily reports, backups, reminders, delivered to any connected platform. |
-| **Real documents** | The bundled `documents` skill uses native tools to read and create PowerPoint, Word, Excel, and PDF files — not markdown dumps. |
-| **Safe by default** | External messages run filesystem-jailed; their memory writes wait for your approval; dangerous commands stop and ask; secrets live in one owner-only file, masked in every log. |
-| **Research-ready** | Eval-gated memory retrieval (recall@5 ≥ 0.75), documented architecture decisions, reproducible test suites per crate, full audit trail in [docs/](docs/README.md). |
+| **Chat** | In the terminal or the desktop App. Interrupt it, add something while it works, or give it a goal with `/goal`. |
+| **Calls** | Talk to Butler in the App. Speech runs on your computer by default (Parakeet or Whisper to listen, Kokoro to speak). Share your screen or camera and ask about what is there. |
+| **Regent anywhere** | In the App, hold Ctrl + Alt over any program and ask. It can point at things, open apps and websites, and click and type for you with a mouse cursor of its own. Made for Windows first. |
+| **Coding** | `regent code "<task>"` shows you a plan, edits after your yes and runs your project's own checks. If they still fail after two tries, it puts the files back (in a git project). |
+| **Memory** | It remembers facts and learns skills from your chats. You can see all of it, as a map, and delete what you don't want. |
+| **Library** | Give it files and links. It writes linked pages from them, and every line names its source. |
+| **Create** | Videos, posters, mockups and prototypes, exported as MP4, HTML, PNG and more. |
+| **Documents** | PowerPoint, Word, Excel and PDF files you can edit afterwards. |
+| **Schedules** | "Every morning at 8, summarize my inbox." Results can go to a chat app you connected. |
+| **Connections** | 74 ready-made connectors (Notion, GitHub, Google Drive and more) and 18 chat services, among them Telegram, Slack, Discord, WhatsApp and Teams. |
+| **Safety** | Commands run in a sandbox. Dangerous steps ask first unless you turn on Auto mode, and after Regent has read a web page or an email, the riskiest ones always ask. |
 
-## Quick Install
+How it works inside, in pictures: [Architecture](docs/architecture-design/README.md). More pictures and the story behind
+version 0.2.0: [showcase](docs/showcase/0.2.0/README.md).
 
-### Linux, macOS
+## Install
+
+### Linux and macOS
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Regent33/Regent/main/scripts/install.sh | sh
@@ -53,29 +71,31 @@ irm https://raw.githubusercontent.com/Regent33/Regent/main/scripts/install.ps1 |
 powershell -NoProfile -ExecutionPolicy Bypass -Command "iex (irm 'https://raw.githubusercontent.com/Regent33/Regent/main/scripts/install.ps1')"
 ```
 
-The script downloads the latest release plus its SHA-256 file and verifies it
-before extraction; if no verified asset exists, it offers the existing
-build-from-source path. In an interactive terminal it opens `regent setup`
-automatically. Pick **ollama** there to run locally with no API key.
+The script downloads the newest release and checks it against its published SHA-256 before unpacking. If there is no
+release for your system, it offers to build from source. Then it opens `regent setup`, where you pick a provider. Pick
+**ollama** to run on your own computer without a key.
 
-| Install path | Default location |
+| How you installed | Where it goes |
 |---|---|
-| One-line CLI, Windows | `%USERPROFILE%\.regent\bin` |
-| One-line CLI, macOS/Linux | `~/.regent/bin` (`regent` link in `~/.local/bin`) |
-| GUI Setup, Windows | `%LOCALAPPDATA%\Programs\Regent` |
-| GUI Setup, Linux | `~/.local/share/Regent` |
+| One line, Windows | `%USERPROFILE%\.regent\bin` |
+| One line, macOS and Linux | `~/.regent/bin` (`regent` link in `~/.local/bin`) |
+| Regent Setup, Windows | `%LOCALAPPDATA%\Programs\Regent` |
+| Regent Setup, Linux | `~/.local/share/Regent` |
 
-GUI installers for Windows and Linux are on
-[GitHub Releases](https://github.com/Regent33/Regent/releases/latest). The macOS
-GUI waits for Apple Developer ID signing; use the verified one-line installer meanwhile.
+The one-line install gives you the terminal version. For the desktop App, download Regent Setup for Windows or Linux from
+[GitHub Releases](https://github.com/Regent33/Regent/releases/latest). There is no Setup for macOS yet.
 
-On macOS, Regent needs **Apple Silicon**. Its embedding engine is ONNX Runtime,
-which no longer publishes an x86_64 macOS build, so Intel Macs cannot be
-supported — building from source hits the same wall. Windows and Linux are
-x86_64.
+**What your computer needs**
+
+- Windows on a 64-bit Intel or AMD processor.
+- Linux on a 64-bit Intel or AMD processor with glibc 2.39 or newer, such as Ubuntu 24.04 or Fedora 40.
+- A Mac with Apple Silicon. Intel Macs aren't supported, because a library Regent needs has no version for them.
+
+Windows may show a warning when you open Setup, because the file has no paid certificate. Updates are signed, and Regent
+refuses one that isn't.
 
 <details>
-<summary><b>Build from source instead</b> (Rust 1.96+ and Bun)</summary>
+<summary><b>Build from source instead</b> (needs Rust 1.96 or newer, and Bun)</summary>
 
 ```bash
 git clone https://github.com/Regent33/Regent && cd Regent
@@ -85,19 +105,20 @@ bun install
 bun run install-cli     # compiles + puts `regent` on your PATH
 ```
 
-Choose your own install dir: `bun run link -- --dir <path>` (default:
-`%USERPROFILE%\.bun\bin` on Windows, `~/.local/bin` elsewhere).
-Voice calls additionally need LLVM/libclang —
-see [docs/development/](docs/development/voice-and-api-calls.md).
+Choose another folder with `bun run link -- --dir <path>` (the default is `%USERPROFILE%\.bun\bin` on Windows and
+`~/.local/bin` elsewhere). More about building is in the
+[developer guide](docs/development/README.md).
 </details>
 
-**What gets downloaded.** The one-line installer fetches the CLI + deacon
-archive and its checksum. Windows may also install a pinned, hash-verified
-ffmpeg build for optional camera capture; macOS/Linux print the package-manager
-command instead. Memory and local speech models download only when first used.
-There is no telemetry.
+**What else gets downloaded.** On Windows the script may add ffmpeg for camera capture, checked against a fixed hash. On
+macOS and Linux it prints the command to install ffmpeg instead. The models for memory and speech download the first time
+you use them. Regent also asks GitHub now and then whether there is a newer version; set `REGENT_NO_UPDATE_CHECK=1` to stop
+that.
 
-**Uninstall the matching install type:**
+**Update.** `regent update` shows whether there is a newer version, `regent update --apply` installs it, and
+`regent update --rollback` goes back. If you used Regent Setup, the App offers the new version instead.
+
+### Uninstall
 
 ```bash
 # macOS/Linux one-line install
@@ -114,63 +135,64 @@ irm https://raw.githubusercontent.com/Regent33/Regent/main/scripts/uninstall.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -Command "iex (irm 'https://raw.githubusercontent.com/Regent33/Regent/main/scripts/uninstall.ps1')"
 ```
 
-These keep config, keys, sessions, and memory unless purge is explicitly set.
-For the GUI app, use **Installed apps → Regent → Uninstall** (or rerun Linux
-Setup); that removes the app, CLI/deacon payload, shortcuts, PATH entry, and
-deacon pin while preserving user data.
+Your settings, keys, chats and memory stay unless you ask the script to purge them. If you used Regent Setup, uninstall
+from **Installed apps** on Windows, or run Setup again on Linux.
 
-## Getting Started
+## First steps
 
 ```bash
-regent                  # interactive CLI — start a conversation
-regent call             # live voice call (camera + screen vision)
-regent code "<task>"    # plan → edit → test → revert-if-broken coding
-regent model            # choose your LLM provider and model
-regent cron add …       # schedule automations in natural language
-regent gateway          # start the messaging gateway (Telegram etc.)
-regent migrate hermes   # import an existing Hermes install (skills & more)
-regent doctor           # diagnose exact provider/key routing and install health
-regent help             # everything else
+regent                       # start a chat
+regent model                 # see or change the AI model
+regent code "<task>"         # plan, edit, test, and put it back if the tests fail
+regent library add <file>    # add a file or link to your library
+regent cron add --help       # run something on a schedule
+regent gateway --help        # connect Telegram, Slack and other chat apps
+regent doctor                # find out what is wrong
+regent help                  # everything else
 ```
 
-Every command also works inside chat as `/command`.
-
-Use `/with <provider>/<model> <task>` for a one-turn model override without
-changing the app's main model.
+Most commands also work inside a chat with a slash in front, such as `/status`. To use another model for one message, write
+`/with <provider>/<model> <task>`.
 
 ## Documentation
 
-All documentation lives in [docs/](docs/README.md):
+The [docs folder](docs/README.md) has an index. The pages people need most:
 
-| Section | What's covered |
+| Page | What it answers |
 |---|---|
-| [Quickstart](docs/QUICKSTART.md) | install → provider → chat → platforms → sandboxing |
-| [Commands](docs/reference/commands.md) | every command, annotated |
-| [Environment variables](docs/reference/env-vars.md) | every knob, reconciled against the code |
-| [Development](docs/development/README.md) | building & testing per toolchain and OS |
-| [Architecture decisions](docs/adr/) | Why things are the way they are |
-| [Changelog](docs/changelogs/CHANGELOG.md) | what changed, when, and how it was verified |
+| [Quickstart](docs/QUICKSTART.md) | How do I install it, choose a model and connect my chat apps? |
+| [Project overview](docs/PROJECT-OVERVIEW.md) | What is Regent, in five minutes? |
+| [Architecture](docs/architecture-design/README.md) | How does it work inside? |
+| [Commands](docs/reference/commands.md) | Which commands are there? |
+| [Environment variables](docs/reference/env-vars.md) | Which settings can I change from outside? |
+| [Security attacks](docs/reference/security-attacks.md) | What stops known attacks, and what doesn't? |
+| [Changelog](docs/changelogs/CHANGELOG.md) | What changed, and how was it checked? |
 
-## Migrating from Hermes or OpenClaw
+## Security
+
+An assistant that can run commands needs limits. Regent asks before dangerous steps, runs commands in a sandbox, and
+treats web pages, emails and files from others as text, not as orders. `regent security` shows what is on and what isn't.
+
+The [security policy](SECURITY.md) says how to report a problem privately, what protects you, and what Regent can't
+promise yet.
+
+## Coming from Hermes or OpenClaw
 
 ```bash
-regent migrate hermes/openclaw     # dry-run by default — shows what would be imported
-regent migrate hermes --apply
+regent migrate hermes            # shows what would be imported; changes nothing
+regent migrate hermes --apply    # imports it (or: regent migrate openclaw)
 ```
 
-Skills import today (agentskills.io format copies as-is); the source install is never
-touched, and existing Regent skills are never overwritten.
+Skills are imported. Your old install isn't changed, and a skill you already have in Regent isn't overwritten.
 
 ## Community
 
-Join the [Discord](https://discord.gg/dM3ZjUbgHs) — help, showcase what you built,
-bug reports, and dev logs as things ship.
+[Discord](https://discord.gg/dM3ZjUbgHs) is the place for help, bug reports and showing what you built.
 
 ## Contributing
 
-Contributions are welcome — see the [Contributing Guide](contributions/README.md) for
-setup, code style (domain/application/infra layering), the ADR process, and what goes
-where. Small, verified, atomic PRs merge fast.
+Contributions are welcome. The [contributing guide](contributions/README.md) covers the setup, the code style and how to
+propose a decision. Small changes that come with a test are merged fastest.
 
 ## License
 

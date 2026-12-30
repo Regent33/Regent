@@ -22,13 +22,15 @@ export interface TargetInfo {
    * origin isn't a secure context, so `navigator.clipboard` can be missing —
    * Paste is then shown disabled rather than silently absent. */
   readonly canPaste: boolean;
+  /** False where words can't be taken out again: a terminal. */
+  readonly canCut?: boolean;
 }
 
 export function menuForTarget(target: TargetInfo): readonly MenuItem[] {
   return [
     // Cut removes text, so it needs both a selection and somewhere to remove
     // it FROM — selected chat output can be copied but not cut.
-    { id: 'cut', enabled: target.editable && target.hasSelection },
+    { id: 'cut', enabled: target.editable && target.hasSelection && target.canCut !== false },
     { id: 'copy', enabled: target.hasSelection },
     { id: 'paste', enabled: target.editable && target.canPaste },
     { id: 'selectAll', enabled: true },

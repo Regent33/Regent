@@ -157,7 +157,7 @@ fn run_test_from_custom() -> Result<(), OcrError> {
         "./models/ch_PP-OCRv5_mobile_det.onnx",
         "./models/ch_ppocr_mobile_v2.0_cls_infer.onnx",
         "./models/ch_PP-OCRv5_rec_mobile_infer.onnx",
-        // ort rc.12: fold Error<SessionBuilder> to Error<()>.
+        // ort: fold Error<SessionBuilder> to Error<()>.
         |builder| -> Result<ort::session::builder::SessionBuilder, ort::Error> {
             let builder = builder
                 .with_inter_threads(2)

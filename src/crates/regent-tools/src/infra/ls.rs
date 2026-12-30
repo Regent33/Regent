@@ -35,13 +35,11 @@ pub struct LsTool;
 #[async_trait]
 impl ToolExecutor for LsTool {
     async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
-        let dir = match args.get("path").and_then(Value::as_str) {
-            Some(p) => match ctx.resolve(p) {
-                Ok(resolved) => resolved,
-                Err(error) => return Ok(tool_error_json(error.to_string())),
-            },
-            None => ctx.cwd.clone(),
+        let dir = match ctx.resolve(args.get("path").and_then(Value::as_str).unwrap_or(".")) {
+            Ok(resolved) => resolved,
+            Err(error) => return Ok(tool_error_json(error.to_string())),
         };
+        let seal = ctx.seal();
         let mut rd = match tokio::fs::read_dir(&dir).await {
             Ok(rd) => rd,
             Err(error) => {
@@ -54,6 +52,10 @@ impl ToolExecutor for LsTool {
         let mut entries: Vec<(bool, String, u64)> = Vec::new(); // (is_dir, name, size)
         let mut truncated = false;
         while let Ok(Some(entry)) = rd.next_entry().await {
+            // What `resolve` refuses is not listed, nor counted (critic C1).
+            if seal.as_ref().is_some_and(|s| s.refuses(&entry.path())) {
+                continue;
+            }
             if entries.len() >= MAX_ENTRIES {
                 truncated = true;
                 break;

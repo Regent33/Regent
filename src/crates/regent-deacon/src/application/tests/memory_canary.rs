@@ -180,7 +180,7 @@ fn against_a_real_corpus_the_block_covers_retrieval_and_nothing_is_added() {
         .add_entry(MemoryTarget::Memory, "owner runs Windows with PowerShell")
         .unwrap();
     graph
-        .add_entry(MemoryTarget::User, "the owner is called Ralph")
+        .add_entry(MemoryTarget::User, "the owner is called Ada")
         .unwrap();
 
     let block = graph.render_prompt_block().unwrap();

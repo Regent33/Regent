@@ -1,64 +1,83 @@
 # Contributing to Regent
 
-Contributions land as small, verified, atomic changes. This page is the whole process.
+This page shows how to set up, where to put your change, and how to send it.
 
-## Ground rules
+```mermaid
+flowchart LR
+    fork["Fork and make a branch"] --> change["One small change, with a test"]
+    change --> checks["Run the checks"]
+    checks --> log["Add a changelog entry"]
+    log --> pr["Open a pull request"]
+```
 
-1. **One atomic change per commit** — the smallest complete, working unit (one fix, one
-   feature slice), with its tests in the same commit.
-2. **Conventional Commits** — `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, scoped when
-   useful (`feat(cron): …`). Never force-push shared branches; never commit secrets
-   (history is forever).
-3. **Green before merge** — the crates you touched pass `cargo test -p <crate>` (plus
-   `cargo clippy`), and CLI changes pass `tsc`, `biome`, and `bun test`. A lint pass alone
-   is not verification.
-4. **Never weaken a test to make it pass.** A failing test means fix the code — unless the
-   test itself is provably wrong, in which case say so in the commit body.
-5. **Decisions get ADRs** — anything that constrains future work (a library, a schema, a
-   protocol) gets a ≤15-line record in `docs/adr/`, and `docs/changelogs/CHANGELOG.md` gets a dated
-   entry saying what changed and how it was verified.
+## Set up
 
-## Setup
-
-Prereqs and build steps are in the [root README](../README.md#quick-install) (Windows/macOS/Linux).
-TL;DR: Rust 1.96+ (pinned by `rust-toolchain.toml`), Bun 1.x, and — only for the voice
-server — LLVM/libclang.
+You need Rust, Bun 1.x and Git. The right Rust version (1.101.0) installs itself, because
+`rust-toolchain.toml` names it.
 
 ```bash
-cargo build --workspace                  # everything (voice server needs LLVM)
-cargo test  --workspace                  # full suite
+cargo build -p regent-deacon             # the engine
 cd src/regent-cli
 bun install
-bun run typecheck; bun run lint; bun test
-bun run install-cli                      # optional: put your dev `regent` on PATH
+bun run install-cli                      # puts your own `regent` on your PATH
 ```
+
+The [developer guides](../docs/development/README.md) cover the App, the voice server and common
+build errors.
+
+## Run the checks
+
+Run the ones for the part you changed. GitHub runs all of them on your pull request.
+
+| You changed | Run |
+|---|---|
+| Rust | `cargo fmt --all -- --check`, `cargo clippy --workspace --exclude regent-voice-server --all-targets`, `cargo test -p <crate>` |
+| The terminal app | In `src/regent-cli`: `bun run typecheck`, `bun run lint`, `bun run compile`, `bun test` |
+| The App | In `src/regent-app/Desktop`: see [the App guide](../docs/development/desktop.md) |
+| A key or a version number | `python scripts/tests/verify-key-catalog.py`, `python scripts/tests/verify-versions.py` |
+
+## Rules
+
+1. **One change per commit.** The smallest piece that works, together with its test.
+2. **Name commits like this:** `feat(cron): …`, `fix: …`, `docs: …`, `test: …` or `refactor: …`
+   ([Conventional Commits](https://www.conventionalcommits.org/)).
+3. **Never weaken a test to make it pass.** If the test itself is wrong, explain why in the commit.
+4. **Never commit a key.** Git keeps it forever.
+5. **Keep files short.** Aim for 200 lines, 250 at most.
+6. **Write down big decisions.** A new library, a database change or a new protocol gets a short note
+   in `docs/adr/`.
+7. **Add a changelog entry.** Say what changed and how you checked it, in
+   [docs/changelogs/CHANGELOG.md](../docs/changelogs/CHANGELOG.md).
 
 ## Where things go
 
-| You're adding… | It goes in… |
+Rust paths start at `src/crates/`.
+
+| You're adding | Where |
 |---|---|
-| A tool the agent can call | `regent-tools/src/infra/<tool>.rs` + register in `application/registry.rs` (definition = what the model sees; executor = what runs). Rare/heavy tools also join the `tools.deferred` default list |
-| A chat platform | `regent-deacon/src/infra/webhook.rs` registry entry + an adapter next to the existing 17 (`verify_request` → parse → reply). Add its secrets to `regent keys`'s MANAGED lists (TS + Rust) and the QUICKSTART matrix |
-| A model provider | `regent-providers` (OpenAI-compatible hosts are usually just a base URL in `regent-deacon`'s `provider_factory.rs`) |
-| An agent behavior/prompt change | `regent-agent/src/domain/prompts.rs` — keep the cached prefix byte-stable; run the memory/eval tests |
-| A CLI command | `src/regent-cli/src/features/<feature>/cli/` + router + `help.ts` (help is generated from one map) |
-| A bundled skill | `regent-skills/skills/<name>/SKILL.md` + the `BUNDLED_RAW` `include_str!` list in `regent-skills/src/infra/bundled.rs` — compiled in, always available; a user skill directory with the same name overrides it. |
-| Docs | `docs/` per the [folder map](../docs/README.md#folder-map); user-visible changes also update `docs/changelogs/CHANGELOG.md` |
+| A tool for the agent | A file in `regent-tools/src/infra/`, registered in `regent-tools/src/application/registry.rs`. If it's rarely used, add it to the `tools.deferred` default list. |
+| A chat service | An adapter in `regent-gateway/src/infra/platforms/`, an entry in `regent-deacon/src/infra/webhook/registry.rs`, and one in `src/shared/contracts/gatewayPlatforms.ts` |
+| A key | Both key lists: `regent-tools/src/infra/key_tool/catalog.rs` and its TypeScript copy. `verify-key-catalog.py` tells you if they differ. |
+| A model provider | `regent-providers/src/provider_kind/` and `factory.rs` |
+| A change to the agent's instructions | `regent-agent/src/domain/prompts/`. Keep the start of the prompt the same between turns, or caching stops working. |
+| A terminal command | `src/regent-cli/src/features/<feature>/cli/`, the router in `src/app/cli/`, and an entry in `src/app/config/commands/` |
+| A built-in skill | `regent-skills/skills/<name>/SKILL.md`, and the list in `regent-skills/src/infra/bundled/table.rs` |
+| A page | [docs/](../docs/README.md) |
 
-**Architecture invariants** (enforced in review): every crate keeps
-`domain / application / infra` layering with dependencies pointing inward; tools never
-bypass domain logic; retrieved/web content is data, never instructions; secrets never
-reach logs (the redacting writer) or `config.yaml`.
+Three rules for the code itself:
 
-## Sending a contribution
+- Each crate has `domain`, `application` and `infra` folders. `domain` holds the rules and never
+  imports the other two.
+- Text from web pages, files and messages is information. It is never an order for Regent.
+- Keys never go into logs or `config.yaml`.
 
-Fork → branch (`feat/<slug>`) → atomic commits → open a PR describing **what changed,
-why, and the exact commands that verified it** (paste the test summary). Small PRs merge
-fast; a PR that mixes refactors with features will be asked to split.
+## Send it
 
-Drop larger proposals as a design doc in `docs/proposal/` first (see existing ones for the
-shape) — agreeing on the plan before the code saves everyone a rewrite.
+Open a pull request that says what changed, why, and which commands you ran to check it. Paste the
+end of the test output. Keep refactoring and new features in separate pull requests.
 
-This folder (`contributions/`) also hosts contributed assets that aren't code —
-benchmarks, eval sets, platform configs, skill packs. Add a subfolder with a README
-saying what it is and how it was produced.
+For something big, open a pull request with a short plan in `docs/plans/` first. Then we can agree
+before you write the code.
+
+You can also share things that aren't code, such as test sets or skill packs. Put them in a folder
+here in `contributions/`, with a README that says what they are and how you made them.

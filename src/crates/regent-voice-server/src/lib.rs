@@ -1,7 +1,6 @@
-//! regent-voice-server — the local speech server (Rust port of
-//! `python-voice-server`): OpenAI-compatible `/v1/audio/*` endpoints plus the
-//! hands-free browser call at `/call`, backed by the full agent deacon over
-//! stdio JSON-RPC.
+//! regent-voice-server — the local speech server: OpenAI-compatible
+//! `/v1/audio/*` endpoints plus the App's calls under `/call/`, backed by the
+//! full agent deacon over stdio JSON-RPC.
 //!
 //! Layout per ADR-007: `domain/` holds the pure turn logic (text sanitizers,
 //! sentence streaming, RPC line routing); `application/` the turn pipeline;
