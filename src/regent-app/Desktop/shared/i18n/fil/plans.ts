@@ -10,9 +10,6 @@ export const plans = {
   usage: 'Tingnan ang nagamit',
   signOut: 'Mag-sign out',
   using: 'Ginagamit mo ang ChatGPT plan mo.',
-  claude: 'Hindi pinapayagan ng Anthropic ang ibang app na mag-sign in gamit ang plan. Pero may buwanang credit para sa API key ang mga plan na Max, Ultra at Team. Kunin ito, tapos idagdag ang key sa Anthropic sa ibaba.',
-  google: 'Hindi rin pinapayagan ng Google ang ibang app na mag-sign in. Pero may buwanang credit para sa API key ang mga plan na AI Pro at Ultra. Kunin ito, tapos idagdag ang key sa Google Gemini sa ibaba.',
   others: 'Ibang plan',
   othersHint: 'May sariling key ang bawat isa sa mga ito. Gumagana ang mga plan ng MiniMax at Ollama gamit ang karaniwan nilang key, sa ilalim ng Mga LLM provider.',
-  how: 'Paano ito kunin',
 };

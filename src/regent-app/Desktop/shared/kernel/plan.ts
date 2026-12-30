@@ -1,8 +1,6 @@
 // A ChatGPT plan as a provider: how it stands (`chatgpt.status`), and the pages
 // it is looked after on.
 export const USAGE = 'https://chatgpt.com/settings/usage';
-export const CLAUDE_CREDIT = 'https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans';
-export const GOOGLE_CREDIT = 'https://aistudio.google.com/docs/google-ai-plans';
 
 export interface Plan {
   readonly signedIn: boolean;

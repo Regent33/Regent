@@ -17,6 +17,7 @@ In the version after `20261230b`.
   and until the others were done the install line found a newest version without its files.
 - **Settings, API keys: "Your subscriptions" folds,** and the keys of OpenCode Go, Alibaba, Xiaomi and StepFun stand in it
   under "Other plans". They were at the end of a list of 32 providers. What you fold stays folded until Regent is closed.
+  Claude and Google no longer stand there: neither lets another app use a plan. Their keys work as before.
 - **"Try again" stands under the steps,** at the right end. It was pressed into the corner of their card.
 - **`main` on GitHub is protected.** It can't be deleted or rewritten, and takes only what has passed every check. Nobody
   can change Regent's constitution there: a check of its own compares it with a fingerprint outside the code
@@ -25,6 +26,8 @@ In the version after `20261230b`.
   that had too many rights) and two in the App and the terminal are fixed. The others are made-up keys in tests, and
   messages that Regent proves genuine before he reads them. Looking for more found three known holes in packages of the
   App and Setup on Linux (`zbus`, `zvariant`). They are updated, and GitHub now checks those two package lists as well.
+- **A program with a wrong description can't crash Regent.** He read as many letters as the program said its name has, also
+  past the end. Found by GitHub's scan of the new code, the one real find among 72.
 
 ## 2026-12-30 — What two first-time users stumbled over
 

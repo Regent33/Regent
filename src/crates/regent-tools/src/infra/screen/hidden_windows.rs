@@ -115,34 +115,66 @@ fn about(program: &Path) -> String {
 fn description(program: &Path) -> Option<String> {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let file = wide(&program.to_string_lossy());
-    // SAFETY: `block` is as large as the first call says it must be and
-    // outlives every pointer into it; each length is checked before it is read.
-    unsafe {
+    // SAFETY: `block` is as large as the first call says it must be.
+    let block = unsafe {
         let size = GetFileVersionInfoSizeW(file.as_ptr(), std::ptr::null_mut());
-        if size == 0 {
-            return None;
-        }
         let mut block = vec![0u8; size as usize];
-        if GetFileVersionInfoW(file.as_ptr(), 0, size, block.as_mut_ptr().cast()) == 0 {
+        if size == 0 || GetFileVersionInfoW(file.as_ptr(), 0, size, block.as_mut_ptr().cast()) == 0
+        {
             return None;
         }
-        let query = |path: &str| {
-            let (mut out, mut len) = (std::ptr::null(), 0u32);
-            let path = wide(path);
-            let ok = VerQueryValueW(block.as_ptr().cast(), path.as_ptr(), &mut out, &mut len);
-            (ok != 0 && !out.is_null() && len > 0).then_some((out, len))
-        };
-        let (languages, bytes) = query("\\VarFileInfo\\Translation")?;
-        if bytes < 4 {
-            return None;
+        block
+    };
+    // The part of `block` that `path` names, and the length the program gives it.
+    let query = |path: &str| {
+        let (mut out, mut len) = (std::ptr::null(), 0u32);
+        let path = wide(path);
+        // SAFETY: `block` holds what GetFileVersionInfoW wrote, `path` ends in 0.
+        let ok =
+            unsafe { VerQueryValueW(block.as_ptr().cast(), path.as_ptr(), &mut out, &mut len) };
+        let at = (out as usize).checked_sub(block.as_ptr() as usize)?;
+        (ok != 0 && len > 0).then_some((block.get(at..)?, len as usize))
+    };
+    let (languages, _) = query("\\VarFileInfo\\Translation")?;
+    let [a, b, c, d] = *languages.first_chunk::<4>()?;
+    let (language, page) = (u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d]));
+    let path = format!("\\StringFileInfo\\{language:04x}{page:04x}\\FileDescription");
+    let (text, letters) = query(&path)?;
+    Some(words(text, letters))
+}
+
+/// The text at the start of `rest`, up to its end. The length is the program's
+/// own word: some give one past the end, into the next field ("NVIDIA App\0\0 8
+/// FileVer"), and a hostile one could name far more than there is.
+fn words(rest: &[u8], letters: usize) -> String {
+    let (pairs, _) = rest.as_chunks::<2>();
+    let text = pairs
+        .iter()
+        .take(letters)
+        .map(|pair| u16::from_le_bytes(*pair));
+    let text: Vec<u16> = text.take_while(|letter| *letter != 0).collect();
+    String::from_utf16_lossy(&text).trim().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_programs_word_on_its_length_is_not_taken() {
+        let bytes: Vec<u8> = ("Paint\0\08 FileVer".encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        for letters in [6, 17, 65_535, usize::MAX] {
+            assert_eq!(words(&bytes, letters), "Paint", "{letters}");
         }
-        let [language, page] = languages.cast::<[u16; 2]>().read_unaligned();
-        let path = format!("\\StringFileInfo\\{language:04x}{page:04x}\\FileDescription");
-        let (text, letters) = query(&path)?;
-        let text = std::slice::from_raw_parts(text.cast::<u16>(), letters as usize);
-        // Some programs give a length past the end, into the next field:
-        // "NVIDIA App\0\0 8 FileVer".
-        let text = text.split(|letter| *letter == 0).next().unwrap_or_default();
-        Some(String::from_utf16_lossy(text).trim().to_owned())
+        assert_eq!(words(&bytes[..6], usize::MAX), "Pai", "no end in sight");
+    }
+
+    #[test]
+    fn a_real_program_says_what_it_is() {
+        let known = Path::new("C:\\Windows\\System32\\cmd.exe");
+        assert!(description(known).is_some_and(|name| !name.is_empty()));
+        assert_eq!(description(Path::new("C:\\no\\such.exe")), None);
     }
 }

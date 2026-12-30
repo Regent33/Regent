@@ -10,9 +10,6 @@ export const plans = {
   usage: 'Gestionar el uso',
   signOut: 'Cerrar sesión',
   using: 'Estás usando tu plan de ChatGPT.',
-  claude: 'Anthropic no permite que otras aplicaciones inicien sesión con un plan. Los planes Max, Ultra y Team sí incluyen crédito mensual para una clave de API. Actívalo y añade la clave en Anthropic, más abajo.',
-  google: 'Google tampoco lo permite. Los planes AI Pro y Ultra sí incluyen crédito mensual para una clave de API. Actívalo y añade la clave en Google Gemini, más abajo.',
   others: 'Otros planes',
   othersHint: 'Cada uno trae su propia clave. Los planes de MiniMax y Ollama funcionan con su clave habitual, en Proveedores de LLM.',
-  how: 'Cómo activarlo',
 };

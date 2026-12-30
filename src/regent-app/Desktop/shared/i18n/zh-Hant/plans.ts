@@ -10,9 +10,6 @@ export const plans = {
   usage: '管理用量',
   signOut: '登出',
   using: '正在使用你的 ChatGPT 方案。',
-  claude: 'Anthropic 不允許其他應用程式用方案登入。不過 Max、Ultra 和 Team 方案每月附帶 API 金鑰額度。領取後，把金鑰加到下方的 Anthropic。',
-  google: 'Google 也不允許。不過 AI Pro 和 Ultra 方案每月附帶 API 金鑰額度。領取後，把金鑰加到下方的 Google Gemini。',
   others: '其他方案',
   othersHint: '每個方案都附有自己的金鑰。MiniMax 和 Ollama 的方案使用其一般金鑰，位於「LLM 供應商」下。',
-  how: '如何領取',
 };

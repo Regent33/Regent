@@ -10,9 +10,6 @@ export const plans = {
   usage: 'Nutzung verwalten',
   signOut: 'Abmelden',
   using: 'Du nutzt dein ChatGPT-Abo.',
-  claude: 'Anthropic erlaubt anderen Apps keine Anmeldung mit einem Abo. Max, Ultra und Team enthalten aber monatliches Guthaben für einen API-Schlüssel. Hol es dir und trag den Schlüssel unten bei Anthropic ein.',
-  google: 'Auch Google erlaubt das nicht. AI Pro und Ultra enthalten aber monatliches Guthaben für einen API-Schlüssel. Hol es dir und trag den Schlüssel unten bei Google Gemini ein.',
   others: 'Andere Abos',
   othersHint: 'Zu jedem davon gehört ein eigener Schlüssel. Die Abos von MiniMax und Ollama laufen mit ihrem üblichen Schlüssel, unter LLM-Anbieter.',
-  how: 'So geht es',
 };

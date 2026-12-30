@@ -1,4 +1,4 @@
-// Settings, API keys: subscriptions, signed in to or with credit for a key.
+// Settings, API keys: subscriptions, signed in to or with a key of their own.
 export const plans = {
   title: 'Your subscriptions',
   /** The provider, in lists of providers. */
@@ -12,9 +12,6 @@ export const plans = {
   usage: 'Manage usage',
   signOut: 'Sign out',
   using: 'You are using your ChatGPT plan.',
-  claude: "Anthropic doesn't let other apps sign in with a plan. Max, Ultra and Team plans do include monthly credit for an API key. Claim it, then add the key under Anthropic below.",
-  google: "Google doesn't let other apps sign in either. AI Pro and Ultra plans do include monthly credit for an API key. Claim it, then add the key under Google Gemini below.",
   others: 'Other plans',
   othersHint: 'Each of these comes with a key of its own. The plans of MiniMax and Ollama work with their usual key, under LLM providers.',
-  how: 'How to claim it',
 } as const;
