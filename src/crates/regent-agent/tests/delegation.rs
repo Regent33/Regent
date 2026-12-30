@@ -4,13 +4,13 @@
 
 use async_trait::async_trait;
 use or_core::TokenUsage;
-use regent_agent::{DelegateTool, DelegationConfig};
+use regent_agent::{DelegateTool, DelegationConfig, Swarm};
 use regent_kernel::{ChatMessage, Role, ToolCall};
 use regent_providers::{ChatProvider, ChatRequest, ChatResponse, ProviderError};
 use regent_store::Store;
 use regent_tools::{DenyAll, ToolCatalog, ToolContext};
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 /// Responds based on the request's last user message — deterministic under
 /// concurrency (a pop-in-order script would race across parallel children).
@@ -44,6 +44,10 @@ impl ChatProvider for ContentKeyed {
     }
 }
 
+fn swarm(agents: usize) -> Arc<RwLock<Swarm>> {
+    Arc::new(RwLock::new(Swarm { on: false, agents }))
+}
+
 fn catalog_with_delegation(store: &Arc<Store>) -> Arc<ToolCatalog> {
     let mut catalog = ToolCatalog::new();
     DelegateTool::new(
@@ -51,7 +55,7 @@ fn catalog_with_delegation(store: &Arc<Store>) -> Arc<ToolCatalog> {
         Arc::clone(store),
         Arc::new(ToolCatalog::new()), // leaf catalog: no delegate, no memory
         DelegationConfig {
-            max_concurrent: 2,
+            swarm: swarm(2),
             ..DelegationConfig::default()
         },
     )
@@ -191,7 +195,7 @@ async fn a_child_can_delegate_one_more_level() {
         Arc::clone(&store),
         Arc::new(ToolCatalog::new()), // empty leaf
         DelegationConfig {
-            max_concurrent: 2,
+            swarm: swarm(2),
             max_depth: 2,
             ..DelegationConfig::default()
         },

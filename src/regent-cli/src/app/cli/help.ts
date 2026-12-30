@@ -1,8 +1,9 @@
 import { EXIT } from "@app/cli/exit.ts";
+import { nearest } from "@app/cli/nearest.ts";
 import { err, out, printError } from "@app/cli/runtime.ts";
 // `regent version` and `regent help`.
 import { BRAND } from "@app/config/brand.ts";
-import { CLI_COMMAND_GROUPS, COMMANDS_BY_NAME } from "@app/config/commands.ts";
+import { CLI_COMMAND_GROUPS, CLI_COMMANDS, COMMANDS_BY_NAME } from "@app/config/commands.ts";
 import { style } from "@shared/ui/style.ts";
 
 export const CLI_VERSION = BRAND.version;
@@ -23,13 +24,16 @@ function helpLines(color: boolean): string[] {
   const dim = color ? style.grey : id<string>;
   const bold = color ? style.bold : id<string>;
   const lines: string[] = [
-    `${bold("regent")} — ${BRAND.tagline}`,
+    `${bold("regent")}: ${BRAND.tagline}`,
     "",
     head("Usage"),
-    "  regent [chat]            interactive chat (default)",
-    "  regent <command> [args]",
+    "  regent                   open a chat",
+    "  regent --continue        go on with your last chat",
+    '  regent ask "a question"  one answer, right here (it is kept with your chats)',
+    "  regent setup             choose who answers: a provider, a model, a key",
+    "  regent <command> [args]  one of the commands below; add --help for its options",
     "",
-    `${head("Commands")}  ${dim("— run from your shell as: regent <command> [args]")}`,
+    `${head("Commands")}`,
   ];
   for (const [group, names] of Object.entries(CLI_COMMAND_GROUPS)) {
     lines.push(grp(`  ${group}`));
@@ -39,16 +43,41 @@ function helpLines(color: boolean): string[] {
   }
   lines.push(
     "",
-    `${head("In chat")}  ${dim("— type these inside a session")}`,
+    `${head("In a chat")}`,
     `  ${"/help".padEnd(10)} ${dim("show this help")}`,
-    `  ${"/doctor".padEnd(10)} ${dim("check provider / model / API-key (diagnose 401s)")}`,
-    `  ${"/new".padEnd(10)} ${dim("clear the transcript (also /clear)")}`,
-    `  ${"/stop".padEnd(10)} ${dim("interrupt the running turn")}`,
-    `  ${"/approve".padEnd(10)} ${dim("approve a pending sensitive action (also /deny)")}`,
+    `  ${"/doctor".padEnd(10)} ${dim("find out why Regent doesn't answer")}`,
+    `  ${"/new".padEnd(10)} ${dim("start a new chat (also /clear)")}`,
+    `  ${"/resume".padEnd(10)} ${dim("open an earlier chat: pick one, or /resume its title")}`,
+    `  ${"/stop".padEnd(10)} ${dim("stop what Regent is doing (also Esc)")}`,
+    `  ${"/btw".padEnd(10)} ${dim("ask something else while Regent works")}`,
+    `  ${"/steer".padEnd(10)} ${dim("tell Regent something while he works")}`,
+    `  ${"/goal".padEnd(10)} ${dim("keep working until a goal is met: /goal all tests pass")}`,
+    `  ${"/subgoal".padEnd(10)} ${dim("add something to the goal while Regent works on it")}`,
+    `  ${"/plan".padEnd(10)} ${dim("read first and propose a plan; nothing changes yet")}`,
+    `  ${"/review".padEnd(10)} ${dim("an independent review of the changes, or of what you name")}`,
+    `  ${"/retry".padEnd(10)} ${dim("ask the last message again")}`,
+    `  ${"/undo".padEnd(10)} ${dim("Regent forgets the last turn (/undo 3: the last three)")}`,
+    `  ${"/copy".padEnd(10)} ${dim("copy Regent's last reply")}`,
+    `  ${"/diff".padEnd(10)} ${dim("what's changed in this folder (git)")}`,
+    `  ${"/rollback".padEnd(10)} ${dim("the files the last turn changed; /rollback yes puts them back")}`,
+    `  ${"/branch".padEnd(10)} ${dim("copy this chat, to try something else in the copy")}`,
+    `  ${"/worktree".padEnd(10)} ${dim("work in a folder of its own, on its own git branch")}`,
+    `  ${"/context".padEnd(10)} ${dim("how full this chat is, and what fills it")}`,
+    `  ${"/usage".padEnd(10)} ${dim("tokens and price: this chat, today, the last 7 days")}`,
+    `  ${"/focus".padEnd(10)} ${dim("hide Regent's steps (/timestamps: show when things were said)")}`,
+    `  ${"/thinking".padEnd(10)} ${dim("read what Regent thought (/thinking hide: don't show it)")}`,
+    `  ${"/approve".padEnd(10)} ${dim("say yes to what Regent asks (also /deny)")}`,
     `  ${"/quit".padEnd(10)} ${dim("leave Regent (also /exit)")}`,
-    dim("  …plus any command above, prefixed with / — e.g. /status, /kanban list, /soul, /persona"),
+    dim("  and any command above with a / in front: /status, /kanban list, /profile"),
     "",
-    dim("Global:  -p, --profile <name>  isolate state under a profile"),
+    `${head("In a message")}`,
+    `  ${"@file:path".padEnd(14)} ${dim('a file (quote a path with spaces: @file:"my notes.md")')}`,
+    `  ${"@folder:path".padEnd(14)} ${dim("a folder's listing")}`,
+    `  ${"@diff".padEnd(14)} ${dim("uncommitted changes (@staged: staged ones)")}`,
+    `  ${"@git:5".padEnd(14)} ${dim("the last 5 commits")}`,
+    `  ${"@url:https://…".padEnd(14)} ${dim("a web page's text")}`,
+    "",
+    dim("Everywhere:  --space <name>  use a separate Regent, with chats and settings of its own"),
   );
   return lines;
 }
@@ -59,24 +88,26 @@ export function helpText(): string {
 }
 
 /**
- * Print the full help. `write` picks the stream: stdout when help is what was
- * asked for, stderr when it accompanies a usage error.
+ * Print the full help.
  */
-export function printHelp(write: (s: string) => void = out): number {
-  write(helpLines(true).join("\n"));
+export function printHelp(): number {
+  out(helpLines(true).join("\n"));
   return 0;
 }
 
 /**
  * The unrecognised-invocation path. Diagnosing an option as an option matters:
  * reporting `--nosuchopt` as an "unknown command" sends the reader looking for
- * a subcommand that never existed. Everything goes to stderr — a failed
+ * a subcommand that never existed. Two lines, not the 90 of the full help,
+ * which pushed the mistake off the screen. Everything goes to stderr: a failed
  * invocation must leave stdout empty for whoever is reading the pipe.
  */
 export function printUnknown(command: string, isOption: boolean): number {
   printError(`${isOption ? "unknown option" : "unknown command"}: ${command}`);
-  err("");
-  printHelp(err);
+  const meant = isOption
+    ? nearest(command, ["--continue", "--help", "--version", "--space"])
+    : nearest(command, [...CLI_COMMANDS, "help"]);
+  err(`${meant ? `Did you mean \`regent ${meant}\`? ` : ""}\`regent help\` shows all commands.`);
   return EXIT.usage;
 }
 
@@ -88,17 +119,13 @@ export function printUnknown(command: string, isOption: boolean): number {
  */
 export function printCommandHelp(command: string): number {
   const spec = COMMANDS_BY_NAME[command];
-  if (!spec) {
-    out(style.bold(`regent ${command}`));
-    out(style.grey("Run `regent help` for the full command list."));
-    return 0;
-  }
+  if (!spec) return printUnknown(command, command.startsWith("-"));
   const pad = (rows: ReadonlyArray<readonly [string, string]>) => {
     const w = Math.max(...rows.map(([k]) => k.length));
     for (const [k, v] of rows) out(`  ${k.padEnd(w)}  ${style.grey(v)}`);
   };
 
-  out(`${style.bold(`regent ${spec.name}`)} — ${spec.summary}`);
+  out(`${style.bold(`regent ${spec.name}`)}: ${spec.summary}`);
   out("");
   out(style.heading("Usage"));
   for (const line of spec.usage ?? [`regent ${spec.name}`]) out(`  ${line}`);
@@ -120,6 +147,11 @@ export function printCommandHelp(command: string): number {
       ),
     );
   }
+  if (spec.exitCodes) {
+    out("");
+    out(style.heading("Exit codes"));
+    pad(spec.exitCodes);
+  }
   if (spec.examples) {
     out("");
     out(style.heading("Examples"));
@@ -127,7 +159,7 @@ export function printCommandHelp(command: string): number {
   }
   if (spec.needsDeacon) {
     out("");
-    out(style.grey("Needs a running deacon — `regent doctor` if it will not start."));
+    out(style.grey("If it doesn't work: `regent doctor`."));
   }
   if (spec.seeAlso)
     out(style.grey(`See also: ${spec.seeAlso.map((s) => `regent ${s}`).join(" · ")}`));

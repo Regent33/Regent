@@ -14,38 +14,41 @@
 //! past 200 lines because OpenRouter alone carries ~46 entries.
 
 use super::model::ProviderSpec;
+use super::model_lists::ProviderModels;
 use super::provider_kind::ProviderKind;
 
 /// Ollama's HOSTED catalog (ollama.com) — distinct from the local kind default
-/// (empty: only the machine knows its pulls). Verified against
-/// ollama.com/search?c=cloud on 2026-07-10. Applied when an `ollama`-kind
+/// (empty: only the machine knows its pulls). Checked 2026-12-30 against
+/// ollama.com's live /api/tags; models it no longer serves were dropped. Applied when an `ollama`-kind
 /// provider's base_url points at ollama.com.
 pub const OLLAMA_CLOUD_MODELS: &[&str] = &[
-    // Added 2026-09-07 from ollama.com/search?c=cloud: GLM-5.3 (08-14),
-    // GLM-5.3-Flash (08-26) and Kimi K3.
+    "glm-5.4",
+    "kimi-k3.1-pro",
+    "deepseek-v4.1-flash",
+    "deepseek-v4.1-flash:1214",
+    "deepseek-v4.1-flash:1017",
+    "mistral-large-4",
+    "minimax-m3.1-flash",
+    "mimo-v2.6-pro",
+    "mimo-v2.6-flash",
+    "muse-spark-open",
+    "hy4",
+    "inkling-2-small",
+    "ergo",
     "glm-5.3",
     "glm-5.3-flash",
-    "kimi-k3",
     "glm-5.2",
-    "glm-5.1",
-    "glm-5",
+    "kimi-k3",
     "kimi-k2.7-code",
     "kimi-k2.6",
-    "kimi-k2.5",
     "minimax-m3",
-    "minimax-m2.7",
-    "minimax-m2.5",
-    "deepseek-v4-pro",
-    "deepseek-v4-flash",
-    "qwen3.5",
-    "gemma4",
+    "deepseek-v4-pro:0813",
+    "nemotron-3.5-super",
     "nemotron-3-ultra",
     "nemotron-3-super",
-    "nemotron-3-nano",
+    "gemma4:31b",
     "gpt-oss:120b",
     "gpt-oss:20b",
-    "gemini-3-flash-preview",
-    "mistral-large-3",
 ];
 
 /// The same hosted models as runnable through a LOCAL daemon: ollama serves
@@ -54,18 +57,22 @@ pub const OLLAMA_CLOUD_MODELS: &[&str] = &[
 /// with nothing pulled still offers a pickable catalog (live pulled tags lead
 /// the list; "Custom…"/free-text always remains for anything else).
 pub const OLLAMA_LOCAL_CLOUD_TAGS: &[&str] = &[
+    "glm-5.4:cloud",
+    "kimi-k3.1-pro:cloud",
+    "deepseek-v4.1-flash:cloud",
+    "mistral-large-4:cloud",
+    "minimax-m3.1-flash:cloud",
+    "mimo-v2.6-pro:cloud",
+    "muse-spark-open:cloud",
     "glm-5.3:cloud",
     "glm-5.3-flash:cloud",
     "kimi-k3:cloud",
     "glm-5.2:cloud",
-    "glm-5.1:cloud",
     "kimi-k2.7-code:cloud",
     "kimi-k2.6:cloud",
     "minimax-m3:cloud",
-    "deepseek-v4-pro:cloud",
-    "deepseek-v4-flash:cloud",
-    "qwen3.5:cloud",
-    "gemma4:cloud",
+    "deepseek-v4-pro:0813-cloud",
+    "gemma4:31b-cloud",
     "gpt-oss:120b-cloud",
     "gpt-oss:20b-cloud",
 ];
@@ -94,6 +101,20 @@ impl ProviderSpec {
     #[must_use]
     pub fn offers(&self, model: &str) -> bool {
         self.models.iter().any(|m| m == model) || self.curated_defaults().contains(&model)
+    }
+
+    /// The id `<name>/<rest>` names on this provider, called `name`: the whole
+    /// spelling when any catalog offers it (NVIDIA serves `nvidia/nemotron-…`
+    /// whole, and the App shows it under that same label), else `rest`. The
+    /// one tie rule the config writer and the router share (critic I1).
+    #[must_use]
+    pub fn id_for(&self, name: &str, rest: &str) -> String {
+        let whole = format!("{name}/{rest}");
+        if self.offers(&whole) {
+            whole
+        } else {
+            rest.to_owned()
+        }
     }
 }
 

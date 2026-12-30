@@ -21,17 +21,25 @@ pub mod domain;
 // layer) · CAPABILITIES (command-surface reference).
 pub use domain::prompts::{
     CAPABILITIES, CODING_PROMPT, CONSTITUTIONAL_PROMPT, ConstitutionSection, EXPLORE_PROMPT,
-    SYSTEM_PROMPT, VISUAL_EXPLAINER, WRAP_UP_PROMPT, constitution_chunks, constitution_core,
-    constitution_sections, constitution_text, legacy_constitution_cores,
+    STUCK_PROMPT, SYSTEM_PROMPT, VISUAL_EXPLAINER, WRAP_UP_PROMPT, constitution_chunks,
+    constitution_core, constitution_sections, constitution_text, ends_a_turn,
+    legacy_constitution_cores,
 };
 
-pub use application::agent::{Agent, DeltaSink, TurnTimings};
+pub use application::agent::{
+    Agent, Back, ContextNotes, DeltaSink, EarlyTools, Heard, ProviderRefresh, Said, StepGate,
+    TurnTimings,
+};
 pub use application::board::{
     AgentReviewer, AgentTaskRunner, BoardDispatcher, ProviderResolver, ReviewVerdict, Reviewer,
     TaskOutcome, TaskRunner,
 };
-pub use application::cron_runner::AgentJobRunner;
 pub use application::delegation::{DelegateTool, DelegationConfig, delegate_definition};
 pub use application::mom::MomRunner;
 pub use application::review::ReviewSetup;
+pub use application::used;
+pub use domain::commands::rewrite_command;
 pub use domain::config::{AgentConfig, CompressionConfig};
+pub use domain::side_model::SideModel;
+pub use domain::swarm::{MOST_AGENTS, Swarm};
+pub use domain::work_commands::{goal_continue, goal_in, goal_prompt};

@@ -17,7 +17,8 @@ import {
   type PanelTab,
   clampPanelHeight,
 } from '@/features/workspace/domain/panelModel';
-import { useDragSize } from '@/features/workspace/viewmodels/useDragSize';
+import { PillGlide } from '@/shared/ui/PillGlide';
+import { useDragSize } from '@/shared/ui/useDragSize';
 
 export interface BottomPanelProps {
   height: number;
@@ -64,7 +65,7 @@ export function BottomPanel({
   return (
     <section
       aria-label={s.title}
-      className="relative flex shrink-0 flex-col border-t border-stroke-tertiary bg-bg"
+      className="relative mx-2 mt-2 flex shrink-0 flex-col overflow-hidden rounded-[10px] bg-paper shadow-[0_0_0_1px_var(--stroke-tertiary)]"
       style={{ height: `${clampPanelHeight(drag.size, available)}px` }}
     >
       {/* Top-edge drag handle. Its own row so it never overlaps the tab
@@ -73,25 +74,26 @@ export function BottomPanel({
       <div
         role="separator"
         aria-orientation="horizontal"
-        className="absolute inset-x-0 -top-0.5 z-10 h-1 cursor-row-resize hover:bg-accent/40"
+        className="absolute inset-x-0 top-0 z-10 h-1 cursor-row-resize hover:bg-accent/40"
         {...drag.handleProps}
       />
 
       <div
         role="tablist"
         aria-label={s.title}
-        className="flex items-center gap-0.5 border-b border-stroke-tertiary px-1.5 py-1"
+        className="relative flex items-center gap-0.5 px-1.5 pt-1.5 pb-1"
       >
+        <PillGlide on={tab} className="rounded-md bg-well" />
         {PANEL_TABS.map((name) => (
           <button
             key={name}
             type="button"
             role="tab"
             aria-selected={tab === name}
-            className={`rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wide ${
+            className={`relative cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-xs transition-[color,scale] duration-150 active:scale-[0.97] ${
               tab === name
-                ? 'bg-hover text-text-primary'
-                : 'text-text-tertiary hover:text-text-secondary'
+                ? 'font-[550] text-text-primary'
+                : 'text-text-secondary hover:bg-hover hover:text-text-primary'
             }`}
             onClick={() => setTab(name)}
           >
@@ -115,7 +117,7 @@ export function BottomPanel({
           className={`${name === tab ? 'flex' : 'hidden'} min-h-0 flex-1 flex-col overflow-auto`}
         >
           {children?.(name, name === tab) ?? (
-            <p className="p-3 text-[12px] text-text-tertiary">{s.comingSoon[name]}</p>
+            <p className="p-3 text-xs text-text-tertiary">{s.comingSoon[name]}</p>
           )}
         </div>
       ))}

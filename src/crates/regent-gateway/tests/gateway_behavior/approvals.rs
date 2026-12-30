@@ -34,9 +34,7 @@ impl ConversationHandler for ApprovalGatedHandler {
         {
             ApprovalDecision::Approve => Ok("ran the dangerous command".into()),
             // Gateway chat approvals are yes/no; feedback denials read the same.
-            ApprovalDecision::Deny | ApprovalDecision::DenyWithFeedback(_) => {
-                Ok("refused: not approved".into())
-            }
+            _ => Ok("refused: not approved".into()),
         }
     }
 

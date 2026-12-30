@@ -147,11 +147,18 @@ function parseIndices(question: Question, text: string): string[] | undefined {
   return ids;
 }
 
-const YES = new Set(["y", "yes", "yeah", "yep", "ok", "okay", "sure", "1", "true"]);
+const YES = new Set(
+  "y,yes,yeah,yep,yup,ok,okay,sure,go ahead,do it,allow,allow it,1,true".split(","),
+);
 const NO = new Set(["n", "no", "nope", "nah", "2", "false"]);
 
-function affirmative(text: string): boolean | undefined {
-  const word = text.trim().toLowerCase();
+/** Yes, no, or neither. More than a plain word ("yes, but not that one") is neither. */
+export function affirmative(text: string): boolean | undefined {
+  const word = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!]+$/, "")
+    .replace(/,? (please|thanks|thank you)$/, "");
   if (YES.has(word)) return true;
   if (NO.has(word)) return false;
   return undefined;

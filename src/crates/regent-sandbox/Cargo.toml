@@ -1,0 +1,61 @@
+[package]
+name = "regent-sandbox"
+description = "Sandbox policy, tier choice and the allow-only network proxy every sandbox tier routes through (Part H)."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+serde.workspace = true
+# The Windows tier's grant journal (`$REGENT_HOME/sandbox/grants.json`).
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+# A protected path put back, or not, is logged as well as told to the model.
+tracing.workspace = true
+
+# The Windows default tier (Task 4): a restricted token, a Job Object and ACL
+# grants. Already in Cargo.lock at 0.61.2 through other crates: no new crate.
+[target.'cfg(windows)'.dependencies]
+# How Regent starts its own `git` and `cmd`. Windows only: the Linux guest
+# stays small, and that tier has a stricter search of its own.
+regent-kernel = { path = "../regent-kernel" }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    # The VM tier (V2): the hvsocket channel, a GUID per VM, and
+    # computecore.dll loaded at run time.
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Vhd",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Hypervisor",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+# The macOS and Linux tiers: kill a command's process group, and the Linux
+# bridge's prctl and waitpid. Already in Cargo.lock through tokio: no new crate.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+# Policy sections are read from config.yaml.
+serde_yaml.workspace = true
+tempfile.workspace = true
+
+# The VM tier's live tests list compute systems themselves, to prove a
+# stopped VM is gone.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_HostComputeSystem"] }

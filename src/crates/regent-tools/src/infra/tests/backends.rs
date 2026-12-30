@@ -61,3 +61,53 @@ fn backend_env_parsing() {
     );
     assert!(parse_backend("kubernetes:pod").is_err());
 }
+
+/// A command sees the environment, and none of the keys in it.
+#[tokio::test]
+async fn a_command_gets_no_keys() {
+    // SAFETY: names no other test reads, never removed.
+    unsafe {
+        std::env::set_var("CHILD_ENV_FIXTURE_PLAIN", "visible");
+        std::env::set_var("CHILD_ENV_FIXTURE_TOKEN", "a-key-of-regents");
+    }
+    let list = if cfg!(windows) {
+        "set CHILD_ENV_FIXTURE_"
+    } else {
+        "env | grep CHILD_ENV_FIXTURE_"
+    };
+    let out = LocalBackend
+        .run(list, &std::env::temp_dir(), Duration::from_secs(30))
+        .await
+        .unwrap();
+    assert!(out.stdout.contains("visible"), "{}", out.stdout);
+    assert!(!out.stdout.contains("a-key-of-regents"), "a key leaked");
+}
+
+/// Runs `command`, waits for it `patience` at most, and says whether what it
+/// started was still at work two seconds later (`late.txt`).
+#[cfg(windows)]
+async fn went_on(command: &str, patience: Duration) -> bool {
+    let dir = tempfile::tempdir().unwrap();
+    let run = LocalBackend.run(command, dir.path(), Duration::from_secs(30));
+    let _ = tokio::time::timeout(patience, run).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    dir.path().join("late.txt").exists()
+}
+
+/// Stop drops the command's future. The shell ended, and what it had started
+/// (a build, a server) went on by itself.
+#[cfg(windows)]
+#[tokio::test]
+async fn stop_ends_what_the_command_started_too() {
+    let command = "cmd /C \"ping -n 4 127.0.0.1 >nul & echo late> late.txt\"";
+    assert!(!went_on(command, Duration::from_secs(1)).await);
+}
+
+/// One that ended by itself may leave an app or a server open: as asked.
+#[cfg(windows)]
+#[tokio::test]
+async fn what_a_finished_command_left_open_stays_open() {
+    let command =
+        "start \"\" /b cmd /C \"ping -n 3 127.0.0.1 >nul & echo late> late.txt\" >nul 2>&1";
+    assert!(went_on(command, Duration::from_secs(20)).await);
+}

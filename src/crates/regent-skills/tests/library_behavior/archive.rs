@@ -1,7 +1,7 @@
 //! Archive/unarchive lifecycle: opt-out, restore, and archived visibility.
 
 use crate::library;
-use regent_skills::{FsSkillRepository, SkillError, SkillRepository, SkillState};
+use regent_skills::{FsSkillRepository, SkillError, SkillLibrary, SkillRepository, SkillState};
 
 #[test]
 fn archive_then_unarchive_restores_the_skill() {
@@ -57,4 +57,32 @@ fn archived_skill_is_still_viewable_by_name() {
 
     // A name that exists nowhere is still an honest miss.
     assert!(matches!(lib.view("ghost"), Err(SkillError::NotFound(_))));
+}
+
+/// "skill not found" was the answer for every skill that comes with Regent: they
+/// are compiled in, and only a folder could be archived.
+#[test]
+fn a_skill_that_came_with_regent_can_be_switched_off_and_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(dir.path());
+    let listed = |lib: &SkillLibrary| {
+        let all = lib.list().unwrap();
+        all.iter().any(|s| s.name == "humanizer")
+    };
+    assert!(listed(&lib) && !lib.is_off("humanizer"));
+
+    lib.archive("humanizer").unwrap();
+    assert!(!listed(&lib) && lib.is_off("humanizer"));
+    assert!(!lib.render_index().unwrap().contains("humanizer"));
+    let off = lib.list_archived().unwrap();
+    assert_eq!(
+        off.iter().map(|s| &*s.name).collect::<Vec<_>>(),
+        ["humanizer"]
+    );
+    // It stays off for the next start.
+    assert!(!listed(&library(dir.path())));
+
+    lib.unarchive("humanizer").unwrap();
+    assert!(listed(&lib) && lib.list_archived().unwrap().is_empty());
+    assert!(lib.unarchive("humanizer").is_err(), "it is on already");
 }

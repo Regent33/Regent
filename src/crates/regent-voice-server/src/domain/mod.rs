@@ -1,6 +1,14 @@
+pub mod all_said;
+pub mod continuation;
 pub mod fence;
+pub mod opening;
+pub mod pieces;
+pub mod proof;
 pub mod rpc;
 pub mod sentences;
 pub mod speakable;
+pub mod spoken_answer;
 pub mod vad;
+pub mod wake;
 pub mod wav;
+pub mod yes_no;

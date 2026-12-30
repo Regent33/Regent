@@ -5,10 +5,23 @@
 // bottom (`stickToBottom={false}`) — see ChatView's scroll tracking, which
 // also renders the floating scroll-to-bottom button.
 import { useEffect, useRef } from 'react';
-import { Loader } from '@/shared/ui/Loader';
+import { Wave } from '@/shared/ui/dots/Wave';
 import { MessageRow } from '@/shared/ui/MessageRow';
+import { StepsCard } from '@/shared/ui/StepsCard';
+import { TurnEnd, turnEnds } from '@/shared/ui/TurnEnd';
 import type { QuestionnaireAnswer } from '@/shared/kernel/questionnaire';
 import type { TranscriptItem } from '@/shared/kernel/transcript';
+
+/** What Regent did, step after step, stands together on one card. */
+function steps(items: readonly TranscriptItem[]): (readonly TranscriptItem[])[] {
+  const groups: TranscriptItem[][] = [];
+  for (const item of items) {
+    const before = groups.at(-1);
+    if (item.kind === 'tool' && before?.[0]?.kind === 'tool') before.push(item);
+    else groups.push([item]);
+  }
+  return groups;
+}
 
 export function Transcript({
   items,
@@ -22,7 +35,7 @@ export function Transcript({
   /** A turn is in flight — show the pending dots in the reply's slot until
    * the first streamed text arrives (reasoning models think silently first). */
   busy?: boolean;
-  onApproval?: (approved: boolean, feedback?: string) => void;
+  onApproval?: (approved: boolean, feedback?: string, card?: string) => void;
   onQuestion?: (answer: QuestionnaireAnswer) => void;
   stickToBottom?: boolean;
   /** Height class for the bottom sentinel (e.g. "h-[8.5rem]") — clearance for
@@ -50,18 +63,37 @@ export function Transcript({
   }, [items, stickToBottom]);
 
   const last = items.at(-1);
-  const pending = busy && !(last?.kind === 'assistant' && last.streaming);
+  const shows = (last?.kind === 'assistant' && last.streaming) || (last?.kind === 'thinking' && last.live);
+  const pending = busy && !shows;
+  const ends = turnEnds(items, busy);
+  let next = 0;
 
   return (
-    <div className="mx-auto flex max-w-190 flex-col gap-4 px-6 py-6">
-      {items.map((item, i) => (
-        <div key={i} className="motion-safe:animate-[fadeIn_150ms_ease-out]">
-          <MessageRow item={item} onApproval={onApproval} onQuestion={onQuestion} />
+    <div className="mx-auto flex max-w-175 flex-col [--dock:inherit] gap-5 px-6 pt-8 text-[14.5px] leading-[1.62]">
+      {steps(items).map((group, i) => {
+        const first = next;
+        next += group.length;
+        const end = ends.get(next - 1);
+        return (
+        <div
+          key={i}
+          // `far-off`: what is scrolled away is not laid out or painted.
+          className="far-off group/turn has-data-turn-row:-mb-4 motion-safe:animate-[message-in_280ms_var(--ease-pop)]"
+        >
+          {group[0]?.kind === 'tool' ? (
+            <div className="rounded-xl bg-paper py-1.25 shadow-[inset_0_0_0_1px_var(--stroke-tertiary)]">
+              <StepsCard items={group.filter((item) => item.kind === 'tool')} live={busy && next === items.length} />
+            </div>
+          ) : (
+            group.map((item, j) => <MessageRow key={j} item={item} at={first + j} onApproval={onApproval} onQuestion={onQuestion} />)
+          )}
+          {end !== undefined && <TurnEnd at={next - 1} newest={next === items.length} {...end} />}
         </div>
-      ))}
+        );
+      })}
       {pending && (
-        <div className="motion-safe:animate-[fadeIn_150ms_ease-out]">
-          <Loader />
+        <div className="py-1 motion-safe:animate-[fadeIn_150ms_var(--ease-pop)]">
+          <Wave />
         </div>
       )}
       <div ref={bottomRef} className={bottomClearance} />

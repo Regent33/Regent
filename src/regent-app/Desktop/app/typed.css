@@ -1,0 +1,67 @@
+/* Regent anywhere's answer typing itself in (SpokenWords). Each word is
+   uncovered left to right by a soft-edged mask while a small caret in
+   Regent's teal runs ahead of it. `--at` and `--ms` come from typeOut, so the
+   next word starts where the last one ends. The frame is the visible part of
+   a page that already has its lines: SpokenWords grows it with the caret. */
+.spoken-words {
+  width: 0;
+  height: 1.45em;
+  overflow: hidden;
+}
+
+.spoken-words > p {
+  position: relative;
+  width: max-content;
+  max-width: 352px;
+}
+
+.typed-word {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.typed-word > span {
+  /* Solid for the word's own width, then gone within a third of it. */
+  mask: linear-gradient(90deg, #000 43.5%, transparent 56.5%) 0 0 / 230% 100% no-repeat;
+  animation: typed-in var(--ms) linear var(--at) backwards;
+}
+
+.typed-word::after {
+  content: '';
+  position: absolute;
+  inset-block: 0.2em;
+  left: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: #6fe3d6;
+  box-shadow: 0 0 8px 1px rgb(111 227 214 / 0.75);
+  opacity: 0;
+  animation: typed-caret var(--ms) linear var(--at);
+}
+
+@keyframes typed-in {
+  from {
+    mask-position: 100% 0;
+    color: #9ff0e6;
+  }
+}
+
+@keyframes typed-caret {
+  from {
+    left: 0;
+    opacity: 1;
+  }
+  to {
+    left: 100%;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typed-word > span,
+  .typed-word::after {
+    animation: none;
+  }
+}

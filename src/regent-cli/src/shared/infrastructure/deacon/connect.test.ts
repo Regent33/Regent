@@ -122,6 +122,31 @@ describe("connectHealthyDeacon fallback loop", () => {
     expect(alive.closed()).toBe(false); // the winner stays open
   });
 
+  // A benchmark measured the installed engine instead of the one it had named.
+  test("says so when the engine that was named isn't the one that starts", async () => {
+    const named = resolve("/named");
+    const said: string[] = [];
+    const before = { pin: process.env.REGENT_DEACON_PATH, write: process.stderr.write };
+    process.stderr.write = ((words: string) => said.push(words) > 0) as typeof process.stderr.write;
+    try {
+      for (const pin of [named, undefined]) {
+        if (pin) process.env.REGENT_DEACON_PATH = pin;
+        else delete process.env.REGENT_DEACON_PATH;
+        const table = {
+          [named]: fakeChild(false, "fatal").spawned,
+          "/other": fakeChild(true).spawned,
+        };
+        const spawn = (p: string) => ok(table[p] as SpawnedDeacon);
+        await connectHealthyDeacon(home(), { candidates: [named, "/other"], spawn });
+      }
+    } finally {
+      process.stderr.write = before.write;
+      if (before.pin === undefined) delete process.env.REGENT_DEACON_PATH;
+      else process.env.REGENT_DEACON_PATH = before.pin;
+    }
+    expect(said).toEqual([expect.stringContaining("/other")]);
+  });
+
   test("when every candidate fails, the error lists each path and its reason", async () => {
     const a = fakeChild(false, "fatal: yaml: model: unknown field `review`");
     const table: Record<string, SpawnedDeacon> = { "/a": a.spawned };
@@ -146,6 +171,6 @@ describe("connectHealthyDeacon fallback loop", () => {
   test("no candidates → a build/install hint, not an opaque error", async () => {
     const res = await connectHealthyDeacon(home(), { candidates: [] });
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.message).toContain("regent-deacon not found");
+    if (!res.ok) expect(res.error.message).toContain("Install Regent again");
   });
 });

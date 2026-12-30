@@ -1,6 +1,7 @@
 // Shared slide building blocks for the PptxGenJS deck renderer: the heading
 // band, bullet lists, charts, images, and the numbered-card grid layout.
 import type pptxgen from "pptxgenjs";
+import { filling } from "./slidePicture.ts";
 import type { ChartSpec, DeckSlide, DeckTheme, TableSpec } from "./types.ts";
 
 export const SLIDE_W = 13.333; // 16:9 inches
@@ -239,12 +240,5 @@ export function addTable(
 }
 
 export function addImage(s: Slide, base64: string, x: number, y: number, w: number, h: number) {
-  s.addImage({
-    data: `data:image/png;base64,${base64}`,
-    x,
-    y,
-    w,
-    h,
-    sizing: { type: "cover", w, h },
-  });
+  s.addImage({ x, y, ...filling(base64, w, h) });
 }

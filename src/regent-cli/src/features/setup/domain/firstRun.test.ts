@@ -37,3 +37,27 @@ describe("needsOnboarding", () => {
     expect(needsOnboarding(home)).toBe(false);
   });
 });
+
+// Set up with commands alone (`model local`, `model set`), `regent` still
+// opened this wizard, and Esc ended the program: the chat never came.
+describe("a config.yaml that already works", () => {
+  const withConfig = (yaml: string) => {
+    const home = freshHome();
+    writeFileSync(join(home, "config.yaml"), yaml);
+    return home;
+  };
+  const primary = (provider: string) =>
+    `agents_defaults:\n  primary:\n    provider: ${provider}\n    model: m1\n`;
+
+  test("a server without a key, with its model picked → no wizard", () => {
+    const local = "providers:\n  mine:\n    kind: llamacpp\n    api_key_env: ''\n";
+    expect(needsOnboarding(withConfig(local + primary("mine")))).toBe(false);
+  });
+
+  test("a picked model that can't answer yet → wizard", () => {
+    const keyed = "providers:\n  far:\n    kind: groq\n    api_key_env: NO_SUCH_KEY_HERE\n";
+    expect(needsOnboarding(withConfig(keyed + primary("far")))).toBe(true);
+    expect(needsOnboarding(withConfig(primary("gone")))).toBe(true);
+    expect(needsOnboarding(withConfig("providers: [\n"))).toBe(true);
+  });
+});

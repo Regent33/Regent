@@ -7,6 +7,7 @@ use crate::domain::entities::{SkillMeta, SkillRecord, UsageLog};
 use crate::domain::errors::SkillError;
 use crate::infra::frontmatter;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub struct FsSkillRepository {
     root: PathBuf,
@@ -54,6 +55,13 @@ impl SkillRepository for FsSkillRepository {
         self.skill_dir(name)
             .map(|dir| dir.join("SKILL.md").exists())
             .unwrap_or(false)
+    }
+
+    fn added_at(&self, name: &str) -> Option<u64> {
+        // The folder's own date: editing SKILL.md doesn't change when it was made.
+        let folder = std::fs::metadata(self.skill_dir(name).ok()?).ok()?;
+        let made = folder.created().or_else(|_| folder.modified()).ok()?;
+        Some(made.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
     }
 
     fn load(&self, name: &str) -> Result<SkillRecord, SkillError> {
@@ -170,9 +178,12 @@ impl SkillRepository for FsSkillRepository {
         // deacons (every CLI command spawns one) — a shorter JSON written over
         // a longer one leaves trailing garbage, and load_usage's reset then
         // wipes the whole usage history ("corrupt .usage.json" in the logs).
-        let tmp = self
-            .root
-            .join(format!(".usage.json.tmp.{}", std::process::id()));
+        // Its own name each time: five skills opened at once shared one, and
+        // three of them failed (2026-12-28).
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        let n = WRITES.fetch_add(1, Ordering::Relaxed);
+        let name = format!(".usage.json.tmp.{}.{n}", std::process::id());
+        let tmp = self.root.join(name);
         std::fs::write(&tmp, raw)?;
         Ok(std::fs::rename(&tmp, self.usage_path())?)
     }

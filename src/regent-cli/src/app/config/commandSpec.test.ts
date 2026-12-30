@@ -18,6 +18,9 @@ const NOT_COMMANDS = new Set([
   "", // bare `regent` — documented as `chat`
   "job", // alias of jobs
   "agent", // alias of agents
+  "helpers", // alias of agents
+  "persona", // the older name of profile
+  "call", // retired, says where calls are now
   "__render", // hidden sidecar for create_document
   "--version",
   "-v",

@@ -12,9 +12,15 @@ export interface AppDeps {
 }
 
 /** Build the app's dependencies for the active profile ("" = default home).
+ *  `stays`: the chat, whose engine lives on; other commands end theirs.
  *  A second health check may recover once if the selected child dies just after
  *  its probe. The failed path is excluded so a flaky stale pin cannot win twice. */
-export async function buildContainer(profile: string): Promise<Result<AppDeps>> {
+export async function buildContainer(
+  profile: string,
+  { stays = false } = {},
+): Promise<Result<AppDeps>> {
+  // An engine that ends with this command leaves other people's cards alone.
+  if (!stays) process.env.REGENT_ONE_COMMAND = "1";
   const home = regentHome(profile);
   const connected = await connectHealthyDeacon(home);
   if (!connected.ok) return connected;

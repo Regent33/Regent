@@ -56,6 +56,28 @@ fn add_every_writes_a_recurring_job() {
     assert_eq!(jobs[0].prompt, "Reminder: stand up");
 }
 
+/// It was turned into UTC here while the scheduler had gone over to local
+/// time: "daily 09:30" rang at 01:30 in Manila.
+#[test]
+fn a_daily_reminder_rings_at_the_time_that_was_said() {
+    let (_dir, repo) = temp_repo();
+    let out = ReminderTool
+        .run(
+            &json!({"action": "add", "message": "take the pill", "every": "daily 09:30"}),
+            &repo,
+        )
+        .unwrap();
+    assert!(
+        parse(&out)["fires"].as_str().unwrap().contains("09:30 AM"),
+        "{out}"
+    );
+    let next = repo.load().unwrap()[0].next_run_at;
+    let local = chrono::DateTime::from_timestamp(next as i64, 0)
+        .unwrap()
+        .with_timezone(&chrono::Local);
+    assert_eq!(local.format("%H:%M").to_string(), "09:30");
+}
+
 #[test]
 fn list_shows_pending_reminders_only() {
     let (_dir, repo) = temp_repo();

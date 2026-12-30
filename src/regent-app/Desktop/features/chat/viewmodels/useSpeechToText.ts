@@ -1,11 +1,13 @@
 'use client';
 // Composer push-to-talk: record via MediaRecorder, live-preview via browser
 // SpeechRecognition (with a local-transcribe fallback loop), final transcript
-// from the local voice server on stop. Plumbing lives in data/speechCapture.ts
-// and data/wavEncode.ts.
+// from the local voice server on stop. Plumbing: data/speechCapture.ts, wavEncode.ts.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { micConstraint } from '@/shared/infrastructure/mic';
-import { openMicPrivacySettings } from '@/shared/infrastructure/opener';
+import { t } from '@/shared/i18n/t';
+import { openMic } from '@/shared/infrastructure/mic';
+import { reportCaptureFailure } from '@/shared/infrastructure/captureFailure';
+import { watchDeadInput } from '@/shared/infrastructure/deadInput';
+import { silentMicMessage } from '@/shared/infrastructure/mediaAccess';
 import { ensureVoiceServer } from '@/shared/infrastructure/voice/ensure';
 import { audioContextCtor } from '@/features/chat/data/wavEncode';
 import {
@@ -115,7 +117,7 @@ export function useSpeechToText(callbacks: SpeechToTextCallbacks): SpeechToTextS
     void active.stopped
       .then(async (blob) => {
         clearActive();
-        if (blob.size === 0) throw new Error('No microphone audio was recorded.');
+        if (blob.size === 0) throw new Error(t().chat.composer.micProblems.noAudio);
         // The server was warmed in the background at record start; make sure it
         // actually came up before transcribing (falls back to live text below).
         const ensured = await active.serverReady;
@@ -143,7 +145,7 @@ export function useSpeechToText(callbacks: SpeechToTextCallbacks): SpeechToTextS
 
   const start = useCallback(() => {
     if (!supported) {
-      setError('Voice input is not available in this webview.');
+      setError(t().chat.composer.micProblems.unavailable);
       return;
     }
     setError(undefined);
@@ -157,12 +159,12 @@ export function useSpeechToText(callbacks: SpeechToTextCallbacks): SpeechToTextS
       // background and await it there instead.
       let stream: MediaStream;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraint() });
-      } catch {
-        openMicPrivacySettings();
-        throw new Error('Microphone access was denied.');
+        stream = await openMic();
+      } catch (cause) {
+        throw new Error(reportCaptureFailure('microphone', cause));
       }
       const serverReady = ensureVoiceServer();
+      watchDeadInput(stream, (label) => setError(silentMicMessage(label))); // ends with the track
 
       const chunks: Blob[] = [];
       const preferredMimeType = supportedMimeType();
@@ -201,7 +203,7 @@ export function useSpeechToText(callbacks: SpeechToTextCallbacks): SpeechToTextS
             active.previewTimer = window.setTimeout(runLocalPreview, PREVIEW_TRANSCRIBE_MS);
           }
         };
-        recorder.onerror = () => reject(new Error('Microphone recording failed.'));
+        recorder.onerror = () => reject(new Error(t().chat.composer.micProblems.failed));
         recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
       });
 

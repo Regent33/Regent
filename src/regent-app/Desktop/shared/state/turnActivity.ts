@@ -5,14 +5,16 @@ export type TurnActivity = 'idle' | 'running' | 'done';
 
 interface TurnState {
   readonly turns: Readonly<Record<string, TurnActivity>>;
-  readonly errors: Readonly<Record<string, string>>;
 }
 
-const store: Store<TurnState> = createStore<TurnState>({ turns: {}, errors: {} });
+const store: Store<TurnState> = createStore<TurnState>({ turns: {} });
+
+/** When each chat's turn began: the clock goes on while another page is open. */
+const began = new Map<string, number>();
+export const turnBegan = (sessionId: string | undefined): number => began.get(sessionId ?? '') ?? Date.now();
 
 export interface TurnUpdate {
   readonly activity: TurnActivity;
-  /** null clears a prior error when a new turn starts or succeeds. */
   readonly error: string | null;
 }
 
@@ -46,24 +48,12 @@ export function applyTurnEvent(event: DeaconEvent, sessionId: string | undefined
   const update = turnUpdate(event);
   if (sessionId === undefined || update === undefined) return update;
 
-  const state = store.getState();
-  const activityChanged = state.turns[sessionId] !== update.activity;
-  const errorChanged =
-    update.error === null
-      ? state.errors[sessionId] !== undefined
-      : state.errors[sessionId] !== update.error;
+  const { turns } = store.getState();
   // message.delta is high-volume; once running, identical deltas must not wake
   // every useSyncExternalStore subscriber for every token.
-  if (!activityChanged && !errorChanged) return update;
-
-  const turns = activityChanged
-    ? { ...state.turns, [sessionId]: update.activity }
-    : state.turns;
-  if (update.error !== null) {
-    store.setState({ turns, errors: { ...state.errors, [sessionId]: update.error } });
-  } else {
-    const { [sessionId]: _, ...errors } = state.errors;
-    store.setState({ turns, errors });
+  if (turns[sessionId] !== update.activity) {
+    if (update.activity === 'running') began.set(sessionId, Date.now());
+    store.setState({ turns: { ...turns, [sessionId]: update.activity } });
   }
   return update;
 }
@@ -71,9 +61,4 @@ export function applyTurnEvent(event: DeaconEvent, sessionId: string | undefined
 export const useStoredTurnActivity = (sessionId: string | undefined): TurnActivity =>
   useStore(store, (state) =>
     sessionId === undefined ? 'idle' : (state.turns[sessionId] ?? 'idle'),
-  );
-
-export const useStoredTurnError = (sessionId: string | undefined): string | undefined =>
-  useStore(store, (state) =>
-    sessionId === undefined ? undefined : state.errors[sessionId],
   );

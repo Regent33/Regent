@@ -1,124 +1,77 @@
 'use client';
-// Butler / Presenter Mode — the full-screen "Jarvis" call view: grid field,
-// the braille voice mark, live captions, and the floating-window cluster
-// (Conversation · Results · Insights). One surface holds centre stage at a
-// time (voice mark or the globe); Esc or the corner X exits (the call tears
-// down with it — mic off, loop disconnected).
-import { useEffect, useState, type ReactNode } from 'react';
-import { t } from '@/shared/i18n/t';
-import { Button } from '@/shared/ui/Button';
-import { ErrorState } from '@/shared/ui/ErrorState';
-import { CloseIcon } from '@/shared/ui/icons';
-import { GridBackground } from '@/features/butler/presentation/GridBackground';
-import { VoiceDots } from '@/features/butler/presentation/VoiceDots';
-import { FloatingWindow } from '@/features/butler/presentation/FloatingWindow';
-import { ContentWindowsLayer } from '@/features/butler/presentation/ContentWindowsLayer';
-import { MapBackdrop } from '@/features/butler/presentation/MapBackdrop';
+// A call with Regent, on the App's own paper: his face or his voice, his words,
+// one line at the top, the bar of the call low over the page, and what he shows
+// you between them. A map or a diagram takes the page over; the words are
+// captions then. Esc or the last button of the bar ends the call, and it ends
+// with this view (microphone off, loop disconnected).
+import { useEffect, useState } from 'react';
+import { addCallFiles, filesInFlight, filesSent, useCallFiles } from '@/features/butler/data/callFiles';
+import { useCallKeep } from '@/features/butler/data/callKeep';
+import { liveWords } from '@/features/butler/data/speechClient';
+import { isWarmingError } from '@/features/butler/domain/phase';
+import { ButlerPanels, PANELS, panelReach, panelTitle } from '@/features/butler/presentation/ButlerPanels';
+import { CallBar } from '@/features/butler/presentation/CallBar';
+import { CallFiles, pickFiles } from '@/features/butler/presentation/CallFiles';
+import { CallKeep } from '@/features/butler/presentation/CallKeep';
+import { CallNote } from '@/features/butler/presentation/CallNote';
+import { CallTop } from '@/features/butler/presentation/CallTop';
+import { CallWords } from '@/features/butler/presentation/CallWords';
 import { DiagramBackdrop } from '@/features/butler/presentation/DiagramBackdrop';
-import { InsightsWindow } from '@/features/butler/presentation/InsightsWindow';
-import { ResultsWindow } from '@/features/butler/presentation/ResultsWindow';
-import { ButlerInputControls } from '@/features/butler/presentation/ButlerInputControls';
-import { QuestionCard } from '@/shared/ui/question/QuestionCard';
-import { Loader } from '@/shared/ui/Loader';
+import { MapBackdrop } from '@/features/butler/presentation/MapBackdrop';
+import { MediaLayer } from '@/features/butler/presentation/MediaLayer';
+import { VoiceDots } from '@/features/butler/presentation/VoiceDots';
 import { useButlerCall } from '@/features/butler/viewmodels/useButlerCall';
+import { useCallDrop } from '@/features/butler/viewmodels/useCallDrop';
+import { useCallPaper } from '@/features/butler/viewmodels/useCallPaper';
+import { useEscapeToClose } from '@/features/butler/viewmodels/useEscapeToClose';
+import { useLinger } from '@/features/butler/viewmodels/useLinger';
+import { useLiveModel } from '@/features/butler/viewmodels/useLiveModel';
+import { useMouth } from '@/features/butler/viewmodels/useMouth';
+import { useScreenShare } from '@/features/butler/viewmodels/useScreenShare';
+import { useShownWords } from '@/features/butler/viewmodels/useShownWords';
+import { useSpokenWords } from '@/features/butler/viewmodels/useSpokenWords';
 import { useWindows } from '@/features/butler/viewmodels/useWindows';
-import { type CaptionEntry, captionText, isWarmingError } from '@/features/butler/domain/phase';
-import { warmMermaid } from '@/shared/ui/markdown/mermaidLoader';
 import type { PresentSpec } from '@/shared/diagram/presentSpec';
+import { t } from '@/shared/i18n/t';
+import { warmDrawing } from '@/shared/ui/markdown/SpecDiagram';
 
-const WINDOW_IDS = ['conversation', 'results', 'insights'] as const;
-
-// Keep a backdrop mounted through its exit so its fade-out can finish before
-// React unmounts it. Motion-safe: reduced-motion drops it at once.
-function usePresence(active: boolean, ms = 760): boolean {
-  const [present, setPresent] = useState(active);
-  useEffect(() => {
-    if (active) {
-      setPresent(true);
-      return;
-    }
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const id = setTimeout(() => setPresent(false), reduced ? 0 : ms);
-    return () => clearTimeout(id);
-  }, [active, ms]);
-  return present;
-}
-
-function ConversationLog({ log }: { log: readonly CaptionEntry[] }) {
-  const s = t().butler.windows;
-  if (log.length === 0) return <p className="text-xs text-text-tertiary">{s.conversationEmpty}</p>;
-  return (
-    <div className="flex flex-col gap-2">
-      {log.map((entry, i) => (
-        <p key={i} className="text-xs leading-relaxed">
-          <span className="font-semibold text-text-tertiary">
-            {entry.who === 'you' ? s.you : t().home.wordmark}
-          </span>{' '}
-          <span className="whitespace-pre-wrap break-words text-text-secondary">{captionText(entry.text)}</span>
-        </p>
-      ))}
-    </div>
-  );
-}
+const layer = (on: boolean) =>
+  `absolute inset-0 transition-opacity duration-700 ease-out starting:opacity-0 ${on ? 'opacity-100' : 'opacity-0'}`;
 
 export function ButlerView({ onClose }: { onClose: () => void }) {
   const s = t().butler;
-  const {
-    state,
-    analyserRef,
-    dismissStage,
-    markDiagramReady,
-    micMuted,
-    toggleMic,
-    submitText,
-    answerQuestion,
-  } = useButlerCall({ onExit: onClose });
-  const { windows, toggle, focus, move } = useWindows(WINDOW_IDS);
-  // Pull the mermaid chunk while the call is still connecting. Left until the
-  // first diagram, that import lands INSIDE the audio gate and narration waits
-  // on a bundle download; here it overlaps ASR and the model's first token.
-  // A call that never draws anything pays one idle import — the chat surface
-  // still loads it lazily, so no other screen is affected.
-  useEffect(() => {
-    warmMermaid();
-  }, []);
-  // The globe holds the stage while presentation is 'map'; it lingers through
-  // its fade-out (usePresence) so the crossfade back to the voice mark reads.
-  const mapPlaces = state.presentation.kind === 'map' ? state.presentation.places : null;
-  const stageActive = state.presentation.kind !== 'voice';
-  const mapPresent = usePresence(mapPlaces !== null);
-  const [shownPlaces, setShownPlaces] = useState<readonly string[]>([]);
-  useEffect(() => {
-    if (mapPlaces) setShownPlaces(mapPlaces);
-  }, [mapPlaces]);
-  // Same lingering-crossfade pattern for the diagram stage.
-  const diagramSpec = state.presentation.kind === 'diagram' ? (state.presentation.spec as PresentSpec) : null;
-  const diagramPresent = usePresence(diagramSpec !== null);
-  const [shownSpec, setShownSpec] = useState<PresentSpec | null>(null);
-  useEffect(() => {
-    if (diagramSpec) setShownSpec(diagramSpec);
-  }, [diagramSpec]);
+  const call = useButlerCall({ onExit: onClose });
+  const { state, analyserRef, dismissStage, markDiagramReady } = call;
+  const { phase, presentation, question, error } = state;
+  const stage = presentation.kind;
+  const live = useLiveModel();
+  const screen = useScreenShare();
+  const [typing, setTyping] = useState(false);
 
-  // Esc leaves Butler — except while a question card is up, where Esc is the
-  // card's own "skip". Without this guard one press would skip the question AND
-  // tear the call down, because the card only preventDefaults it.
-  const questionOpen = state.question !== null;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !questionOpen) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, questionOpen]);
+  const registry = useWindows(PANELS);
+  const { toggle, focus } = registry;
+  const windows = registry.windows.filter((w) => w.id !== 'media');
+  const open = windows.filter((w) => w.open);
 
-  const defs: Record<string, { title: string; width: number; content: ReactNode }> = {
-    conversation: { title: s.windows.conversation, width: 300, content: <ConversationLog log={state.log} /> },
-    results: { title: s.windows.results, width: 360, content: <ResultsWindow links={state.links} /> },
-    insights: { title: s.windows.insights, width: 300, content: <InsightsWindow /> },
-  };
+  // The drawings come while the call is still connecting. Left until the first
+  // diagram, the voice would wait for them.
+  useEffect(warmDrawing, []);
+  const places = useLinger(presentation.kind === 'map' ? presentation.places : null);
+  const spec = useLinger(presentation.kind === 'diagram' ? (presentation.spec as PresentSpec) : null);
 
-  // Regent mentioned links → the Results window pops up on its own (the
-  // JARVIS presenter behavior); it never force-closes.
+  const { you, him, leaving } = useShownWords(state);
+  const noted = question?.id ?? error ?? '';
+  const { dragging } = useCallDrop(phase !== 'connecting');
+  const { files, problem } = useCallFiles();
+  const keep = useCallKeep();
+  const over = Number(typing) + Number(files.length > 0 || problem !== undefined);
+  const page = useCallPaper(stage, over + Number(keep !== null), `${you}|${noted}`);
+  const said = useSpokenWords(noted === '' ? him : '', page, stage !== 'voice');
+  useMouth(phase, analyserRef, said.speaking, page.mouth, page.shows ? page.ear : undefined);
+  useEscapeToClose(onClose, question !== null);
+
+  // Regent mentioned links: the Results panel opens on its own, and never
+  // closes on its own.
   const hasLinks = state.links.length > 0;
   const resultsOpen = windows.find((w) => w.id === 'results')?.open === true;
   useEffect(() => {
@@ -126,158 +79,84 @@ export function ButlerView({ onClose }: { onClose: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pop on new links only
   }, [hasLinks, state.links]);
 
+  const elsewhere = call.everywhereActive;
+  const covered = stage === 'map';
+  const warming = isWarmingError(error);
+  const failed = phase === 'connecting' && error !== null && !warming;
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={s.title}
-      className="fixed inset-0 z-40 flex flex-col bg-bg motion-safe:animate-[fadeIn_200ms_ease-out]"
-    >
-      <GridBackground />
-      {mapPresent && shownPlaces.length > 0 && (
-        <div
-          className={`absolute inset-0 transition-opacity duration-700 ease-out ${
-            mapPlaces !== null ? 'opacity-100' : 'opacity-0'
-          }`}
-        >
-          <MapBackdrop places={shownPlaces} onDismiss={dismissStage} />
+    <section ref={page.root} aria-label={s.title} className="call @container absolute inset-0 isolate">
+      {places !== null && places.length > 0 && (
+        <div className={layer(stage === 'map')}>
+          <MapBackdrop places={places} onDismiss={dismissStage} />
         </div>
       )}
-      {diagramPresent && shownSpec && (
-        <div
-          className={`absolute inset-0 transition-opacity duration-700 ease-out ${
-            diagramSpec !== null ? 'opacity-100' : 'opacity-0'
-          }`}
-        >
-          <DiagramBackdrop
-            spec={shownSpec}
-            onDismiss={dismissStage}
-            onFail={dismissStage}
-            onReady={markDiagramReady}
-          />
+      {spec !== null && (
+        <div className={layer(stage === 'diagram')}>
+          <DiagramBackdrop spec={spec} said={state.reply} onDismiss={dismissStage} onFail={dismissStage} onReady={markDiagramReady} />
         </div>
       )}
-      <div className="relative flex items-center justify-between p-2">
-        <div className="flex gap-1">
-          {windows.map((w) => (
-            <Button
-              key={w.id}
-              variant={w.open ? 'secondary' : 'ghost'}
-              size="sm"
-              onClick={() => toggle(w.id)}
-            >
-              {defs[w.id].title}
-            </Button>
-          ))}
-        </div>
-        <Button variant="ghost" size="icon" aria-label={s.close} title={s.close} onClick={onClose}>
-          <CloseIcon />
-        </Button>
-      </div>
-      {windows
-        .filter((w) => w.open)
-        .map((w) => (
-          <FloatingWindow
-            key={w.id}
-            title={defs[w.id].title}
-            closeLabel={s.windows.closeWindow}
-            x={w.x}
-            y={w.y}
-            z={w.z}
-            width={defs[w.id].width}
-            onFocus={() => focus(w.id)}
-            onClose={() => toggle(w.id)}
-            onMove={(x, y) => move(w.id, x, y)}
-          >
-            {defs[w.id].content}
-          </FloatingWindow>
-        ))}
-      <ContentWindowsLayer
-        content={state.content}
-        presentationKind={state.presentation.kind}
-        closeLabel={s.windows.closeWindow}
-        resizeLabel={s.windows.resizeWindow}
-      />
-      {/* The voice mark owns the stage only in voice mode — it fully clears out
-          when a backdrop (globe/diagram) takes over, so nothing floats over the
-          earth. A fluid crossfade either way. */}
-      <div
-        className={`pointer-events-none relative m-auto flex items-center justify-center transition-opacity duration-700 ease-out ${
-          stageActive ? 'opacity-0' : 'opacity-100'
-        }`}
+      <VoiceDots canvas={page.voice} analyserRef={analyserRef} speaking={phase === 'speaking'} />
+      <CallWords
+        say={page.say}
+        ink={said.ink}
+        you={you}
+        words={said.words}
+        from={said.from}
+        leaving={leaving}
+        plain={!said.lively}
+        onDark={covered}
       >
-        <VoiceDots analyserRef={analyserRef} speaking={state.phase === 'speaking'} scale={1.05} />
-      </div>
-      <div className="relative mx-auto mb-20 flex w-full max-w-[640px] flex-col items-center gap-1.5 px-6 text-center">
-        <div className="flex w-full flex-col items-center gap-1.5">
-          {state.error !== null && state.phase === 'connecting' && !isWarmingError(state.error) ? (
-            // Setup failure (server/mic) — the call never started; say why, loudly.
-            <ErrorState description={state.error} />
-          ) : (
-            <>
-              <p
-                className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${
-                  stageActive
-                    ? 'text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]'
-                    : 'text-text-tertiary'
-                }`}
-              >
-                {s.phases[state.phase]}
-              </p>
-              {state.heard !== '' && (
-                <p
-                  className={`text-sm ${
-                    stageActive
-                      ? 'text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]'
-                      : 'text-text-tertiary'
-                  }`}
-                >
-                  {state.heard}
-                </p>
-              )}
-              {state.reply !== '' && (
-                <p
-                  className={`line-clamp-3 text-sm ${
-                    stageActive
-                      ? 'text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]'
-                      : 'text-text-secondary'
-                  }`}
-                >
-                  {captionText(state.reply)}
-                </p>
-              )}
-              {state.error !== null &&
-                (isWarmingError(state.error) ? (
-                  // Engines still loading/downloading — a wait, not a failure.
-                  <div className="flex items-center gap-2 text-sm text-text-tertiary">
-                    <Loader />
-                    <span>{s.warming}</span>
-                  </div>
-                ) : (
-                  <ErrorState compact description={state.error} />
-                ))}
-            </>
-          )}
-        </div>
-        {/* Above the controls, in the caption column: the turn is paused on
-            this answer, so it sits where the caller is already looking — and
-            it never covers the mic controls, which stay live throughout. */}
-        {state.question !== null && (
-          <div className="w-full max-w-[440px] text-left motion-safe:animate-[fadeIn_150ms_ease-out]">
-            <QuestionCard
-              key={state.question.id}
-              questionnaire={state.question}
-              onRespond={answerQuestion}
-            />
-          </div>
+        {noted === '' ? undefined : (
+          <CallNote
+            question={question}
+            onAnswer={call.answerQuestion}
+            error={error ?? ''}
+            warming={warming}
+            failed={failed}
+          />
         )}
-        <ButlerInputControls
-          micMuted={micMuted}
-          onToggleMic={toggleMic}
-          onSubmit={submitText}
-          disabled={state.phase === 'connecting'}
+      </CallWords>
+      <div className="pointer-events-none absolute inset-0 isolate z-10 *:pointer-events-auto">
+        <ButlerPanels open={open} api={registry} log={state.log} links={state.links} />
+        <MediaLayer
+          content={state.content}
+          centred={stage === 'windows'}
+          panels={panelReach(open)}
+          wordsAt={page.wordsAt}
+          z={registry.windows.find((w) => w.id === 'media')?.z ?? 1}
+          onFocus={() => focus('media')}
+          onEmpty={dismissStage}
         />
       </div>
-    </div>
+      <CallTop
+        windows={windows}
+        titleOf={panelTitle}
+        onToggle={toggle}
+        status={elsewhere ? s.elsewhere : failed ? s.notConnected : s.phases[phase]}
+        busy={!elsewhere && !failed && (phase === 'connecting' || phase === 'thinking')}
+        detail={live === null || elsewhere ? undefined : live === 'local' ? liveWords(live) : `${liveWords(live)}, ${live}`}
+        sharing={screen.shared}
+        seen={screen.seen}
+        glass={covered}
+      />
+      <CallFiles typing={typing} dragging={dragging} />
+      <CallKeep save={keep} rows={over} />
+      <CallBar
+        micMuted={call.micMuted}
+        onToggleMic={call.toggleMic}
+        camera={call.camera}
+        onToggleCamera={call.toggleCamera}
+        onPickCamera={call.pickCamera}
+        screenShared={screen.shared}
+        onToggleScreen={screen.toggleShare}
+        typing={typing}
+        onTyping={setTyping}
+        // A picture dropped a moment ago goes first, or its question comes alone.
+        onSubmit={(text) => (filesInFlight() ? void filesSent().then(() => call.submitText(text)) : call.submitText(text))}
+        onPickFiles={() => pickFiles(addCallFiles)}
+        ready={phase !== 'connecting'}
+        onEnd={onClose}
+      />
+    </section>
   );
 }

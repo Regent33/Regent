@@ -1,75 +1,78 @@
-// `regent agents list|create|show|edit|remove` — persistent, reusable named
-// agent definitions (name · role · system prompt · optional model/tools). A
-// kanban task assigned to <name> is worked by that agent (the board dispatcher
-// resolves assignee → definition). The deacon owns the store; the CLI talks
-// agents.* over RPC.
+// `regent agents …` — the App's Agents: persistent definitions (name · role ·
+// instructions · optional model/tools) that do tasks from the board and keep
+// their own notes. The deacon owns the store; the CLI talks agents.* over RPC.
 import { parseFlags } from "@app/cli/args.ts";
-import { out, printError } from "@app/cli/runtime.ts";
+import { out, printError, printJson } from "@app/cli/runtime.ts";
+import { agentMemoryCommand } from "@features/agents/cli/agentMemory.ts";
+import { agentsListLines } from "@features/agents/cli/agentsList.ts";
+import { type Agent, autoCommand, showAgent, taskCommand } from "@features/agents/cli/agentWork.ts";
+import { pictureCommand } from "@features/persona/cli/picture.ts";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 import { style } from "@shared/ui/style.ts";
-import { renderTable } from "@shared/ui/table.ts";
-
-interface Agent {
-  name: string;
-  description: string;
-  system_prompt: string;
-  model: string | null;
-  tools: string | null;
-  created_at: number;
-  updated_at: number;
-}
 
 const FLAGS = {
   description: { type: "string", alias: "d" },
   prompt: { type: "string" },
   model: { type: "string", alias: "m" },
   tools: { type: "string", alias: "t" },
+  learns: { type: "string" },
+  "reads-owner": { type: "string" },
 } as const;
 
+const USAGE =
+  'usage: regent agents [list | create <name> --description "..." --prompt "..." [--model m] [--tools a,b] | show <name> | edit <name> [flags] | remove <name> | picture <name> <file | remove> | task <name> "<what to do>" | memory <name> [add|keep|forget …] | auto [on|off]]';
+
 export async function agentsCommand(client: IRpcClient, args: string[]): Promise<number> {
-  const [sub = "list", ...rest] = args;
+  const json = args.includes("--json");
+  const [sub = "list", ...rest] = args.filter((a) => a !== "--json");
   switch (sub) {
     case "list":
-      return list(client);
+      return list(client, json);
     case "create":
     case "add":
       return create(client, rest);
     case "edit":
       return edit(client, rest);
     case "show":
-      return show(client, rest[0]);
+      return showAgent(client, rest[0], json);
     case "remove":
     case "rm":
     case "delete":
       return remove(client, rest[0]);
+    case "picture":
+      return pictureCommand(client, "agent", rest);
+    case "task":
+      return taskCommand(client, rest);
+    case "memory":
+    case "notes":
+      return agentMemoryCommand(client, rest);
+    case "auto":
+      return autoCommand(client, rest);
     default:
       printError(`unknown agents subcommand: ${sub}`);
-      out(
-        'usage: agents [list | create <name> --description "..." --prompt "..." [--model m] [--tools a,b] | show <name> | edit <name> [flags] | remove <name>]',
-      );
+      out(USAGE);
       return 1;
   }
 }
 
-async function list(client: IRpcClient): Promise<number> {
+async function list(client: IRpcClient, json: boolean): Promise<number> {
   const res = await client.call<Agent[]>("agents.list", {}, 15_000);
   if (!res.ok) {
     printError(res.error.message);
     return 1;
   }
+  if (json) return printJson(res.value);
   if (res.value.length === 0) {
-    out(style.grey('no agents — agents create <name> --description "..." --prompt "..."'));
+    out(
+      style.grey('no agents yet: regent agents create <name> --description "..." --prompt "..."'),
+    );
     return 0;
   }
-  out(style.heading(`Agents — ${res.value.length}`));
-  for (const line of renderTable(res.value, [
-    { header: "NAME", get: (a) => a.name, paint: (c) => style.teal(c) },
-    { header: "MODEL", get: (a) => a.model ?? "—", paint: (c) => style.grey(c) },
-    { header: "TOOLS", get: (a) => a.tools ?? "(all)", paint: (c) => style.grey(c) },
-    { header: "ROLE", get: (a) => a.description, flex: true },
-  ])) {
-    out(line);
-  }
+  // What an agent with no model of its own runs on. Best effort: a failed
+  // lookup still prints "(inherits the main model)", never a bare dash.
+  const model = await client.call<{ model?: string }>("model.get", {}, 10_000);
+  const current = model.ok ? model.value.model : undefined;
+  for (const line of agentsListLines(res.value, current)) out(line);
   return 0;
 }
 
@@ -77,15 +80,18 @@ async function create(client: IRpcClient, rest: string[]): Promise<number> {
   const { values, positionals } = parseFlags(rest, FLAGS);
   const name = positionals[0];
   if (!name) {
-    printError('usage: agents create <name> --description "..." --prompt "..."');
+    printError('usage: regent agents create <name> --description "..." --prompt "..."');
     return 1;
   }
   const exists = await client.call<Agent>("agents.show", { name }, 15_000);
   if (exists.ok) {
-    printError(`agent '${name}' already exists — use \`agents edit ${name}\``);
+    printError(`agent '${name}' already exists: use \`regent agents edit ${name}\``);
     return 1;
   }
+  const switches = readSwitches(values);
+  if (!switches) return 1;
   return setAgent(client, {
+    ...switches,
     name,
     description: str(values.description),
     system_prompt: str(values.prompt),
@@ -99,7 +105,7 @@ async function edit(client: IRpcClient, rest: string[]): Promise<number> {
   const name = positionals[0];
   if (!name) {
     printError(
-      "usage: agents edit <name> [--description ...] [--prompt ...] [--model ...] [--tools ...]",
+      "usage: regent agents edit <name> [--description ...] [--prompt ...] [--model ...] [--tools ...]",
     );
     return 1;
   }
@@ -115,11 +121,13 @@ async function edit(client: IRpcClient, rest: string[]): Promise<number> {
     values.description !== undefined ||
     values.prompt !== undefined ||
     values.model !== undefined ||
-    values.tools !== undefined;
+    values.tools !== undefined ||
+    values.learns !== undefined ||
+    values["reads-owner"] !== undefined;
   if (!anyFlag) {
     if (!process.stdin.isTTY) {
       printError(
-        "nothing to change — pass at least one of --description/--prompt/--model/--tools (interactive editor needs a terminal)",
+        "nothing to change. Pass at least one of --description/--prompt/--model/--tools/--learns/--reads-owner (interactive editor needs a terminal)",
       );
       return 1;
     }
@@ -132,8 +140,11 @@ async function edit(client: IRpcClient, rest: string[]): Promise<number> {
       tools: c.tools ?? "",
     });
   }
+  const switches = readSwitches(values);
+  if (!switches) return 1;
   // Merge: a flag overrides; everything else keeps its current value.
   return setAgent(client, {
+    ...switches,
     name,
     description: values.description !== undefined ? str(values.description) : c.description,
     system_prompt: values.prompt !== undefined ? str(values.prompt) : c.system_prompt,
@@ -150,6 +161,8 @@ async function setAgent(
     system_prompt: string;
     model: string;
     tools: string;
+    learns?: boolean;
+    reads_owner?: boolean;
   },
 ): Promise<number> {
   const res = await client.call<{ ok: boolean }>("agents.set", params, 15_000);
@@ -161,34 +174,9 @@ async function setAgent(
   return 0;
 }
 
-async function show(client: IRpcClient, name: string | undefined): Promise<number> {
-  if (!name) {
-    printError("usage: agents show <name>");
-    return 1;
-  }
-  const res = await client.call<Agent>("agents.show", { name }, 15_000);
-  if (!res.ok) {
-    printError(res.error.message);
-    return 1;
-  }
-  const a = res.value;
-  out(style.heading(a.name));
-  out(`  ${style.grey("role   ")} ${a.description || "—"}`);
-  out(`  ${style.grey("model  ")} ${a.model ?? style.grey("(inherits session model)")}`);
-  out(`  ${style.grey("tools  ")} ${a.tools ?? style.grey("(full catalog)")}`);
-  // Multi-line prompts render as an indented block, not one squashed line.
-  if (a.system_prompt) {
-    out(`  ${style.grey("prompt ")}`);
-    for (const line of a.system_prompt.split("\n")) out(`    ${line}`);
-  } else {
-    out(`  ${style.grey("prompt ")} ${style.grey("(none)")}`);
-  }
-  return 0;
-}
-
 async function remove(client: IRpcClient, name: string | undefined): Promise<number> {
   if (!name) {
-    printError("usage: agents remove <name>");
+    printError("usage: regent agents remove <name>");
     return 1;
   }
   const res = await client.call<{ removed: boolean }>("agents.remove", { name }, 15_000);
@@ -196,8 +184,32 @@ async function remove(client: IRpcClient, name: string | undefined): Promise<num
     printError(res.error.message);
     return 1;
   }
-  out(res.value.removed ? `${style.pass("✓")} removed ${name}` : style.grey(`no agent '${name}'`));
+  if (!res.value.removed) {
+    printError(`no agent '${name}'`);
+    return 1;
+  }
+  out(`${style.pass("✓")} removed ${name}`);
   return 0;
+}
+
+/** `--learns on|off` and `--reads-owner on|off`; one that isn't given stays. */
+function readSwitches(
+  values: Record<string, string | boolean | undefined>,
+): { learns?: boolean; reads_owner?: boolean } | undefined {
+  const switches: Record<string, boolean> = {};
+  for (const [flag, key] of [
+    ["learns", "learns"],
+    ["reads-owner", "reads_owner"],
+  ] as const) {
+    const word = values[flag];
+    if (word === undefined) continue;
+    if (word !== "on" && word !== "off") {
+      printError(`--${flag} takes on or off`);
+      return undefined;
+    }
+    switches[key] = word === "on";
+  }
+  return switches;
 }
 
 const str = (v: string | boolean | undefined): string => (typeof v === "string" ? v : "");

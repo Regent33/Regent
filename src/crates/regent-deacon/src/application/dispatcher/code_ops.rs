@@ -8,6 +8,7 @@
 //! stdio JSON-RPC responses are matched by id, not order.
 
 use super::Dispatcher;
+use crate::application::session_manager::CodeRun;
 use crate::domain::entities::{RpcRequest, err_response, ok_response};
 use serde_json::json;
 use std::sync::Arc;
@@ -30,7 +31,10 @@ impl Dispatcher {
             // `None` workspace: the raw code.plan/code.start RPC surface is the
             // CLI's `regent code`, which has no per-session workspace concept —
             // it keeps running in the deacon's own cwd, exactly as before.
-            let resp = match sessions.code_plan(&task, skill.as_deref(), None).await {
+            let resp = match sessions
+                .code_plan(&task, skill.as_deref(), None, None)
+                .await
+            {
                 Ok((session_id, plan)) => ok_response(
                     req.id,
                     json!({"session_id": session_id.to_string(), "plan": plan}),
@@ -71,7 +75,14 @@ impl Dispatcher {
         let out_tx = self.out_tx.clone();
         tokio::spawn(async move {
             let resp = match sessions
-                .code_start(&task, &plan, skill.as_deref(), &review, None)
+                .code_start(
+                    &task,
+                    CodeRun::Plan(&plan),
+                    skill.as_deref(),
+                    &review,
+                    None,
+                    None,
+                )
                 .await
             {
                 Ok(result) => {

@@ -1,9 +1,7 @@
 //! Best-effort context-window lookup by model family. Feeds compaction
 //! preflight and the context meter so the math follows whoever actually serves
-//! the turn (ADR-038 P0a). Deliberately conservative: only families whose
-//! documented base window we are confident of are listed. An unknown model
-//! returns `None`, and the caller falls back to its configured default rather
-//! than to a guess.
+//! the turn (ADR-038 P0a). Only families whose documented base window is known
+//! are listed: an unknown model is `None`, and the caller's default counts.
 //!
 //! This table WILL go stale — windows only grow. It is the middle rung, not
 //! the authority: the user's per-model `context.windows` config override is
@@ -37,6 +35,7 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
             "fable",
             "mythos",
             "sonnet-5",
+            "haiku-5",
             "opus-5",
             "opus-4-8",
             "opus-4.8",
@@ -53,16 +52,10 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
         // Haiku tiers + older opus/sonnet — the conservative floor.
         return Some(200_000);
     }
-    // GPT-5.6 (Sol/Terra/Luna) ships a 1.05M window; GPT-5.5 is 1M (both per
-    // OpenAI's model pages, verified 2026-07-17). The original GPT-5 line is
-    // 400k total with 272k of it INPUT — preflight sizes the input, so the
-    // input limit is the honest number there. Specific families first.
-    // GPT-6 Astra (GA 2026-09-03) ships the same 1.05M window as the 5.6
-    // line; "-pro" is the higher-compute tier of the same model.
-    if id.contains("gpt-6") {
-        return Some(1_050_000);
-    }
-    if id.contains("gpt-5.6") {
+    // GPT-5.6 and 6 ship a 1.05M window, GPT-5.5 1M (OpenAI's model pages).
+    // The original GPT-5 line is 400k total with 272k of it INPUT: preflight
+    // sizes the input, so that is the honest number. Specific families first.
+    if id.contains("gpt-6") || id.contains("gpt-5.6") {
         return Some(1_050_000);
     }
     if id.contains("gpt-5.5") {
@@ -88,24 +81,25 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
     if id.contains("gemini-1.5-flash") {
         return Some(1_000_000);
     }
-    if id.contains("gemini-3.5") || id.contains("gemini-3") || id.contains("gemini-2") {
+    if ["gemini-helium", "gemini-4", "gemini-3", "gemini-2"]
+        .iter()
+        .any(|m| id.contains(m))
+    {
         return Some(1_048_576);
     }
-    // Verified 2026-07-17 from the providers' model pages: DeepSeek V4
-    // (pro + flash) is 1M by default; GLM-5.2 is 1M; Kimi K2.7 is 256k.
-    if id.contains("deepseek-v4") {
+    // DeepSeek V4 is 1M, and so is `deepseek-flash`, its newest Flash.
+    if id.contains("deepseek-v4") || id.contains("deepseek-flash") {
         return Some(1_048_576);
     }
-    // DeepSeek's own API: V3.x-served `deepseek-chat` is 128k; the reasoner
-    // line is documented at 64k — the lowest documented figure wins (a host
-    // serving more is recovered by discovery or `context.windows`).
+    // Older DeepSeeks: V3.x is 128k, the reasoner line 64k (a host serving
+    // more is recovered by discovery or `context.windows`).
     if id.contains("deepseek-r1") || id.contains("deepseek-reasoner") {
         return Some(65_536);
     }
     if id.contains("deepseek") {
         return Some(131_072);
     }
-    if id.contains("glm-5.3") || id.contains("glm-5.2") {
+    if id.contains("glm-5.4") || id.contains("glm-5.3") || id.contains("glm-5.2") {
         return Some(1_000_000);
     }
     // Zhipu docs: GLM-4.6 is 200k; the rest of the GLM-4 line is 128k.
@@ -131,7 +125,7 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
         return Some(131_072);
     }
     // xAI (docs.x.ai, verified 2026-07-17): Grok 4.5 is 500k; Grok 4.3 is 1M.
-    if id.contains("grok-4.6") || id.contains("grok-4.5") {
+    if id.contains("grok-4.7") || id.contains("grok-4.6") || id.contains("grok-4.5") {
         return Some(500_000);
     }
     if id.contains("grok-4.3") {
@@ -146,6 +140,10 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
     }
     // Qwen3.7-Max: a 1M window with 991.8k of it INPUT — preflight sizes the
     // input. MiniMax-M3: 1M. (Both verified 2026-07-17.)
+    // Qwen 4 (2026-11): 991,808 of its 1M is input, the number preflight needs.
+    if id.contains("qwen4") {
+        return Some(991_808);
+    }
     if id.contains("qwen3.8") {
         return Some(1_000_000);
     }
@@ -156,7 +154,7 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
     if id.contains("qwen3") {
         return Some(262_144);
     }
-    if id.contains("minimax-m3") {
+    if id.contains("minimax-m4") || id.contains("minimax-m3") {
         return Some(1_000_000);
     }
     // MiniMax M1 documented 1M; M2 documented 204,800.
@@ -168,7 +166,10 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
     }
     // Meta: Llama 4 (Maverick's documented 1M is the family floor — Scout's
     // 10M is never assumed); Llama 3.x is 128k.
-    if id.contains("muse-spark") {
+    if ["muse-spark", "muse-ember", "muse-wonder", "glimmer-1.5"]
+        .iter()
+        .any(|m| id.contains(m))
+    {
         return Some(1_048_576);
     }
     if id.contains("muse-glimmer") {
@@ -181,6 +182,9 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
         return Some(131_072);
     }
     // Mistral's current lines are all 128k except Codestral's 256k.
+    if id.contains("mistral-large-4") || id.contains("mistral-5") {
+        return Some(1_048_576);
+    }
     if id.contains("codestral") {
         return Some(256_000);
     }
@@ -193,6 +197,10 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
         return Some(131_072);
     }
     // Cohere: Command A is 256k; Command R / R+ are 128k.
+    // Command A Plus is 128k, below the rest of the A line.
+    if id.contains("command-a-plus") {
+        return Some(128_000);
+    }
     if id.contains("command-a") {
         return Some(256_000);
     }
@@ -210,11 +218,25 @@ pub fn window_for_model(model_id: &str) -> Option<u32> {
     {
         return Some(131_072);
     }
+    if id.contains("nemotron-3.5") {
+        return Some(262_144);
+    }
     if id.contains("nemotron") {
         return Some(131_072);
     }
     if id.contains("gpt-oss") {
         return Some(131_072);
+    }
+    // 2026-12 open-weights families (Hy4-Flash is 512k on some hosts).
+    if id.contains("mimo-v2.6")
+        || id.contains("inkling-2")
+        || id.contains("step-5")
+        || id.contains("longcat-2.5")
+    {
+        return Some(1_048_576);
+    }
+    if id.contains("hy4") {
+        return Some(524_288);
     }
     // Still unlisted on purpose: local/Ollama-served models (the window is a
     // SERVER setting, not a model fact — `context.windows` is the only honest
