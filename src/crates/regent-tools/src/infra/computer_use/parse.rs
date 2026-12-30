@@ -34,8 +34,9 @@ pub(super) fn parse_action(args: &Value) -> Result<Action, String> {
             let name = name.filter(|n| !n.is_empty());
             Ok(Action::Open {
                 name: name
-                    .ok_or("open needs 'name' (an installed app)")?
+                    .ok_or("open needs 'name' (an installed app, or a file's path)")?
                     .to_owned(),
+                file: false,
             })
         }
         "focus_window" => Ok(Action::FocusWindow {

@@ -39,6 +39,16 @@ fn sandbox_allows_paths_inside_root_and_rejects_escapes() {
     assert!(ctx.resolve(outside.to_str().unwrap()).is_err());
 }
 
+/// The owner was sent to open a folder that was open all along (2026-12-30).
+#[test]
+fn a_refusal_names_the_folders_that_are_open() {
+    let (work, past) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let ctx = ctx_sandboxed(work.path()).allow_subtree(past.path().to_path_buf());
+    let away = std::env::temp_dir().join("elsewhere");
+    let why = ctx.resolve(away.to_str().unwrap()).unwrap_err().to_string();
+    assert!(why.contains(&past.path().display().to_string()), "{why}");
+}
+
 #[test]
 fn allow_subtree_widens_the_jail_to_exactly_that_subtree() {
     let jail = tempfile::tempdir().unwrap();

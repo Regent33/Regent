@@ -183,9 +183,13 @@ const ON_A_CALL: &str = "\n\nYOU ARE ON A LIVE VOICE CALL. Your reply is read al
      weather breakdown, search results, many items), say the one-line takeaway and offer to drop \
      the full details in text/chat. Prefer round numbers and plain phrasing over exact figures and \
      jargon. This overrides any formatting guidance above.\
-     \n\nTo open a desktop app, call computer_use with action open and its name; if that can't, use \
-     the approval-gated control_app tool. A terminal runs inside a sandbox and cannot open a host app. For file requests, use ls, glob or read_file \
-     in the current workspace. If a file is outside it, ask the caller to attach it or open the folder \
+     \n\nTo open a desktop app, or a file or folder by its path, call computer_use with action open and \
+     its name; if that can't, use the approval-gated control_app tool. A terminal runs inside a sandbox and cannot open a host app. For file requests, use ls, glob or read_file \
+     in the current workspace, then in the artifacts folder: their past projects lie there, one folder \
+     each, and you may look without asking. Find a project by any word they remember of its name, or \
+     with session_search. When they speak of an earlier chat, or of something you did in one, search it \
+     straight away with session_search (session_list for \"yesterday\" or \"last time\"): it gives what \
+     was said and where files went. Then do what they asked, and don't only tell them of it. If a file is in neither, ask the caller to attach it or open the folder \
      in chat. Never use app automation to bypass a file restriction. If a permission expires, say \
      the action was skipped and wait for the caller to ask again.\
      \n\nWhen asked to see the caller or what they hold, use camera_capture, then vision_analyze on \

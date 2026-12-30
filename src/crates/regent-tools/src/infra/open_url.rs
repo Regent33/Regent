@@ -17,8 +17,8 @@ pub fn definition() -> ToolDefinition {
         description: "Open a website in the user's default browser — use this for 'pull up \
                       <site>', 'open <url>', 'go to <website>'. Accepts a full URL or a bare \
                       domain like 'facebook.com' (opened as https). Opens on the user's screen and \
-                      returns immediately. (For a song or video use `play`; for a local file use \
-                      the terminal launcher.)"
+                      returns immediately. (For a song or video use `play`; for a local file, \
+                      computer_use open.)"
             .into(),
         parameters: json!({
             "type": "object",
@@ -54,7 +54,7 @@ impl ToolExecutor for OpenUrlTool {
             }
             None => Ok(tool_error_json(
                 "open_url takes a website URL or bare domain (e.g. 'facebook.com'); for a local \
-                 file use the terminal launcher, and for a song or video use play",
+                 file use computer_use, action open, with its path, and for a song or video use play",
             )),
         }
     }

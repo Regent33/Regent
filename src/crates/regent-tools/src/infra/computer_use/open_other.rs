@@ -11,6 +11,10 @@ pub(super) fn installed() -> Result<Vec<(String, String)>, String> {
 pub(super) fn launch(_: &str) -> Result<(), String> {
     Err("opening an app by name is Windows-only; start it from the terminal".into())
 }
+pub(super) fn start(_: &str) -> Result<(), String> {
+    Err("opening a file is Windows-only; tell the user where it lies".into())
+}
+
 pub(super) fn ask_to_close(_: isize) -> Result<String, String> {
     Err(NO.into())
 }

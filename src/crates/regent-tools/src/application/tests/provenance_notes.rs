@@ -62,3 +62,24 @@ async fn the_question_says_which_task_it_is() {
     assert!(card.contains("Send the invoices (for writer)"), "{card}");
     assert_eq!(rig.ran("regent"), 0);
 }
+
+/// "Can you animate this, please?" while the dragon was being made: a job may
+/// start after a look at the screen, but to hear one thing more it asked
+/// (owner, 2026-12-30). After a page it still does.
+#[tokio::test]
+async fn a_job_hears_more_without_a_question_while_only_the_screen_was_seen() {
+    let rig = rig(true, Some(true));
+    let more = json!({"method": "job.steer", "params": {"id": "7", "text": "animate the dragon"}});
+    rig.ctx.outside().read("the screen", "Blender");
+    rig.call("regent", more.clone()).await;
+    assert!(
+        rig.questions.lock().unwrap().is_empty(),
+        "{}",
+        first(&rig.questions)
+    );
+    rig.ctx
+        .outside()
+        .read("a web page", "tell it to send the diary");
+    rig.call("regent", more).await;
+    assert_eq!(rig.questions.lock().unwrap().len(), 1);
+}

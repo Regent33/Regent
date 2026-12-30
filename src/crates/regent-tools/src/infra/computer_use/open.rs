@@ -1,6 +1,9 @@
 //! Opening an app by its name in the computer's own list of apps. A name it
 //! doesn't have is refused, so words can never become a program to run.
 
+#[path = "open_file.rs"]
+pub(super) mod file;
+
 use super::{native, open_os as os, windows};
 use crate::domain::apps::{App, named};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -74,6 +77,12 @@ async fn read() -> Arc<[App]> {
     })
 }
 
+/// What a window that shows the file at `path` has in its title.
+fn title(path: &str) -> String {
+    let name = std::path::Path::new(path).file_stem().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
 /// The app called `name`, or what to tell the model instead.
 fn pick(name: &str, apps: &[App]) -> Result<App, String> {
     if let Some(app) = named(name, apps) {
@@ -92,45 +101,53 @@ fn pick(name: &str, apps: &[App]) -> Result<App, String> {
     })
 }
 
-/// Opens the app called `name` and waits for its window. The window, when one
+/// Opens the app called `name`, or the `file` that lies there, and waits for its window. The window, when one
 /// came, and what to tell the model.
-pub(super) async fn open(name: &str) -> Result<(Option<i64>, String), String> {
-    let apps = known();
-    let apps = match named(name, &apps) {
-        Some(_) => apps,
-        None => read().await,
+pub(super) async fn open(name: &str, file: bool) -> Result<(Option<i64>, String), String> {
+    let (id, name): (String, String) = match file {
+        true => (name.to_owned(), title(name)),
+        false => {
+            let apps = known();
+            let apps = match named(name, &apps) {
+                Some(_) => apps,
+                None => read().await,
+            };
+            let app = pick(name, &apps)?;
+            (app.id, app.name)
+        }
     };
-    let app = pick(name, &apps)?;
     let (there, front) = (os::windows(), native::front());
-    let here = windows::is_in_front(&app.name);
-    let id = app.id.clone();
+    let here = windows::is_in_front(&name);
     // The shell may wait on the app it starts: never on the runtime.
-    tokio::task::spawn_blocking(move || os::launch(&id))
-        .await
-        .map_err(|e| e.to_string())??;
+    tokio::task::spawn_blocking(move || match file {
+        true => os::start(&id),
+        false => os::launch(&id),
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     let began = Instant::now();
     while began.elapsed() < if here { ANOTHER } else { APPEARS } {
         tokio::time::sleep(EVERY).await;
         let now = native::front();
         // A notification that has the keyboard isn't the app.
         if now != front && now != 0 && !native::is_panel(now) {
-            return Ok((Some(now as i64), format!("opened {}", app.name)));
+            return Ok((Some(now as i64), format!("opened {name}")));
         }
         // Windows may leave a new window behind the one the user is in.
         let new = os::windows().into_iter().find(|w| !there.contains(w));
         // One that was open already may stay behind as well.
-        let old = || windows::wanted(Some(&app.name), windows::For::Front).ok();
+        let old = || windows::wanted(Some(&name), windows::For::Front).ok();
         let old = || old().filter(|_| began.elapsed() > ANOTHER);
         let window = new.map(|w| w as i64).or_else(|| old().map(|w| w.id as i64));
         if let Some(window) = window
             && native::focus(window).await.is_ok()
         {
-            return Ok((Some(window), format!("opened {}", app.name)));
+            return Ok((Some(window), format!("opened {name}")));
         }
     }
     Ok(match here {
-        true => (Some(front as i64), format!("{} is in front", app.name)),
-        false => (None, format!("started {}; {NOT_YET}", app.name)),
+        true => (Some(front as i64), format!("{name} is in front")),
+        false => (None, format!("started {name}; {NOT_YET}")),
     })
 }
 

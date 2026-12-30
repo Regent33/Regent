@@ -9,6 +9,8 @@ impl Store {
     /// natural-language query becomes OR-of-prefixes (`natural_fts_query`) —
     /// FTS5's implicit AND made "past conversations today" require every
     /// word in one message, so model-typed recall queries returned nothing.
+    /// The review after a chat is a copy of it: up to half of ten hits were
+    /// the same words again (owner's history, 2026-12-30).
     pub fn search_messages(&self, query: &str, limit: u32) -> Result<Vec<SearchHit>, StoreError> {
         let sanitized = natural_fts_query(query);
         if sanitized.is_empty() {
@@ -22,7 +24,7 @@ impl Store {
                  FROM messages_fts
                  JOIN messages m ON m.id = messages_fts.rowid
                  JOIN sessions s ON s.id = m.session_id
-                 WHERE messages_fts MATCH ?1
+                 WHERE messages_fts MATCH ?1 AND s.source <> 'review'
                  ORDER BY rank
                  LIMIT ?2",
             )?;

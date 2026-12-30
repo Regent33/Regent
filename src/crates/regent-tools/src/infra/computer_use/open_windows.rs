@@ -129,12 +129,18 @@ fn read_installed() -> windows::core::Result<Vec<(String, String)>> {
 /// page of Settings. Nothing but these can start this way: no path, no
 /// arguments.
 pub(super) fn launch(id: &str) -> Result<(), String> {
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let app = match id.starts_with(SETTINGS) {
         true => id.to_owned(),
         false => format!("shell:AppsFolder\\{id}"),
     };
-    let (verb, app) = (wide("open"), wide(&app));
+    start(&app)
+}
+
+/// Opens `what` as a double click does: one of the above, or a file that was
+/// checked (`open_file`).
+pub(super) fn start(what: &str) -> Result<(), String> {
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, app) = (wide("open"), wide(what));
     // SAFETY: plain calls with strings that outlive them. Sharing the front
     // window's input queue for a moment lets this process pass on the right
     // to come to the front (see `native::focus`).

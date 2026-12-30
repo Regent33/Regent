@@ -26,6 +26,7 @@ pub mod placing;
 pub mod pointing;
 pub mod pressable;
 pub mod reading;
+mod refusal;
 pub(crate) mod rich;
 // Only Windows can set a field by its name so far.
 #[cfg_attr(not(windows), allow(dead_code))]

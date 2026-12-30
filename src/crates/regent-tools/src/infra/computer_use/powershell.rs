@@ -86,8 +86,8 @@ impl PowerShellBackend {
                 })
             }
             Action::ListWindows => said(windows::list()),
-            Action::Open { name } => {
-                let (window, note) = open::open(name).await.map_err(tool_err)?;
+            Action::Open { name, file } => {
+                let (window, note) = open::open(name, *file).await.map_err(tool_err)?;
                 self.set_pinned(window);
                 Ok(ActOutput {
                     note,

@@ -148,7 +148,7 @@ pub(super) fn kept(
                 return None;
             }
             // Words for a worker that is busy, and not which one.
-            if matches!(method, "job.steer" | "kanban.tell") {
+            if tells_a_job(tool, args) || method == "kanban.tell" {
                 let words = args["params"]["text"].as_str().unwrap_or_default();
                 return Some((Keep::Ask, words.to_owned()));
             }
@@ -178,6 +178,11 @@ pub(super) fn kept(
     };
     // A blank call saves nothing: the tool names what is missing.
     (!text.trim().is_empty()).then_some((keep, text))
+}
+
+/// "And animate it", passed on to a job of this chat's.
+pub(super) fn tells_a_job(tool: &str, args: &Value) -> bool {
+    tool == "regent" && args["method"] == "job.steer"
 }
 
 fn starts_an_agent(args: &Value) -> bool {

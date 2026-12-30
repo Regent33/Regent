@@ -111,4 +111,16 @@ label was wrong. So:
 - A background job counts as outside only if it read something from outside.
 - A yes to a connector's tool holds until something new from outside is read. It was forgotten with every message.
 - Code for Blender is read before it runs (`connectors/modelling/`): a list of what is allowed, and whatever it doesn't
-  know asks. It only decides in a chat that has read something from outside; a yes to it is no yes to other code.
+  know asks. It only decides in a chat that has read something from outside.
+
+**30 December 2026, one yes for one piece of work.** On the owner's next call a dragon asked eleven times in five minutes:
+a yes to Blender code counted for that code alone, and every step is other code. The card said the opposite.
+
+- **A yes to Blender code covers the code that follows, until something new from outside is read.** What only stood on the
+  shared screen doesn't count as new. This is the owner's rule for programs. The price is the same as there: a page that
+  was read before the yes can still steer a later step. It covers no other connector.
+- **A job hears more (`job.steer`) without a question while only the screen was seen.** Starting it asked nothing either,
+  and it keeps where the words came from. After a page, a mail or a document it asks as before.
+- **`computer_use open` takes a file or a folder** the session may read, if its kind only shows something. Programs,
+  scripts, shortcuts and documents with macros are refused, also behind a link. A web page of the owner's is asked about
+  once anything but the screen was read: it can run code in the browser.
