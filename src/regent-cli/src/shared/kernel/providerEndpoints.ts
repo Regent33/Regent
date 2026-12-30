@@ -31,7 +31,6 @@ export const DEFAULT_BASE: Record<string, string> = {
   venice: "https://api.venice.ai/api",
   cohere: "https://api.cohere.ai/compatibility",
   "github-models": "https://models.github.ai/inference",
-  "opencode-go": "https://opencode.ai/inference/go/openai",
   "alibaba-plan": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode",
   "mimo-plan": "https://token-plan-sgp.xiaomimimo.com",
   "stepfun-plan": "https://api.stepfun.ai/step_plan",

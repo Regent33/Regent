@@ -84,8 +84,6 @@ pub enum ProviderKind {
     LiteLlm,
     // --- flat-rate plans with a key of their own, whose makers allow agents
     // like Regent in general (ADR-056); not those for named programs only ---
-    #[serde(rename = "opencode-go")]
-    OpenCodeGo,
     #[serde(rename = "alibaba-plan")]
     AlibabaPlan,
     #[serde(rename = "mimo-plan")]
@@ -103,7 +101,7 @@ impl ProviderKind {
     /// last — hosted Ollama sits with the other hosted services, next to it).
     /// The setup wizard's provider picker is generated from this, so adding an
     /// enum variant automatically reaches onboarding.
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 36] = [
         Self::Anthropic,
         Self::Openai,
         Self::OpenRouter,
@@ -132,7 +130,6 @@ impl ProviderKind {
         Self::Cohere,
         Self::GitHubModels,
         Self::OllamaCloud,
-        Self::OpenCodeGo,
         Self::AlibabaPlan,
         Self::MimoPlan,
         Self::StepPlan,

@@ -1,4 +1,4 @@
-use super::{introduction, key_var_for_host};
+use super::key_var_for_host;
 
 #[test]
 fn hosted_providers_map_to_their_own_var() {
@@ -33,22 +33,4 @@ fn local_unknown_and_lookalike_hosts_have_no_key() {
     ] {
         assert_eq!(key_var_for_host(url), None, "{url}");
     }
-}
-
-/// Without them OpenCode's plan answers 400: "Request is missing
-/// x-opencode-session" (asked with a made-up key, 2026-12-30).
-#[test]
-fn opencode_hears_who_asks_and_for_which_chat_and_nobody_else_does() {
-    let go = "https://opencode.ai/inference/go/openai";
-    let [(agent, name), (session, id)] = &introduction(go, "tg:+63 917")[..] else {
-        panic!("two headers");
-    };
-    assert_eq!((*agent, *session), ("user-agent", "x-opencode-session"));
-    assert!(name.starts_with("regent/"));
-    assert!(!id.contains("917"), "a chat's name may hold a phone number");
-    let again = introduction(go, "tg:+63 917");
-    assert_eq!(&again[1].1, id, "the same for each step of a chat");
-    assert_ne!(&introduction(go, "another")[1].1, id);
-    assert!(introduction("https://openrouter.ai/api", "a").is_empty());
-    assert!(introduction("https://opencode.ai.evil.example", "a").is_empty());
 }

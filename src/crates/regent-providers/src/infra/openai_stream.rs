@@ -30,9 +30,7 @@ pub(super) async fn stream_once(
     let mut payload = payload_for(config, request);
     payload["stream"] = Value::Bool(true);
     payload["stream_options"] = serde_json::json!({"include_usage": true});
-    let asked = (config.post(client, request))
-        .timeout(config.timeout)
-        .json(&payload);
+    let asked = (config.post(client)).timeout(config.timeout).json(&payload);
     let response = crate::infra::http::send(asked).await?;
     let status = response.status().as_u16();
     if !(200..=299).contains(&status) {

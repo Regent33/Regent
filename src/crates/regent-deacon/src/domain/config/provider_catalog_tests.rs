@@ -60,7 +60,6 @@ fn every_remote_kind_offers_a_usable_catalog() {
         ProviderKind::DashScope,
         ProviderKind::Fireworks,
         ProviderKind::Nvidia,
-        ProviderKind::OpenCodeGo,
         ProviderKind::AlibabaPlan,
     ] {
         assert!(kind.default_models().len() >= 5, "{kind:?} lists too few");

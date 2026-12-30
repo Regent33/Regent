@@ -47,7 +47,7 @@ describe("provider key table", () => {
   );
 
   test("every ProviderKind has the same slot here as in the deacon", () => {
-    expect(wire.size).toBe(37);
+    expect(wire.size).toBe(36);
     for (const [variant, name] of wire) {
       expect(PROVIDER_KEYS.get(name), `${name} (${variant})`).toBe(vars.get(variant));
     }

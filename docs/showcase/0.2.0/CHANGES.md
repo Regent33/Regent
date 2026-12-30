@@ -125,7 +125,7 @@ Fixed:
 New:
 
 - Your ChatGPT plan as a provider: sign in with OpenAI, no key needed. It can make pictures too.
-- Plans with a key: OpenCode Go, Alibaba, Xiaomi, StepFun, MiniMax and Ollama.
+- Plans with a key: Alibaba, Xiaomi, StepFun, MiniMax and Ollama.
 - Current model lists for more than 30 providers, with plain names, and prices for OpenRouter.
 - A list of stand-ins that take over when a model can't answer, and hand back when it can.
 - Another model for summaries, helpers, learning, calls or the final answer, if you like.

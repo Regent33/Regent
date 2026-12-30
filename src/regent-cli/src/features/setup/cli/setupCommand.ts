@@ -40,7 +40,7 @@ const PROVIDERS = [
   ...["nebius", "chutes", "venice", "cohere", "github-models"],
   ...["ollama-cloud"],
   // Flat-rate plans with a key of their own.
-  ...["opencode-go", "alibaba-plan", "mimo-plan", "stepfun-plan"],
+  ...["alibaba-plan", "mimo-plan", "stepfun-plan"],
   // Servers you run yourself — keyless by default, like the local daemon.
   ...["lmstudio", "llamacpp", "vllm", "litellm", "ollama"],
 ];

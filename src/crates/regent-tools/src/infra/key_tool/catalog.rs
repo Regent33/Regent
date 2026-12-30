@@ -39,7 +39,6 @@ pub const MANAGED: &[(&str, &str)] = &[
     ("COHERE_API_KEY", "Cohere key"),
     ("GITHUB_TOKEN", "GitHub Models token (PAT)"),
     // Flat-rate plans with a key of their own.
-    ("OPENCODE_API_KEY", "OpenCode Go plan key"),
     ("ALIBABA_TOKEN_PLAN_API_KEY", "Alibaba Token Plan key"),
     ("XIAOMI_API_KEY", "Xiaomi MiMo Token Plan key"),
     ("STEPFUN_API_KEY", "StepFun Step Plan key"),

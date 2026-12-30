@@ -27,7 +27,7 @@ fn all_covers_every_kind_and_names_round_trip() {
         assert_eq!(format!("\"{}\"", kind.name()), wire);
     }
     // A new enum variant must be added to ALL — this count pins it.
-    assert_eq!(ProviderKind::ALL.len(), 37);
+    assert_eq!(ProviderKind::ALL.len(), 36);
 }
 
 // Every kind must produce an endpoint that can actually be called: an absolute

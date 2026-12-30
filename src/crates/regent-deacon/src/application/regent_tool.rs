@@ -46,7 +46,7 @@ pub fn definition() -> ToolDefinition {
              `providers` is a NAME-KEYED MAP (not a list): each entry is {kind, api_key_env, \
              models:[…]} where kind is one of anthropic·openai·openrouter·groq·deepseek·\
              together·ollama·mistral·xai·gemini·moonshot·zhipu·dashscope·fireworks·cerebras·\
-             perplexity·minimax·opencode-go·alibaba-plan·mimo-plan·stepfun-plan (kind alone resolves the right base URL + key convention); save the \
+             perplexity·minimax·alibaba-plan·mimo-plan·stepfun-plan (kind alone resolves the right base URL + key convention); save the \
              key with the manage_keys tool FIRST, then reference its env var. Owner-only (refused \
              to you — give the user the exact `regent config set` command): base_url overrides, \
              tool hooks, tools.auto_approve/ask_before_final/disabled, http, and approving or answering prompts. \

@@ -15,7 +15,7 @@ In the version after `20261230b`.
   files whose edit failed.
 - **A new version waits as a draft until somebody publishes it.** The first job on GitHub that finished used to publish it,
   and until the others were done the install line found a newest version without its files.
-- **Settings, API keys: "Your subscriptions" folds,** and the keys of OpenCode Go, Alibaba, Xiaomi and StepFun stand in it
+- **Settings, API keys: "Your subscriptions" folds,** and the keys of the Alibaba, Xiaomi and StepFun plans stand in it
   under "Other plans". They were at the end of a list of 32 providers. What you fold stays folded until Regent is closed.
   Claude and Google no longer stand there: neither lets another app use a plan. Their keys work as before.
 - **"Try again" stands under the steps,** at the right end. It was pressed into the corner of their card.
@@ -26,6 +26,8 @@ In the version after `20261230b`.
   that had too many rights) and two in the App and the terminal are fixed. The others are made-up keys in tests, and
   messages that Regent proves genuine before he reads them. Looking for more found three known holes in packages of the
   App and Setup on Linux (`zbus`, `zvariant`). They are updated, and GitHub now checks those two package lists as well.
+- **OpenCode Go is no longer among the plans.** It is a competitor's (the owner). It was in Regent for less than a day and
+  in no published version.
 - **A program with a wrong description can't crash Regent.** He read as many letters as the program said its name has, also
   past the end. Found by GitHub's scan of the new code, the one real find among 72.
 

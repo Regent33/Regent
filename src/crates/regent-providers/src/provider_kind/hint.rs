@@ -72,7 +72,6 @@ impl ProviderKind {
                 Some("github_pat_…"),
                 "https://github.com/settings/personal-access-tokens",
             ),
-            Self::OpenCodeGo => hint(None, "https://opencode.ai/auth"),
             Self::AlibabaPlan => hint(
                 Some("sk-sp-…"),
                 "https://www.alibabacloud.com/help/en/model-studio/token-plan-overview",

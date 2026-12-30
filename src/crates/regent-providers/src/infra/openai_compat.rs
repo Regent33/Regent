@@ -114,7 +114,7 @@ impl OpenAiCompatChat {
 
     async fn call_once(&self, request: &ChatRequest) -> Result<ChatResponse, ProviderError> {
         let payload = payload_for(&self.config, request);
-        let http_response = (self.config.post(&self.client, request))
+        let http_response = (self.config.post(&self.client))
             .timeout(self.config.timeout)
             .json(&payload)
             .send()

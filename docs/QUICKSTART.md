@@ -216,7 +216,7 @@ folded row above the answer. To hide it, turn off **Settings → Chat → Show t
 | OpenAI | `openai` |
 | OpenRouter: hundreds of models with one key | `openrouter` |
 | Others online | `ollama-cloud` `groq` `deepseek` `together` `mistral` `xai` `gemini` `moonshot` `zhipu` `dashscope` `fireworks` `cerebras` `perplexity` `minimax` `nvidia` `sambanova` `hyperbolic` `novita` `deepinfra` `siliconflow` `nebius` `chutes` `venice` `cohere` `github-models` |
-| Plans with one price a month | `opencode-go` `alibaba-plan` `mimo-plan` `stepfun-plan`, and `minimax` and `ollama-cloud` with the key of the plan |
+| Plans with one price a month | `alibaba-plan` `mimo-plan` `stepfun-plan`, and `minimax` and `ollama-cloud` with the key of the plan |
 | On your own computer, key optional | `ollama` `lmstudio` `llamacpp` `vllm` `litellm` |
 
 Any other service that speaks OpenAI's format works too:

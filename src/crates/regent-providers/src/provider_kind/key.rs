@@ -46,7 +46,6 @@ impl ProviderKind {
             Self::LlamaCpp => "LLAMACPP_API_KEY",
             Self::Vllm => "VLLM_API_KEY",
             Self::LiteLlm => "LITELLM_API_KEY",
-            Self::OpenCodeGo => "OPENCODE_API_KEY",
             Self::AlibabaPlan => "ALIBABA_TOKEN_PLAN_API_KEY",
             Self::MimoPlan => "XIAOMI_API_KEY",
             Self::StepPlan => "STEPFUN_API_KEY",

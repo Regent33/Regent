@@ -55,7 +55,6 @@ impl ProviderKind {
             // Cohere serves an OpenAI-compatible surface under /compatibility.
             Self::Cohere => ("https://api.cohere.ai/compatibility", CHAT),
             Self::GitHubModels => ("https://models.github.ai/inference", "/chat/completions"),
-            Self::OpenCodeGo => ("https://opencode.ai/inference/go/openai", CHAT),
             Self::AlibabaPlan => (
                 "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode",
                 CHAT,

@@ -57,7 +57,6 @@ export const MANAGED_KEYS: readonly ManagedKey[] = [
   row("VENICE_API_KEY", "Venice AI key", "AI models"),
   row("COHERE_API_KEY", "Cohere key", "AI models"),
   row("GITHUB_TOKEN", "GitHub Models token (PAT)", "AI models"),
-  row("OPENCODE_API_KEY", "OpenCode Go plan key", "AI models"),
   row("ALIBABA_TOKEN_PLAN_API_KEY", "Alibaba Token Plan key", "AI models"),
   row("XIAOMI_API_KEY", "Xiaomi MiMo Token Plan key", "AI models"),
   row("STEPFUN_API_KEY", "StepFun Step Plan key", "AI models"),

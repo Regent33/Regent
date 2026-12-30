@@ -190,7 +190,6 @@ impl ProviderModels for ProviderKind {
             // beats guessing at someone else's checkpoint.
             Self::LmStudio | Self::LlamaCpp | Self::Vllm | Self::LiteLlm => &[],
             // Flat-rate plans with a key of their own.
-            Self::OpenCodeGo => super::model_lists_plans::OPENCODE_GO,
             Self::AlibabaPlan => super::model_lists_plans::ALIBABA_TOKEN_PLAN,
             Self::MimoPlan => super::model_lists_plans::MIMO_TOKEN_PLAN,
             Self::StepPlan => super::model_lists_plans::STEPFUN_STEP_PLAN,

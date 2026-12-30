@@ -18,7 +18,6 @@ pub fn starter(kind: ProviderKind) -> Option<&'static str> {
         ProviderKind::Zhipu => "glm-5.3",
         ProviderKind::Nvidia => "z-ai/glm-5.3-flash",
         ProviderKind::OllamaCloud => "glm-5.4",
-        ProviderKind::OpenCodeGo => "glm-5.4",
         ProviderKind::AlibabaPlan => "qwen4-max",
         ProviderKind::MimoPlan => "mimo-v2.6-pro",
         ProviderKind::StepPlan => "step-5",

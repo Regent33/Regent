@@ -38,7 +38,6 @@ const PROVIDER_KEY_VARS: Readonly<Record<string, string>> = {
   cohere: "COHERE_API_KEY",
   "github-models": "GITHUB_TOKEN",
   "ollama-cloud": "OLLAMA_API_KEY",
-  "opencode-go": "OPENCODE_API_KEY",
   "alibaba-plan": "ALIBABA_TOKEN_PLAN_API_KEY",
   "mimo-plan": "XIAOMI_API_KEY",
   "stepfun-plan": "STEPFUN_API_KEY",

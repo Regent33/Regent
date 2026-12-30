@@ -14,5 +14,5 @@ test('the subscriptions fold, and their keys fold in them until one is set', () 
 });
 
 test('a second key of a plan stays with the plan', () => {
-  expect(['OPENCODE_API_KEY', 'STEPFUN_API_KEY_2', 'MINIMAX_API_KEY'].map(isPlanKey)).toEqual([true, true, false]);
+  expect(['XIAOMI_API_KEY', 'STEPFUN_API_KEY_2', 'MINIMAX_API_KEY'].map(isPlanKey)).toEqual([true, true, false]);
 });

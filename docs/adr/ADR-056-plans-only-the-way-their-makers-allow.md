@@ -41,7 +41,7 @@ allows any agent, or only programs it names. Read on 30 December 2026:
 
 | Plan | What its maker says | In Regent |
 |---|---|---|
-| [OpenCode Go](https://opencode.ai/docs/go/) | "designed for OpenCode and other coding agents" | `opencode-go` |
+| [OpenCode Go](https://opencode.ai/docs/go/) | "designed for OpenCode and other coding agents" | no: a competitor's plan (the owner, 30 December) |
 | [Alibaba Token Plan](https://www.alibabacloud.com/help/en/model-studio/more-tools) | for AI programming tools "and OpenClaw-type agents" | `alibaba-plan` |
 | [Xiaomi MiMo Token Plan](https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription) | for programming tools "such as OpenClaw, OpenCode, etc." | `mimo-plan` |
 | [StepFun Step Plan](https://platform.stepfun.ai/docs/en/step-plan/integrations/reasoning-api) | "a variety of Agent tools and coding assistants" | `stepfun-plan` |
@@ -52,9 +52,7 @@ allows any agent, or only programs it names. Read on 30 December 2026:
 | [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/copilot-sdk/setup/github-oauth) | open to any app through its SDK, with a GitHub App of one's own | not yet |
 
 Each is a `ProviderKind` in `ALL`, because it takes a key. The key goes to the plan's address only
-(`key_hosts.rs`), never to the maker's pay-as-you-go one. OpenCode asks other agents to say their own name and which
-conversation a request is from, and refuses them otherwise. Regent does (`introduction`), and scrambles the chat's
-name. These rules are for agents a person works
+(`key_hosts.rs`), never to the maker's pay-as-you-go one. These rules are for agents a person works
 with: they don't allow a plan as the engine of somebody's own service.
 
 **Consequences:**

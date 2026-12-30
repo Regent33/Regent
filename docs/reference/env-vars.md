@@ -65,7 +65,6 @@ address only:
 
 | Plan | Name in Regent | Key |
 |---|---|---|
-| OpenCode Go | `opencode-go` | `OPENCODE_API_KEY` |
 | Alibaba Token Plan | `alibaba-plan` | `ALIBABA_TOKEN_PLAN_API_KEY` |
 | Xiaomi MiMo Token Plan | `mimo-plan` | `XIAOMI_API_KEY` |
 | StepFun Step Plan | `stepfun-plan` | `STEPFUN_API_KEY` |

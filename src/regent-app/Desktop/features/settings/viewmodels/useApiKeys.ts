@@ -62,7 +62,7 @@ export interface EnvKey {
 }
 
 /** Plans that are paid by the month and come with a key of their own. */
-const PLAN_KEYS = new Set(['OPENCODE_API_KEY', 'ALIBABA_TOKEN_PLAN_API_KEY', 'XIAOMI_API_KEY', 'STEPFUN_API_KEY']);
+const PLAN_KEYS = new Set(['ALIBABA_TOKEN_PLAN_API_KEY', 'XIAOMI_API_KEY', 'STEPFUN_API_KEY']);
 export const isPlanKey = (name: string): boolean => PLAN_KEYS.has(name.replace(/_\d+$/, ''));
 
 export function visibleApiKeys(keys: readonly EnvKey[]): readonly EnvKey[] {
