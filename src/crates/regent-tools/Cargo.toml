@@ -45,7 +45,7 @@ pdf-extract = "0.12"
 # Vendored: upstream pins ort rc.10/ndarray 0.16, incompatible with fastembed's.
 paddle-ocr-rs = { path = "../paddle-ocr-rs" }
 image.workspace = true
-lopdf = "0.44"
+lopdf = "0.48"
 docx-rs = "0.4.22"
 rust_xlsxwriter = "0.107"
 # Report/deck HTML templating for the create_document renderer pipeline.
