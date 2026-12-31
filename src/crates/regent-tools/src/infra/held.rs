@@ -20,7 +20,7 @@ const TTL_SECS: f64 = 7.0 * 86_400.0;
 /// A page that asks a thousand times fills no more than this.
 const MOST: usize = 50;
 const LONGEST: usize = 64 * 1024;
-/// A note nobody pinned is forgotten after three months.
+/// A note nobody asked for or pinned is forgotten after three months.
 const NOTE_SECS: f64 = 90.0 * 86_400.0;
 
 pub struct HeldCalls {
@@ -93,7 +93,7 @@ impl WaitingList for HeldCalls {
     /// Kept as a fact, not as a `memory` entry: those are in every prompt as
     /// the owner's, while a fact only comes back through `memory_search`, with
     /// its source and as quoted data.
-    fn note(&self, text: &str, from: &str) -> Result<(), String> {
+    fn note(&self, text: &str, from: &str, for_good: bool) -> Result<(), String> {
         GraphMemory::new(Arc::clone(&self.store))
             .add_node(
                 "fact",
@@ -101,7 +101,7 @@ impl WaitingList for HeldCalls {
                 text,
                 Provenance::WebContent,
                 None,
-                Some(NOTE_SECS),
+                (!for_good).then_some(NOTE_SECS),
             )
             .map(|_| ())
             .map_err(|e| e.to_string())

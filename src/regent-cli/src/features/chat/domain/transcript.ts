@@ -127,7 +127,9 @@ function reduceEvent(s: ChatState, method: string, params: Record<string, unknow
     case "approval.request": {
       const tool = str(params, "tool");
       const actionText = str(params, "action");
-      const c = withEntry(commit(s), { kind: "approvalAsk", tool, action: actionText });
+      const why = str(params, "reason").replace(/\p{Cc}/gu, "\ufffd");
+      const ask = { kind: "approvalAsk" as const, tool, action: actionText };
+      const c = withEntry(commit(s), why ? { ...ask, why } : ask);
       const card = str(params, "card");
       const approval = { tool, action: actionText, card };
       return { ...c, ...asking(s, params), phase: "approving", approval };

@@ -159,7 +159,9 @@ const METHODS: &[(&str, Access)] = &[
     ("mcp.credential", Owner), ("mcp.authorize", Owner), ("mcp.finish", Owner),
     ("mcp.edit", Owner),
     // Names only; the addresses and commands in `mcp.list` are the owner's.
-    ("connectors.list", Trusted),
+    // `connectors.add` answers with a plan and changes nothing. The steps are
+    // the engine's, as the owner, after a person's yes (`connect_for_them`).
+    ("connectors.list", Trusted), ("connectors.add", Trusted),
     ("mcp.list", Owner), ("mcp.add", Owner), ("mcp.connect", Owner),
     ("mcp.set", Owner), ("mcp.disconnect", Owner), ("mcp.remove", Owner),
     ("sandbox.status", Trusted), ("sandbox.set", Owner), ("sandbox.allow", Owner),

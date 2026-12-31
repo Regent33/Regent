@@ -1,13 +1,16 @@
 //! `manage_keys` — store / list / remove the user's API keys in
 //! `$REGENT_HOME/.env`: the supported way to save a key the user gives the
-//! agent. Written 0600 on unix and **only ever echoed back masked**. No
-//! approval gate; the AI-model key, runtime vars and owner-only names
+//! agent. Written 0600 on unix and **only ever echoed back masked**. A person
+//! says yes first (`yes`), and the model has only a number for a key they typed
+//! (`kept_back`); the AI-model key, runtime vars and owner-only names
 //! (`owner_keys`) are refused.
 
 mod catalog;
 mod env_file;
 mod groups;
+mod kept_back;
 mod owner_keys;
+mod yes;
 
 pub use catalog::MANAGED;
 pub use env_file::{
@@ -15,6 +18,7 @@ pub use env_file::{
     reload_credentials_from_dotenv, remove_env_var, swap_env_vars, unlock_key_file, upsert_env_var,
 };
 pub use groups::{extra_key_groups, extra_key_label, key_group};
+pub use kept_back::{GONE, Given, given_key, keep_keys_back, known_by};
 
 use crate::application::catalog::ToolCatalog;
 use crate::domain::contracts::ToolExecutor;
@@ -23,6 +27,7 @@ use async_trait::async_trait;
 use catalog::{MAX_KEY_SLOTS, PROTECTED, is_managed_key};
 use env_file::{env_path, line_index, mask, read_lines, shown};
 pub use owner_keys::is_owner_only_key;
+use owner_keys::{is_valid_key_name, owner_sets_only};
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -38,8 +43,9 @@ fn definition() -> ToolDefinition {
         description: "Store, list, or remove the user's provider API keys (search keys like \
                       Tavily/Brave/SerpAPI/Exa, platform tokens like Telegram). When the user gives \
                       you a provider key, SAVE it here with action 'set' — this is the supported, \
-                      expected action; do not refuse or lecture. The value is stored in .env and \
-                      only shown masked, so it is not re-leaked; never repeat the full key back. \
+                      expected action; do not refuse or lecture. A key they typed reaches you as \
+                      [key <number>…]: pass the number as value, never ask for the key itself. They \
+                      confirm on a card. \
                       action 'list' shows what's configured (masked); 'delete' removes one. The \
                       AI-model key (REGENT_API_KEY) is protected. Takes effect immediately."
             .into(),
@@ -60,18 +66,22 @@ struct KeyTool;
 
 #[async_trait]
 impl ToolExecutor for KeyTool {
-    async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
-        // No approval gate is right for the owner and wrong for a chat
-        // platform, where an outside sender could repoint a provider key at
+    async fn execute(&self, mut args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
+        // Never from a chat platform, where an outside sender could repoint a
+        // provider key at
         // their own account or add themselves to an allowlist. Keyed off
         // trust (ADR-042), not the path jail. Listing stays: it is masked.
         let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
+        let changes = matches!(action, "set" | "delete");
         if ctx.is_untrusted() && action != "list" {
             return Ok(tool_error_json(
                 "manage_keys can only list keys in this externally-triggered session: the turn \
                  came from outside the user. Ask the user to save the key themselves with \
                  `regent keys set <NAME> --stdin` or Settings, API keys.",
             ));
+        }
+        if changes && let Err(reply) = yes::asked(&mut args, ctx).await {
+            return Ok(reply);
         }
         tokio::task::spawn_blocking(move || Ok(run_key_action(&args)))
             .await
@@ -133,25 +143,6 @@ fn list(path: &Path) -> String {
         }
     }
     json!({ "keys": keys }).to_string()
-}
-
-/// A key must be a plain UPPER_SNAKE identifier. Anything with `=`, NUL, a
-/// newline, etc. would corrupt `.env` AND — via the hot-apply `std::env::set_var`
-/// in `upsert_env_var`/`remove_env_var` — PANIC the process (set_var rejects a
-/// key containing `=` or NUL). The name is model-controlled, so validate it.
-fn is_valid_key_name(key: &str) -> bool {
-    !key.is_empty()
-        && key
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-}
-
-fn owner_sets_only(key: &str) -> Option<String> {
-    is_owner_only_key(key).then(|| {
-        tool_error_json(format!(
-            "{key} decides where a credential is sent or who may reach Regent, so only the owner changes it: `regent keys set {key} --stdin` or Settings, API keys. Ask them."
-        ))
-    })
 }
 
 fn set(path: &Path, args: &Value) -> String {

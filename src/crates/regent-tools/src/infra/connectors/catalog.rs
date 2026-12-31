@@ -93,7 +93,11 @@ fn add_tool(name: &str, items: &mut Tools, t: &Value) -> Result<(), String> {
 
 /// What it offers, and a line for each tool that can't be used: one of those is
 /// no reason to go without the others.
-pub(super) async fn list(wire: &mut Wire, name: &str) -> Result<(Tools, Vec<String>), String> {
+pub(super) async fn list(
+    wire: &mut Wire,
+    name: &str,
+    s: &Server,
+) -> Result<(Tools, Vec<String>), String> {
     let mut items = Tools::new();
     let mut left_out = Vec::new();
     let mut params = json!({});
@@ -118,6 +122,13 @@ pub(super) async fn list(wire: &mut Wire, name: &str) -> Result<(Tools, Vec<Stri
         match page["nextCursor"].as_str() {
             Some(cursor) if !cursor.is_empty() => params = json!({"cursor":cursor}),
             _ if items.is_empty() && !left_out.is_empty() => return Err(left_out.remove(0)),
+            // It would stand there as connected, and at a call as changed.
+            _ if items.is_empty() => {
+                return Err(match super::roblox::is_studio(s) {
+                    true => super::roblox::CLOSED.into(),
+                    false => "It offers no tools. Is the program it works with open?".into(),
+                });
+            }
             _ => return Ok((items, left_out)),
         }
     }
@@ -145,7 +156,7 @@ pub async fn discover(
     s.validate(name)?;
     let (tools, mut notes) = tokio::time::timeout(Duration::from_secs(20), async {
         let mut wire = Wire::open(home, name, s).await?;
-        let result = list(&mut wire, name).await;
+        let result = list(&mut wire, name, s).await;
         wire.close().await;
         result
     })

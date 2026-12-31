@@ -12,7 +12,7 @@ export type TranscriptEntry =
   | { id: number; kind: "thought"; text: string; ms: number }
   | ({ id: number; kind: "tool"; tool: string } & Step)
   | { id: number; kind: "toolError"; tool: string }
-  | { id: number; kind: "approvalAsk"; tool: string; action: string }
+  | { id: number; kind: "approvalAsk"; tool: string; action: string; why?: string }
   | { id: number; kind: "approvalResolved"; approved: boolean }
   // The card itself is drawn live below <Static> (it's interactive); these two
   // are the scrollback record of what was asked and what was answered.

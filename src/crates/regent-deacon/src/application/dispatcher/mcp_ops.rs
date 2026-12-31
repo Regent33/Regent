@@ -11,6 +11,8 @@ use std::path::Path;
 
 #[path = "mcp_known.rs"]
 mod known;
+#[path = "mcp_plan.rs"]
+mod plan;
 #[path = "mcp_presets.rs"]
 mod presets;
 
@@ -49,7 +51,7 @@ impl Dispatcher {
             .follow
             .as_ref()
             .map(|f| f.home().to_path_buf())
-            .unwrap_or_else(crate::application::http_serve::regent_home);
+            .unwrap_or_else(|| self.sessions.home());
         let settings =
             crate::application::mcp::read(&home).ok_or("Cannot read connector settings.")?;
         if method == "mcp.list" {
@@ -57,6 +59,10 @@ impl Dispatcher {
         }
         if method == "connectors.list" {
             return Ok(known::known(&home, &settings, params["name"].as_str()));
+        }
+        if method == "connectors.add" {
+            let keys = params["keys"].as_u64().unwrap_or(0) as usize;
+            return plan::plan(&settings, params["name"].as_str().unwrap_or_default(), keys);
         }
         let name = params["name"]
             .as_str()

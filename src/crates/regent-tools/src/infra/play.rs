@@ -1,6 +1,7 @@
-//! `play` — play a song/video by name. A YouTube *search* page doesn't play; the
-//! *watch* URL does. Resolve the public web search payload natively, with
-//! yt-dlp as an optional compatibility fallback, then open the watch URL.
+//! `play` — open a song's or video's own page on YouTube, by its name. A
+//! *search* page doesn't play; the *watch* URL does. Resolve the public web
+//! search payload natively, with yt-dlp as an optional compatibility fallback,
+//! then open the watch URL.
 
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
@@ -18,16 +19,19 @@ const RESOLVE_TIMEOUT_SECS: u64 = 15;
 pub fn definition() -> ToolDefinition {
     ToolDefinition {
         name: "play".into(),
-        description: "Play any song or video by name: opens the top YouTube result PLAYING in \
-                      their browser. For 'play', 'put on' or 'pull up <song>'. You CAN play music: \
-                      never ask for a file."
+        // What it does, and not what YouTube does then: asked to "play" a
+        // song, GPT-6.2 Sol said each time that it can't stream copyrighted
+        // music, and it opened YouTube's pages gladly (owner, 2026-12-31).
+        description: "Open a song's or video's page on YouTube in their browser, by its name; \
+                      YouTube starts it there. For 'play', 'put on' or 'pull up <song>'. It is \
+                      opening a web page: you stream or copy nothing and need no file."
             .into(),
         parameters: json!({
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "What to play, e.g. 'AC/DC Thunderstruck'."
+                    "description": "Its name, e.g. 'AC/DC Thunderstruck'."
                 },
                 "say": {"type": "string", "description": "Your whole answer, if this is all they asked."}
             },

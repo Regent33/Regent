@@ -33,7 +33,7 @@ pub trait WaitingList: Send + Sync {
     /// Keeps the call for the owner to approve. `Err` says why it couldn't.
     fn hold(&self, tool: &str, args: &Value, from: &str) -> Result<(), String>;
     /// Saves a plain fact at once, marked as something `from` said.
-    fn note(&self, text: &str, from: &str) -> Result<(), String>;
+    fn note(&self, text: &str, from: &str, for_good: bool) -> Result<(), String>;
     /// What the owner knows by this number: a task on the board, a job.
     fn known_as(&self, _id: &str) -> Option<String> {
         None

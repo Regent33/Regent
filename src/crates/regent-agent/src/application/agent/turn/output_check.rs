@@ -25,9 +25,8 @@ tool call through the API. Do not write `[tool: arguments]` or fabricate a tool 
 /// acting, and telling the model it "contained only private reasoning" would be
 /// a false statement about its own last message.
 pub(super) const PROMISED_WORK_REPAIR: &str = "Your previous response said you would do the work but made no \
-tool call, so nothing happened. Every deferred tool is now visible. Do the work now with real tool calls — \
-create the files you described. If you cannot, say plainly what is missing instead of describing work you \
-did not do.";
+tool call, so nothing happened. Every deferred tool is now visible. Do what the user asked for now, with \
+real tool calls. If you cannot, say plainly what is missing instead of describing work you did not do.";
 
 /// After a step whose words were about the steps still to come: they were said.
 pub(super) const GO_ON: &str = "That step is done, and what you said with it was already spoken. \
