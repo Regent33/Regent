@@ -39,19 +39,19 @@ test("exit leaves, and is not sent to the model; Ctrl-D twice leaves too", async
   }
 });
 
-test("the auto-approve warning comes and goes with the setting", async () => {
+test("Auto mode shows as long as it is on", async () => {
   let auto = true;
   const rig = chatRig({ "config.get": () => ({ tools: { auto_approve: auto } }) });
   try {
     await rig.press("hello", KEY.enter);
     await Bun.sleep(60);
-    expect(rig.look()).toContain("auto-approve");
+    expect(rig.look()).toContain("│ Auto");
     auto = false;
     rig.say("message.complete", { reply: "done" });
     rig.say("turn.complete");
     await Bun.sleep(100);
     await rig.press("x");
-    expect(rig.look().split("\n").slice(-8).join("\n")).not.toContain("auto-approve");
+    expect(rig.look().split("\n").slice(-8).join("\n")).not.toContain("│ Auto");
   } finally {
     rig.end();
   }

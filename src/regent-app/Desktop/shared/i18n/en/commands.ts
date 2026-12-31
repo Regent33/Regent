@@ -32,6 +32,7 @@ export const commands = {
       insights: 'Everything Regent used, and where it went',
       usage: 'Tokens and price: this chat, today, 7 days',
       context: 'How full this chat is, and with what',
+      compact: 'Sum up the older part of this chat',
       gatekeeper: 'Is Jev on, and is it healthy',
       why: 'Jev’s latest decision, and why',
       kanban: 'View and manage the board',

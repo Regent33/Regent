@@ -150,3 +150,69 @@ async fn twice_empty_response_is_a_provider_error() {
     let err = agent.run_turn("hi").await.unwrap_err();
     assert!(err.to_string().contains("empty response"), "got: {err}");
 }
+
+/// "I've started it and I'll let you know" was true, and was said twice: a check
+/// for empty promises had the model answer again (owner, 2026-12-31).
+#[tokio::test]
+async fn a_promise_after_work_was_started_is_the_answer() {
+    let started = json!({"started": true, "job_id": "job-1"});
+    let steer = json!({"method": "job.steer", "params": {"id": "job-1"}});
+    let told = json!({"requested": true, "note": "sent"});
+    for (tool, args, result, calls) in [
+        ("background_task", json!({}), started, 2),
+        ("regent", steer.clone(), told, 2),
+        // Nothing was started, so it is an empty promise, as before.
+        ("background_task", json!({}), json!({"started": false}), 3),
+        ("regent", steer, json!({"requested": false}), 3),
+        (
+            "regent",
+            json!({"method": "job.get"}),
+            json!({"id": "1"}),
+            3,
+        ),
+    ] {
+        let said = "I\u{2019}ve got it going, and I\u{2019}ll let you know how it goes.";
+        let provider = ScriptedProvider::scripted(vec![
+            tool_call_response(vec![call("1", tool, args.clone())]),
+            text_response(said),
+            text_response("It is done."),
+        ]);
+        let mut catalog = regent_tools::ToolCatalog::new();
+        for name in [tool, "create_document"] {
+            let definition = regent_kernel::ToolDefinition {
+                name: name.into(),
+                description: "made up".into(),
+                parameters: json!({"type": "object"}),
+                toolset: "made up".into(),
+            };
+            let answers = Arc::new(Answers(result.to_string()));
+            catalog.register(definition, answers).unwrap();
+        }
+        catalog.defer(&["create_document".into()]).unwrap();
+        let mut agent = Agent::new(
+            provider,
+            Arc::new(catalog),
+            Arc::new(Store::open_in_memory().unwrap()),
+            test_context(),
+            "system",
+            AgentConfig::default(),
+        )
+        .unwrap();
+        let reply = agent.run_turn("make the dragon").await.unwrap();
+        let expected = if calls == 2 { said } else { "It is done." };
+        assert_eq!(reply, expected, "{tool} {args} {result}");
+    }
+}
+
+struct Answers(String);
+
+#[async_trait::async_trait]
+impl regent_tools::ToolExecutor for Answers {
+    async fn execute(
+        &self,
+        _: serde_json::Value,
+        _: &regent_tools::ToolContext,
+    ) -> Result<String, regent_kernel::RegentError> {
+        Ok(self.0.clone())
+    }
+}

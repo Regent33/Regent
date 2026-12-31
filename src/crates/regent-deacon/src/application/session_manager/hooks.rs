@@ -93,10 +93,11 @@ pub(crate) fn is_error(result: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(result).is_ok_and(|v| v.get("error").is_some())
 }
 
-/// How many agents this call starts, for the row that shows it.
+/// How many agents this call starts, for the row that shows it. One task for
+/// several models is one agent each.
 fn agents_started(tool: &str, args: &serde_json::Value) -> Option<usize> {
-    let tasks = args.get("tasks").and_then(serde_json::Value::as_array);
-    (tool == "delegate_task").then(|| tasks.map_or(1, Vec::len))
+    let many = |key| args.get(key).and_then(|v| v.as_array()).map_or(1, Vec::len);
+    (tool == "delegate_task").then(|| many("tasks").max(many("models")))
 }
 
 impl DispatchHook for RpcToolHook {

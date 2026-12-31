@@ -21,6 +21,15 @@ export function PickBar({ board, picked }: { board: Board; picked: Picked }) {
       <p role="status" className="mr-2 text-[13.5px] font-medium text-text-primary tabular-nums">
         {s.pick.selected(chosen.length)}
       </p>
+      <Button
+        disabled={chosen.length === 0}
+        onClick={() => {
+          picked.stop();
+          void board.archive(chosen);
+        }}
+      >
+        {t().shell.chats.archive}
+      </Button>
       <Button variant="danger" disabled={chosen.length === 0} onClick={() => setAsking(chosen)}>
         {s.pick.remove}
       </Button>

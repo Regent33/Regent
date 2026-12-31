@@ -13,11 +13,13 @@ import { personName } from '@/shared/ui/personName';
 // The box can open under the last line of the page.
 const intoView = (box: HTMLDivElement | null) => void box?.scrollIntoView({ block: 'nearest' });
 
-export function Result({ card, board, learns }: {
+export function Result({ card, board, learns, closed = false }: {
   card: Card;
   board: Board;
   /** Its agent keeps what you say when you send it back. */
   learns: boolean;
+  /** Only to be read. */
+  closed?: boolean;
 }) {
   const s = t().board.tasks;
   const [back, setBack] = useState(false);
@@ -30,7 +32,7 @@ export function Result({ card, board, learns }: {
         </div>
       )}
       {(stuck || card.result === undefined) && <p className={`${SMALL} mt-1 text-pretty wrap-anywhere`}>{card.error ?? s.noAnswer}</p>}
-      {back ? (
+      {closed ? null : back ? (
         <div className="mt-3" ref={intoView}>
           <Say
             autoFocus

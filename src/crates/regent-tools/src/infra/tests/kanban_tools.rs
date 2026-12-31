@@ -203,3 +203,20 @@ fn a_task_goes_to_a_named_agent_on_create_or_later() {
         "a refused create makes no card"
     );
 }
+
+#[test]
+fn done_cards_go_into_the_archive_without_a_question_and_out_of_the_list() {
+    let store = store();
+    let run = |args: Value| run_kanban_action(&store, "alpha", "me", &args);
+    let id = id_of(&run(json!({"action": "create", "title": "Order flour"})));
+    let stays = id_of(&run(json!({"action": "create", "title": "Call Ana"})));
+    let said = run(json!({"action": "archive", "ids": [id, "task_nobody"]}));
+    assert!(
+        said.contains("\"archived\":1") && said.contains("task_nobody"),
+        "{said}"
+    );
+    let listed = run(json!({"action": "list"}));
+    assert!(listed.contains(&stays) && !listed.contains(&id), "{listed}");
+    assert_eq!(store.archived_cards("alpha").unwrap()[0].id, id);
+    assert!(run(json!({"action": "archive"})).contains("needs ids"));
+}

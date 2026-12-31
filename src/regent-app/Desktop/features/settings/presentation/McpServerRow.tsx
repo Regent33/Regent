@@ -76,7 +76,7 @@ export function McpServerRow({ server, disabled, request, oauth, vault, focus, e
               {server.authorized ? s.reauthorize : s.signIn}
             </Button>
           )}
-          {preview && (!enabled || reconnect) && (!login || !brand || server.authorized || brand.id === 'firecrawl') && action('connect', reconnect ? s.reconnect : s.connect)}
+          {preview && (!enabled || reconnect) && (!login || !brand || server.authorized) && action('connect', reconnect ? s.reconnect : s.connect)}
           {(enabled || server.authorized) && action('disconnect', s.disconnect)}
           {edit && preview && <Button size="sm" variant="secondary" disabled={disabled}
             aria-label={s.edit + ' ' + name} onClick={() => edit({
@@ -97,7 +97,7 @@ export function McpServerRow({ server, disabled, request, oauth, vault, focus, e
           <TextInput label={s.clientId} placeholder={s.clientId} value={clientId} disabled={disabled} onChange={setClientId} />
         </details>
       )}
-      {vault && preview && brand?.status !== 'available' &&
+      {vault && preview && (brand?.status !== 'available' || brand.takesKey) &&
         <McpToken server={server} disabled={disabled} request={request} />}
       <McpTools key={server.allow_tools.join(',') + tools.length} server={server} open={focus} disabled={disabled || !preview} request={request} />
       <FieldRow

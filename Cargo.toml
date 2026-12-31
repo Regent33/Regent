@@ -31,7 +31,7 @@ resolver = "3"
 edition = "2024"
 license = "MIT"
 rust-version = "1.96.0"
-version = "0.2.0"
+version = "0.2.1"
 
 [workspace.dependencies]
 # Cross-platform PTY for the workspace terminal panel (ADR-044): ConPTY on

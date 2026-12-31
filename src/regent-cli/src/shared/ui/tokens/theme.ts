@@ -11,12 +11,14 @@ if (plain) process.env.FORCE_COLOR = "0";
 
 export const palette = {
   teal: "#00A19B", // brand accent (mandated): headings, spinner, prompt
+  tealBright: "#3FD0C9", // Regent himself, and what is at work right now
   tealDim: "#0A6F6B", // dim teal for labels/keys
   gold: "#F5A300", // the king's crown (amber-gold, per the canonical mark)
   goldBright: "#FFD24A", // crown highlight (top of the gradient)
   silver: "#E4DDD3", // brand silver (warm off-white): panel borders / mid tone
   white: "#FFFFFF",
   grey: "#8A8A8A",
+  faint: "#5B5B58", // rules, counts, the empty part of a bar
   added: "#5FBF8F", // a line of code that came
   removed: "#E07A70", // and one that went
 } as const;

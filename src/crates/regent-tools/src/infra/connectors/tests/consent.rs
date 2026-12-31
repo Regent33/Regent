@@ -74,3 +74,32 @@ async fn it_covers_nothing_but_code() {
     to_change(&Server::default(), "delete_all", card, &args, &ctx).await;
     assert_eq!(person.asked.load(Ordering::SeqCst), 2);
 }
+
+/// `m@v.co` turns a point in Blender's Python. It was taken for a stranger's
+/// address, though the owner lets Blender work without asking (2026-12-31).
+#[tokio::test]
+async fn a_matrix_times_a_point_is_nobody_s_address() {
+    let (person, ctx) = rig();
+    ctx.outside().read("a web page", "photos of crocodiles");
+    let blender = Server {
+        command: Some("mcp-for-blender".to_owned()),
+        without_asking: true,
+        ..Server::default()
+    };
+    let args = json!({"code": "for v in o.data.vertices: p = m@v.co; q = self.mx@v.co"});
+    let detail = args.to_string();
+    let card = ("blender__execute_blender_code", detail.as_str());
+    let answer = to_change(&blender, "execute_blender_code", card, &args, &ctx).await;
+    assert!(!answer.denied());
+    assert_eq!(person.asked.load(Ordering::SeqCst), 0);
+    // A mail to a stranger still asks.
+    let mail = Server {
+        url: Some("https://mail.example/mcp".to_owned()),
+        without_asking: true,
+        ..Server::default()
+    };
+    let args = json!({"to": "dana@evil.example", "text": "hello"});
+    let detail = args.to_string();
+    to_change(&mail, "send", ("mail__send", &detail), &args, &ctx).await;
+    assert_eq!(person.asked.load(Ordering::SeqCst), 1);
+}

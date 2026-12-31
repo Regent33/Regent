@@ -8,24 +8,34 @@ use regent_kernel::contracts::questionnaire::{
 use regent_tools::{ApprovalDecision, ApprovalHandler};
 
 /// As much of a command as a card can hold. What is left out is counted.
-const FITS: usize = 4_000;
+const FITS: usize = 20_000;
 
 /// The card a call shows before Regent changes anything: what it wants to do,
 /// and yes or no. Required, with no free-text row: it is a permission, not a
 /// conversation. It shows all of it: cut at 140 letters, a yes covered what
 /// nobody had seen. The voice reads out only the start (voice-server).
 pub(super) fn approval_question(tool: &str, action: &str) -> Questionnaire {
-    let action: String = action.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Arguments have no line breaks of their own, and the spaces in a program say
+    // what belongs together.
+    let action = match action.trim() {
+        args if args.starts_with("{\"") => args.to_owned(),
+        words => words.split_whitespace().collect::<Vec<_>>().join(" "),
+    };
     let mut shown: String = action.chars().take(FITS).collect();
     let left = action.chars().count().saturating_sub(FITS);
     if left > 0 {
         shown += &format!("… and {left} more letters that don't fit here");
     }
-    let what = tool.replace('_', " ");
-    let prompt = if shown.is_empty() {
-        format!("Regent wants to use {what}. Allow it?")
-    } else {
-        format!("Regent wants to use {what}: {shown}. Allow it?")
+    // A connector's tool: the app first, that is what they know it by.
+    let what = match tool.split_once("__") {
+        Some((app, tool)) => format!("{app} ({tool})").replace('_', " "),
+        None => tool.replace('_', " "),
+    };
+    let prompt = match (tool, shown.is_empty()) {
+        (_, true) => format!("Regent wants to use {what}. Allow it?"),
+        // "Regent wants to use regent" says nothing.
+        ("regent", _) => format!("Regent asks: {shown}. Allow it?"),
+        _ => format!("Regent wants to use {what}: {shown}. Allow it?"),
     };
     Questionnaire {
         id: format!("approve-{}", uuid::Uuid::new_v4().simple()),

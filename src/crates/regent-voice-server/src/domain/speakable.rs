@@ -24,6 +24,9 @@ static EDGE_COMMA: LazyLock<Regex> =
 static STRUCT_CHARS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[`*_~#>|]").unwrap());
 static SPACE_RUNS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]{2,}").unwrap());
 static THINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<think>.*?</think>").unwrap());
+// The number of a job, a task or a chat: `job-47c2709812fe7fc0-6b35d06d-0`.
+static NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s?\b(?:[A-Za-z]+[-_])*([0-9a-f][0-9a-f-]{11,})\b").unwrap());
 // Emoji / pictographs — the main emoji blocks, without touching ASCII.
 static EMOJI: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -52,18 +55,49 @@ pub fn strip_markdown(text: &str) -> String {
     t.trim().to_owned()
 }
 
-/// Text fit to read aloud: no `<think>…</think>`, no emoji, collapsed
-/// whitespace.
+/// Text fit to read aloud: no `<think>…</think>`, no emoji, no number that only
+/// a program needs, collapsed whitespace.
 #[must_use]
 pub fn strip_spoken(text: &str) -> String {
     let t = THINK.replace_all(text, "");
     let t = EMOJI.replace_all(&t, "");
+    let t = NUMBER.replace_all(&t, |found: &regex::Captures<'_>| {
+        // A phone number has no letters, and a word has no digits.
+        let has = |kind: fn(&u8) -> bool| found[1].as_bytes().iter().any(kind);
+        if has(u8::is_ascii_digit) && has(u8::is_ascii_alphabetic) {
+            String::new()
+        } else {
+            found[0].to_owned()
+        }
+    });
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Regent anywhere still says the long job name" (owner, 2026-12-31).
+    #[test]
+    fn the_number_of_a_job_is_not_read_out() {
+        for (text, said) in [
+            (
+                "I told job-47c2709812fe7fc0-6b35d06d-0 to add the fire.",
+                "I told to add the fire.",
+            ),
+            ("Card task_493f1b5e05ce4266b7a409b1454a49a4.", "Card."),
+            ("3f2a9c1d-7e4b-4a6f-8d5c-1b2e9f0a7d3c is up", "is up"),
+        ] {
+            assert_eq!(strip_spoken(text), said);
+        }
+        // What people do want to hear.
+        for same in [
+            "Call 0917-123-4567 on 2026-12-31.",
+            "It costs 1234567890123 yen, a decade of defaced facades.",
+        ] {
+            assert_eq!(strip_spoken(same), same);
+        }
+    }
 
     #[test]
     fn markdown_symbols_are_dropped_words_kept() {

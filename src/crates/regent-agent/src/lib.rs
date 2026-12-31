@@ -39,6 +39,7 @@ pub use application::mom::MomRunner;
 pub use application::review::ReviewSetup;
 pub use application::used;
 pub use domain::commands::rewrite_command;
+pub use domain::compression::SUMMARY_NOTE;
 pub use domain::config::{AgentConfig, CompressionConfig};
 pub use domain::side_model::SideModel;
 pub use domain::swarm::{MOST_AGENTS, Swarm};

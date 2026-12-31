@@ -20,8 +20,13 @@ const list = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(Obj
 function called(call: Fields): TranscriptEntry[] {
   const name = String(call.name ?? "");
   return [
-    { id: 0, kind: "tool", tool: COPY.toolStep(name, 0), ...stepOf(call) },
-    ...(call.is_error === true ? [{ id: 0, kind: "toolError" as const, tool: name }] : []),
+    {
+      id: 0,
+      kind: "tool",
+      tool: COPY.toolStep(name, 0),
+      ...stepOf(call),
+      ...(call.is_error === true ? { end: "failed" as const } : {}),
+    },
     ...list(call.steps).flatMap(called),
   ];
 }

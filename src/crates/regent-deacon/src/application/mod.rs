@@ -6,6 +6,7 @@ mod board_run;
 pub mod chain_report;
 pub mod chat_apps;
 pub mod code_task_tool;
+mod connect_for_them;
 pub mod dispatcher;
 pub mod distiller;
 pub mod explore_tool;

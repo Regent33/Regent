@@ -209,3 +209,40 @@ fn a_card_can_be_corrected_in_part() {
     assert!(!card.by_owner, "a model wrote into it");
     assert!(!store.edit_card("nope", (Some("x"), None), true).unwrap());
 }
+
+#[test]
+fn a_card_in_the_archive_is_off_the_board_and_comes_back_as_it_was() {
+    let store = store();
+    store.set_task_status("c", "done").unwrap();
+    store.want_card("a").unwrap();
+    for id in ["a", "c"] {
+        assert!(store.archive_card(id, true).unwrap());
+    }
+    assert!(
+        !store.archive_card("a", true).unwrap(),
+        "it is there already"
+    );
+    assert_eq!(ids(&store.list_tasks(B, None).unwrap()), ["b", "d"]);
+    assert_eq!(ids(&store.archived_cards(B).unwrap()).len(), 2);
+    // No agent picks it up, whoever asks for it.
+    assert_eq!(ids(&store.next_cards(B, true).unwrap()), ["b"]);
+    assert!(!store.claim_task("a", "reader").unwrap());
+    assert!(!store.want_card("a").unwrap());
+
+    assert!(store.archive_card("c", false).unwrap());
+    assert_eq!(ids(&store.list_tasks(B, Some("done")).unwrap()), ["c"]);
+    // Started once, put away, put back: it waits again.
+    assert!(store.archive_card("a", false).unwrap());
+    let back = store.find_task("a").unwrap().unwrap();
+    assert_eq!((back.status.as_str(), back.wanted), ("todo", false));
+    assert_eq!(back.assignee.as_deref(), Some("reader"));
+}
+
+#[test]
+fn a_card_an_agent_works_on_stays_on_the_board() {
+    let store = store();
+    store.claim_task("a", "reader").unwrap();
+    run(&store, "a", "running", 0.0);
+    assert!(!store.archive_card("a", true).unwrap());
+    assert_eq!(store.list_tasks(B, None).unwrap().len(), 4);
+}

@@ -1,5 +1,5 @@
 //! Streamable HTTP. No redirects, ambient proxy credentials or unbounded body reads.
-use super::wire::{MAX, parse};
+use super::wire::{REPLY, parse};
 use reqwest::{Client, header::HeaderValue};
 use serde_json::Value;
 use std::time::Duration;
@@ -17,6 +17,8 @@ impl Http {
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
+            // Some turn away a program that doesn't say what it is.
+            .user_agent(concat!("regent/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(240))
             .build()
             .map_err(|_| "Could not start the HTTP client.")?;
@@ -110,8 +112,8 @@ impl Http {
             .await
             .map_err(|_| "MCP response interrupted.")?
         {
-            if body.len() + chunk.len() > MAX {
-                return Err("MCP reply exceeds 1 MiB.".into());
+            if body.len() + chunk.len() > REPLY {
+                return Err("MCP reply exceeds 8 MiB.".into());
             }
             let from = body.len();
             body.extend_from_slice(&chunk);

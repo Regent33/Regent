@@ -4,6 +4,10 @@
 //
 // Pure functions, so this needs no terminal.
 import { expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { SLASH_COMMANDS } from "@app/config/commands.ts";
+import { COMMANDS, present, SKILLS, TOOLS } from "@app/config/welcomeLists.ts";
 import { greetingSize } from "./WelcomeCard.tsx";
 import { fitCategory, leftColumnBudget, truncate } from "./WelcomePanel.tsx";
 
@@ -98,13 +102,32 @@ test("nothing under the king mark is wider than the mark", () => {
 // the box were already out of sight when the chat opened.
 test("the greeting never takes more rows than the window has", () => {
   for (let rows = 24; rows <= 70; rows++) {
-    const { logo, perSection } = greetingSize(rows);
-    const banner = logo ? 8 : 0;
-    const king = 24;
-    const box = perSection === 0 ? 7 : Math.max(king, 4 + 3 * (3 + perSection));
-    expect([rows, banner + box + 2 + 6 <= rows]).toEqual([rows, true]);
+    const { logo, panel } = greetingSize(rows, 120);
+    const size = (logo ? 8 : 0) + (panel ? 27 : 10) + 5;
+    expect([rows, size <= rows]).toEqual([rows, true]);
   }
-  expect(greetingSize(20)).toEqual({ logo: false, perSection: 0 });
-  expect(greetingSize(24)).toEqual({ logo: true, perSection: 0 });
-  expect(greetingSize(60).perSection).toBe(6);
+  expect(greetingSize(20, 120)).toEqual({ logo: false, panel: false });
+  expect(greetingSize(24, 120)).toEqual({ logo: true, panel: false });
+  expect(greetingSize(50, 120)).toEqual({ logo: true, panel: true });
+  expect(greetingSize(50, 70).panel).toBe(false);
+});
+
+test("every skill, tool and command the welcome names is there, by its real name", () => {
+  const bundled = readdirSync(join(import.meta.dir, "../../../../crates/regent-skills/skills"));
+  const skills = bundled.filter((name) => !name.endsWith(".md"));
+  const named = SKILLS.flatMap(([, items]) => items.map(([name]) => name));
+  expect(named.toSorted()).toEqual(skills.toSorted());
+  const offered = new Set(SLASH_COMMANDS.map((command) => `/${command.name}`));
+  const commands = COMMANDS.flatMap(([, items]) => items.map(([name]) => name));
+  expect(commands.filter((name) => !offered.has(name))).toEqual([]);
+});
+
+test("only what is there is shown, and your own skills stand last", () => {
+  const rows = present(SKILLS, ["research", "my-menu", "ffmpeg", "3d-modeling"], "yours");
+  expect(rows).toEqual([
+    ["make", ["3d-modeling", "ffmpeg"]],
+    ["find out", ["research"]],
+    ["yours", ["my-menu"]],
+  ]);
+  expect(present(TOOLS, ["terminal"])).toEqual([["computer", ["terminal"]]]);
 });

@@ -18,6 +18,8 @@ impl Dispatcher {
             "kanban.stop" => self.kanban_move(req, |s, id| s.kanban_stop(id)),
             "kanban.accept" => self.kanban_move(req, |s, id| s.kanban_accept(id)),
             "kanban.remove" => self.kanban_move(req, |s, id| s.kanban_remove(id)),
+            "kanban.archive" => self.kanban_move(req, |s, id| s.kanban_archive(id, true)),
+            "kanban.unarchive" => self.kanban_move(req, |s, id| s.kanban_archive(id, false)),
             "kanban.send_back" => self.kanban_send_back(req),
             "kanban.tell" => self.kanban_tell(req),
             "agents.list" => self.agents_list(req),

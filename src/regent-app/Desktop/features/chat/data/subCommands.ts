@@ -66,6 +66,14 @@ export const SUB_HANDLERS: Record<string, (pos: string[], flags: Record<string, 
     sure(await call('kanban.remove', { id }));
     return t().commands.taskRemoved(id ?? '');
   },
+  'kanban archive': async ([id]) => {
+    sure(await call('kanban.archive', { id }));
+    return t().commands.taskNow(id ?? '', t().shell.chats.archived);
+  },
+  'kanban unarchive': async ([id]) => {
+    sure(await call('kanban.unarchive', { id }));
+    return t().commands.taskNow(id ?? '', t().board.kanban.title);
+  },
   'memory pending': async () => listOf(await call('memory.pending')),
   'skills view': async ([name]) => {
     const v = (await call('skills.view', { name })) as Row;

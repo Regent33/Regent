@@ -101,6 +101,8 @@ export type ChatEvent =
   /** Back in a chat that went on while another page was open. */
   | { readonly type: "back"; readonly state: TranscriptState }
   | { readonly type: "seeded"; readonly items: readonly TranscriptItem[] }
+  /** Another engine added these to the chat: a call. */
+  | { readonly type: "followed"; readonly items: readonly TranscriptItem[] }
   /** The engine took the message at `at` back, and all that followed. */
   | { readonly type: "rewound"; readonly at: number }
   | {

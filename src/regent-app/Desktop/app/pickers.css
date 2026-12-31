@@ -37,7 +37,7 @@
     overscroll-behavior: contain;
     /* The App's own bar (globals.css) doesn't reach in here. */
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--text-tertiary) 45%, transparent) transparent;
+    scrollbar-color: color-mix(in srgb, var(--text-tertiary) 55%, transparent) transparent;
     /* Out of the field, as every pop-up (popups.css). */
     opacity: 0;
     transform: scale(0.94);

@@ -183,6 +183,8 @@ impl Default for ToolsConfig {
                 // the approval-gated ffmpeg download. All three are rare.
                 "render_video",
                 "edit_video",
+                // Looks at a saved Blender file; the connector's tool names it.
+                "review_3d",
                 "setup_ffmpeg",
                 // Approval-gated download of the cut-out model (D2).
                 "setup_matting",

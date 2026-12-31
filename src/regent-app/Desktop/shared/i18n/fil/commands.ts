@@ -30,6 +30,7 @@ export const commands = {
       insights: 'Lahat ng nagamit ni Regent, at saan napunta',
       usage: 'Mga token at presyo: chat na ito, ngayon, 7 araw',
       context: 'Gaano na kapuno ang chat na ito, at ng ano',
+      compact: 'Ibuod ang mas lumang bahagi ng chat na ito',
       gatekeeper: 'Naka-on ba si Jev, at maayos ba',
       why: 'Huling pasya ni Jev, at bakit',
       kanban: 'Tingnan at ayusin ang board',

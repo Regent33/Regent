@@ -51,7 +51,7 @@ impl Store {
         let waiting = self.with_read(|conn| {
             let mut stmt = conn.prepare(&format!(
                 "SELECT {COLUMNS} {FROM} WHERE t.board = ?1 AND t.status = 'todo'
-                 AND (t.wanted OR (?2 AND t.assignee IS NOT NULL)) AND NOT {BUSY} ORDER BY t.created_at, t.id"
+                 AND NOT t.archived AND (t.wanted OR (?2 AND t.assignee IS NOT NULL)) AND NOT {BUSY} ORDER BY t.created_at, t.id"
             ))?;
             stmt.query_map(params![board, all], row_to_task)?
                 .collect::<Result<Vec<_>, _>>()
@@ -67,7 +67,7 @@ impl Store {
     pub fn want_card(&self, id: &str) -> Result<bool, StoreError> {
         self.change_card(
             "UPDATE kanban_tasks SET status = 'todo', wanted = 1, updated_at = ?2
-             WHERE id = ?1 AND status IN ('todo', 'blocked')",
+             WHERE id = ?1 AND status IN ('todo', 'blocked') AND NOT archived",
             id,
         )
     }
@@ -119,6 +119,31 @@ impl Store {
                 params![id, now_epoch(), title, description, by_owner],
             )?;
             Ok(changed > 0)
+        })
+    }
+
+    /// Puts a card away, or back into the column it stood in. False when it is there
+    /// already, or while an agent works on it. Nobody waits for one that is away.
+    pub fn archive_card(&self, id: &str, away: bool) -> Result<bool, StoreError> {
+        self.with_write(|tx| {
+            let changed = tx.execute(
+                "UPDATE kanban_tasks SET archived = ?3, wanted = 0, updated_at = ?2
+                 WHERE id = ?1 AND archived != ?3 AND NOT EXISTS
+                 (SELECT 1 FROM jobs WHERE jobs.id = job_id AND jobs.state = 'running')",
+                params![id, now_epoch(), away],
+            )?;
+            Ok(changed > 0)
+        })
+    }
+
+    /// What was put away, the latest first.
+    pub fn archived_cards(&self, board: &str) -> Result<Vec<KanbanTaskRow>, StoreError> {
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {COLUMNS} {FROM} WHERE t.board = ?1 AND t.archived
+                 ORDER BY t.updated_at DESC, t.id"
+            ))?;
+            stmt.query_map(params![board], row_to_task)?.collect()
         })
     }
 

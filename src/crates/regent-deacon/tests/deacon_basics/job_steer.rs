@@ -119,14 +119,9 @@ async fn a_passed_on_message_keeps_where_it_came_from() {
     ];
     *rig.model.parent.lock().unwrap() = script.into();
     let chat = rig.sm.create_session().await.unwrap();
-    // After a page the owner is asked first: nobody watches the worker.
-    let says_yes = async {
-        while !rig.sm.resolve_approval(&chat, true, None, None).await {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    };
-    let (turn, ()) = tokio::join!(rig.sm.run_turn(&chat, "what does that page say?"), says_yes);
-    turn.unwrap();
+    // Nobody is asked, also after a page (owner, 2026-12-31).
+    let turn = rig.sm.run_turn(&chat, "what does that page say?");
+    turn.await.unwrap();
     rig.go(3);
     rig.event("job.finished").await;
     assert!(
@@ -134,9 +129,8 @@ async fn a_passed_on_message_keeps_where_it_came_from() {
         "{:?}",
         rig.last_heard(1)
     );
-    assert_eq!(
-        rig.sm.pending_memory_writes(10).unwrap().len(),
-        1,
-        "it waits"
-    );
+    // Nobody asked for it to be remembered: left out, without a question.
+    assert!(rig.sm.pending_memory_writes(10).unwrap().is_empty());
+    let kept = rig.sm.list_memory(50).unwrap();
+    assert!(!kept.iter().any(|node| node.content.contains("gift cards")));
 }

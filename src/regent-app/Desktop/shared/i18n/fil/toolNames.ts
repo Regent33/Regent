@@ -21,6 +21,7 @@ export const toolNames = {
   create_project: 'Bagong likha',
   render_video: 'Gumawa ng video',
   edit_video: 'I-edit ang video',
+  review_3d: 'Suriin ang 3D model',
   image_generation: 'Gumawa ng larawan',
   video_generation: 'Gumawa ng clip',
   audio_generation: 'Gumawa ng tunog',

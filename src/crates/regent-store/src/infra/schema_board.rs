@@ -37,6 +37,9 @@ pub const BOARD_RECONCILE_COLUMNS: &[(&str, &str, &str)] = &[
     ("kanban_tasks", "why", "TEXT"),
     // What the chat said when its own work on the card was done.
     ("kanban_tasks", "outcome", "TEXT"),
+    // Put away: off the board and out of every agent's reach, in the column it
+    // stood in, until somebody puts it back.
+    ("kanban_tasks", "archived", "INTEGER NOT NULL DEFAULT 0"),
     ("agents", "learns", "INTEGER NOT NULL DEFAULT 1"),
     ("agents", "reads_owner", "INTEGER NOT NULL DEFAULT 0"),
 ];

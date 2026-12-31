@@ -1,5 +1,4 @@
 import { COPY } from "@app/config/brand.ts";
-import { CHAT_SLASH, CLI_COMMAND_GROUPS } from "@app/config/commands.ts";
 import { type Opened, useBootstrap } from "@app/presentation/useBootstrap.ts";
 import { createRpcChatAdapter } from "@features/chat/data/rpcChatAdapter.ts";
 import { ChatView } from "@features/chat/presentation/ChatView.tsx";
@@ -67,13 +66,14 @@ export function App({
         port={port}
         sessionId={state.sessionId}
         model={state.model}
-        unattended={state.unattended}
+        setting={state.setting}
+        recent={state.recent}
+        branch={state.branch}
         before={state.before}
         cwd={process.cwd()}
         home={home}
         skills={state.skills}
         tools={state.tools}
-        commandGroups={{ ...CLI_COMMAND_GROUPS, chat: CHAT_SLASH }}
       />
     );
   }

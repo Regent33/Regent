@@ -71,7 +71,7 @@ test("Ctrl-C with words in the box clears the box, and only that", async () => {
     rig.look();
     await rig.press(KEY.ctrlC);
     const said = rig.look();
-    expect(said).toContain("Type a message");
+    expect(said).toContain("What can I do for you?");
     expect(said).not.toContain("again to exit");
     expect(rig.asked("turn.interrupt")).toBe(0);
   } finally {

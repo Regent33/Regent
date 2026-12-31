@@ -1,7 +1,9 @@
 import { COPY } from "@app/config/brand.ts";
+import { branchOf } from "@features/chat/data/branch.ts";
 import { fromHistory } from "@features/chat/domain/oldChat.ts";
-import { unattendedMarkers } from "@features/chat/domain/posture.ts";
 import type { TranscriptEntry } from "@features/chat/domain/transcript.ts";
+import { type Setting, settingOf } from "@features/chat/presentation/useSetting.ts";
+import { type GoOn, goOnWith } from "@features/sessions/data/goOn.ts";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 // Bootstrap viewmodel: connect → health → open a session → fetch the welcome
 // data, exposing a small state machine the App renders. Stale responses are
@@ -27,8 +29,11 @@ export interface BootstrapState {
   readonly sessionId: string;
   readonly skills: readonly SkillInfo[];
   readonly tools: readonly ToolInfo[];
-  /** Short markers for anything less guarded than default — usually empty. */
-  readonly unattended: readonly string[];
+  readonly setting: Setting;
+  /** The last chats, for a new one. */
+  readonly recent: readonly GoOn[];
+  /** The git branch of the folder it started in; empty without one. */
+  readonly branch: string;
   /** What was said before, in a chat opened again. */
   readonly before: readonly TranscriptEntry[];
 }
@@ -40,7 +45,9 @@ const INITIAL: BootstrapState = {
   sessionId: "",
   skills: [],
   tools: [],
-  unattended: [],
+  setting: settingOf(null),
+  recent: [],
+  branch: "",
   before: [],
 };
 
@@ -88,14 +95,15 @@ export function useBootstrap(client: IRpcClient, opened: Opened): BootstrapState
         return fail(gone && resumeId ? COPY.noSuchChat(resumeId) : created.error.message);
       }
 
-      const [model, skills, tools, config, before] = await Promise.all([
+      const [model, skills, tools, config, before, recent, branch] = await Promise.all([
         client.call<{ model: string }>("model.get", {}, 10_000),
         client.call<Array<{ name: string; tags?: string[] }>>("skills.list", {}, 10_000),
         client.call<Array<{ name: string; toolset?: string }>>("tools.list", {}, 10_000),
-        // Only for the posture markers on the status line. A failure here must
-        // never block the chat, so the markers just come back empty.
+        // Only for the status line. A failure here must never block the chat.
         client.call<unknown>("config.get", {}, 10_000),
         resumeId ? client.call<unknown>("session.history", { session_id: resumeId }, 10_000) : null,
+        resumeId ? [] : goOnWith(client),
+        branchOf(process.cwd()),
       ]);
       if (cancelled) return;
 
@@ -113,7 +121,9 @@ export function useBootstrap(client: IRpcClient, opened: Opened): BootstrapState
             ? tools.value.map((t) => ({ name: t.name, toolset: t.toolset ?? "other" }))
             : [],
         before: fromHistory(before?.ok ? before.value : []),
-        unattended: unattendedMarkers(config.ok ? config.value : null, process.env),
+        setting: settingOf(config.ok ? config.value : null),
+        recent,
+        branch,
       });
     })();
 

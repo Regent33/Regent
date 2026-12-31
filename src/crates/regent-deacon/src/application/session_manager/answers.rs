@@ -57,8 +57,11 @@ impl SessionManager {
         question: &str,
     ) -> Result<Option<String>, NobodyWaits> {
         let entries = self.entries.lock().await;
+        // Not where the answer is to another question than the one it waits for: a
+        // tap on a job's card ended the call's own (owner, 2026-12-31).
         if let Some(own) = entries.get(session_id)
-            && own.approval_pending.lock().await.is_some()
+            && let Some(up) = own.approval_pending.lock().await.as_ref()
+            && up.question.as_deref().is_none_or(|own| own == question)
         {
             return Ok(None);
         }

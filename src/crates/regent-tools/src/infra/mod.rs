@@ -33,6 +33,7 @@ pub mod react;
 pub mod read_document;
 pub mod remember;
 pub mod reveal;
+pub mod review_3d;
 pub mod sandbox;
 pub mod sandboxed;
 pub mod schedule_task;

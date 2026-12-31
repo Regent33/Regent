@@ -62,7 +62,7 @@ test("a coding task opens again with its steps", () => {
       tool_call_details: [{ name: "code_task", steps }],
     },
   ]);
-  expect(shown.map((entry) => entry.kind)).toEqual(["tool", "tool", "toolError", "tool"]);
-  expect(shown[1]).toMatchObject({ on: "gone.md" });
-  expect(shown[3]).toMatchObject({ on: "a.ts", adds: 1, dels: 1 });
+  expect(shown.map((entry) => entry.kind)).toEqual(["tool", "tool", "tool"]);
+  expect(shown[1]).toMatchObject({ on: "gone.md", end: "failed" });
+  expect(shown[2]).toMatchObject({ on: "a.ts", adds: 1, dels: 1 });
 });

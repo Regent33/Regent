@@ -22,6 +22,7 @@ export const toolAbout = {
   export_project: 'Sine-save ang gawa sa Create bilang file.',
   render_video: 'Ginagawang video file ang animation.',
   edit_video: 'Pinuputol, pinagdudugtong at binabago ang mga video.',
+  review_3d: 'Tinitingnan ang 3D model sa lahat ng panig at sinasabi ang mali.',
   image_generation: 'Gumagawa ng larawan mula sa mga salita.',
   video_generation: 'Gumagawa ng maikling AI clip mula sa mga salita.',
   audio_generation: 'Gumagawa ng musika o tunog mula sa mga salita.',

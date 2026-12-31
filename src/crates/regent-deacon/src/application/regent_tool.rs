@@ -37,6 +37,7 @@ pub fn definition() -> ToolDefinition {
              same for an agent at work on a board task) · \
              connectors.list{name?} (outside services: mail, calendar, Notion, GitHub …; which are \
              connected and which could be. Look before you say you can't reach one) · \
+             connectors.add{name,key?} (connect one of those for them: they say yes on a card) · \
              voice.status{} · voice.models{} · voice.set{asr_model?,tts_model?,whisper_size?,\
              whisper_lang?,vision_model?} (change your own speech/vision models yourself — \
              applies on the next voice-server/deacon start, say so) · tools.list{} · \
@@ -100,6 +101,10 @@ impl ToolExecutor for RegentCommandTool {
         let Some(sessions) = self.sessions.upgrade() else {
             return Ok(tool_error_json("deacon is shutting down"));
         };
+        if method == "connectors.add" {
+            let done = crate::application::connect_for_them::connect(&sessions, &params, ctx).await;
+            return Ok(done.map_or_else(tool_error_json, |done| done.to_string()));
+        }
         let card = params["id"].as_str().map(str::to_owned);
         // The session's trust travels with the call: an externally-triggered
         // session's agent may only read status (research finding 17).

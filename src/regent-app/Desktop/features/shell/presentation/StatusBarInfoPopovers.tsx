@@ -1,12 +1,10 @@
 'use client';
-// The agents/cron/context status-bar popovers. Every one is a pure
+// The agents/cron status-bar popovers. Every one is a pure
 // display of data the shell already fetches — useStatus's status.get probe,
-// useStatusSummary's cron.list/agents.list/status.get polling, and
-// deaconBus's usage slice — none of these issue their own RPC call.
+// useStatusSummary's cron.list/agents.list/status.get polling. None of these
+// issue their own RPC call.
 import { useState, type ReactNode } from 'react';
 import { t } from '@/shared/i18n/t';
-import { useCompactionImminent, useContextSnapshot, useUsageSnapshot } from '@/shared/state/deaconBus';
-import { useActiveSession } from '@/shared/state/activeSession';
 import { StatusBarPopover } from '@/features/shell/presentation/StatusBarPopover';
 import { useRouter } from '@/shared/infrastructure/router/adapter';
 import { Button } from '@/shared/ui/Button';
@@ -93,65 +91,6 @@ export function CronPopover({ cronEnabled, cronTotal, cronNextRunAt }: CronPopov
       <Row label={s.cronPanelEnabled} value={cronEnabled ?? s.placeholder} />
       <Row label={s.cronPanelTotal} value={cronTotal ?? s.placeholder} />
       <Row label={cronText.nextRun} value={formatEpoch(cronNextRunAt, cronText.never)} />
-    </StatusBarPopover>
-  );
-}
-
-export interface ContextPopoverProps {
-  readonly contextPercent?: number;
-}
-
-const num = (n: number): string => n.toLocaleString();
-
-/** Context fill, plus the compaction landmark. The trigger shows how full the
- * window is — NOT what the turn spent; an agentic turn re-sends the prompt per
- * tool call, so spend/window is a ratio that means nothing and reads past 100%.
- * Spend still earns its place in the panel, labeled as spend. */
-export function ContextPopover({ contextPercent }: ContextPopoverProps) {
-  const s = t().shell.status;
-  const activeSession = useActiveSession();
-  const usage = useUsageSnapshot(activeSession);
-  const context = useContextSnapshot(activeSession);
-  const compactSoon = useCompactionImminent(activeSession);
-  const [open, setOpen] = useState(false);
-  const compactAt =
-    context?.compactAtTokens === undefined
-      ? s.contextPanelCompactNever
-      : `${num(context.compactAtTokens)} (${Math.round((context.compactAtTokens / context.maxContextTokens) * 100)}%)`;
-  return (
-    <StatusBarPopover
-      open={open}
-      onToggle={() => setOpen((o) => !o)}
-      onClose={() => setOpen(false)}
-      label={s.contextPanelLabel}
-      align="right"
-      triggerContent={
-        // Colour is a hint, never the only signal — the title carries the
-        // same warning for screen readers and for anyone who can't see amber.
-        <span className={compactSoon ? 'text-amber-500' : undefined} title={compactSoon ? s.contextCompactSoon : s.contextPanelLabel}>
-          {s.context} {contextPercent !== undefined ? `${contextPercent}%` : s.placeholder}
-        </span>
-      }
-    >
-      {context === undefined && usage === undefined ? (
-        <p className="max-w-56 text-xs text-pretty text-text-secondary">{s.contextPanelEmpty}</p>
-      ) : (
-        <>
-          <Row label={s.contextPanelUsed} value={context ? num(context.contextTokens) : s.placeholder} />
-          <Row label={s.contextPanelSchemas} value={context ? num(context.toolSchemaTokens) : s.placeholder} />
-          <Row label={s.contextPanelMax} value={context ? num(context.maxContextTokens) : s.placeholder} />
-          <Row label={s.contextPanelCompactAt} value={context ? compactAt : s.placeholder} />
-          <Row label={s.contextPanelInput} value={usage ? num(usage.inputTokens) : s.placeholder} />
-          <Row label={s.contextPanelOutput} value={usage ? num(usage.outputTokens) : s.placeholder} />
-          <Row
-            label={s.contextPanelLastRequest}
-            value={usage?.lastRequestInputTokens !== undefined ? num(usage.lastRequestInputTokens) : s.placeholder}
-          />
-          {usage !== undefined && !usage.complete && (
-            <p className="mt-1 text-[10px] text-amber-500">{s.contextPanelIncomplete}</p>
-          )}
-        </>
-      )}
     </StatusBarPopover>
   );
 }

@@ -30,6 +30,7 @@ export const commands = {
       insights: 'Regent 的全部用量，以及用在哪裡',
       usage: 'Token 和價格：此聊天、今天、7 天',
       context: '此聊天有多滿，以及被什麼占用',
+      compact: '摘要這個聊天較早的部分',
       gatekeeper: 'Jev 是否開啟、是否正常',
       why: 'Jev 最近的決策和原因',
       kanban: '檢視和管理看板',

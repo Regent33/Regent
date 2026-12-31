@@ -58,6 +58,8 @@ export function reduceTranscript(state: TranscriptState, event: ChatEvent): Tran
       // after the user already typed must never clobber live turns.
       if (state.items.length > 0) return state;
       return { ...state, items: [...event.items] };
+    case "followed":
+      return { ...state, items: [...state.items, ...event.items] };
     case "rewound":
       return { ...state, items: state.items.slice(0, event.at) };
     case "submitted":

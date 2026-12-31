@@ -58,6 +58,24 @@ fn only_the_first_question_is_spoken() {
     assert_eq!(said.as_deref(), Some("First?"));
 }
 
+/// Nobody wants to hear a program, or the number of a job.
+#[test]
+fn a_program_is_not_read_out() {
+    for (prompt, said) in [
+        (
+            r#"Regent wants to use blender (execute blender code): {"code":"import bpy"}. Allow it?"#,
+            "Regent wants to use blender. Read the card before you say yes. Allow it?",
+        ),
+        (
+            r#"Regent asks: kanban.tell {"id":"job-47c2709812fe7fc0"}. Allow it?"#,
+            "Regent asks. Read the card before you say yes. Allow it?",
+        ),
+    ] {
+        let card = json!({"id": "approve-1", "questions": [{"id": "allow", "prompt": prompt}]});
+        assert_eq!(spoken_question(&card).as_deref(), Some(said));
+    }
+}
+
 /// Four hundred letters of a command are on the card, not in the ear.
 #[test]
 fn a_long_command_is_not_read_out_whole() {

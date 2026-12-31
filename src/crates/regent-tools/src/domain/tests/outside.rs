@@ -123,7 +123,7 @@ fn copies_share_one_record_and_jobs_and_reviews_get_their_own() {
 fn a_waiting_list_keeps_what_was_already_known() {
     struct Full;
     impl WaitingList for Full {
-        fn note(&self, _: &str, _: &str) -> Result<(), String> {
+        fn note(&self, _: &str, _: &str, _: bool) -> Result<(), String> {
             Err("full".into())
         }
         fn hold(&self, _: &str, _: &Value, _: &str) -> Result<(), String> {

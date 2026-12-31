@@ -81,3 +81,12 @@ test('insights say where it went, and a title can’t break the table', async ()
   // From an engine that only has the sums.
   expect(await ask('insights', { input_tokens: 3_600 })).toContain(`| Tokens read | ${(3600).toLocaleString()} |`);
 });
+
+test('compact says how much shorter the chat got, or that there is nothing to shorten', async () => {
+  expect(await ask('compact', {})).toBe('Nothing sent yet, so nothing is filled.');
+  setActiveSession('s1');
+  expect(await ask('compact', { compacted: false })).toBe('There is nothing old enough to shorten yet.');
+  expect(asked.at(-1)).toEqual(['session.compact', { session_id: 's1' }]);
+  const said = await ask('compact', { compacted: true, before: 317_200, after: 58_300 });
+  expect(said).toBe('Shortened from 317.2K to 58.3K tokens. All of it stays in the chat.');
+});

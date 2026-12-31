@@ -117,12 +117,6 @@ test("branch says how to open the copy", async () => {
   expect(note).toContain("regent sessions resume sess_2");
 });
 
-test("context still says how full the chat is when the breakdown can't be had", async () => {
-  const failed = { ok: false as const, error: { kind: "rpc" as const, message: "no" } };
-  const c = chat({ contextBudget: async () => failed });
-  expect(await c.type("context")).toStartWith("This chat fills 50 of 200 tokens (25%).\n██");
-});
-
 test("focus and timestamps are switches, each its own", async () => {
   const c = chat();
   await c.type("focus");

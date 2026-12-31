@@ -288,52 +288,12 @@ export function useFallbackModel(): string | undefined {
   return useStore(store, (s) => s.fallbackModel);
 }
 
-/** The raw context-fill snapshot — for the popover, which shows the token
- * numbers and the compaction landmark rather than the derived percent. */
+/** How full the chat that answered last is, until the engine can be asked again
+ * (`useContextBudget`). FILL, not what a turn spent: one that makes 40 tool calls
+ * spends ~40x the prompt and leaves the window barely fuller. */
 export function useContextSnapshot(sessionId: string | undefined): ContextSnapshot | undefined {
   useEffect(() => {
     ensureStarted();
   }, []);
   return useStore(store, (s) => snapshotForSession(s.context, sessionId));
-}
-
-/** How full the context window is, as a whole-number percent, once a turn has
- * reported it. `undefined` until the first `turn.usage` arrives — callers show
- * "—" for that gap, never a guess.
- *
- * Reads context FILL, not turn spend. The two are unrelated quantities: a turn
- * that makes 40 tool calls spends ~40x the prompt but leaves the window barely
- * fuller than one that makes none, so dividing spend by the window printed
- * "388%" on a half-empty context (owner repro 2026-07-31). */
-export function useContextPercent(sessionId: string | undefined): number | undefined {
-  useEffect(() => {
-    ensureStarted();
-  }, []);
-  return useStore(store, (s) => contextPercentOf(snapshotForSession(s.context, sessionId)));
-}
-
-/** Fill percent from a snapshot — pure, so the "fill not spend" invariant is
- * testable without a renderer. */
-export function contextPercentOf(context: ContextSnapshot | undefined): number | undefined {
-  if (context === undefined) return undefined;
-  return Math.round((context.contextTokens / context.maxContextTokens) * 100);
-}
-
-/** Whether fill has reached the compaction threshold — pure, see
- * [contextPercentOf]. False when the backend reports no threshold. */
-export function compactionImminentOf(context: ContextSnapshot | undefined): boolean {
-  if (context === undefined || context.compactAtTokens === undefined) return false;
-  return context.contextTokens >= context.compactAtTokens;
-}
-
-/** True once context fill has crossed the compaction threshold — the next turn
- * summarizes history and continues in a child session. The one context event a
- * user should see coming; `false` when the backend reports no threshold. */
-export function useCompactionImminent(sessionId: string | undefined): boolean {
-  useEffect(() => {
-    ensureStarted();
-  }, []);
-  return useStore(store, (s) =>
-    compactionImminentOf(snapshotForSession(s.context, sessionId)),
-  );
 }

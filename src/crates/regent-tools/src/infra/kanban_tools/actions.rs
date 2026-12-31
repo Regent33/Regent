@@ -19,6 +19,7 @@ pub(super) fn run_kanban_action(store: &Store, board: &str, worker: &str, args: 
         "approve" => transition(store, args, "in_review", "done"),
         "reject" => reject(store, args),
         "block" => block(store, args),
+        "archive" => archive(store, args),
         other => return tool_error_json(format!("unknown kanban action '{other}'")),
     };
     match result {
@@ -105,6 +106,29 @@ fn agent_named(store: &Store, args: &Value) -> Result<Option<String>, String> {
             known.join(", ")
         )
     })
+}
+
+/// Off the board, and back whenever the owner likes: so nobody is asked.
+fn archive(store: &Store, args: &Value) -> Result<Value, String> {
+    let ids = ids_in(args);
+    if ids.is_empty() {
+        return Err("archive needs ids; list shows them".into());
+    }
+    let mut stayed = Vec::new();
+    for id in &ids {
+        if !store.archive_card(id, true).map_err(|e| e.to_string())? {
+            stayed.push(*id);
+        }
+    }
+    let done = ids.len() - stayed.len();
+    Ok(json!({"success": done > 0, "archived": done, "not_there_or_running": stayed}))
+}
+
+/// The cards a call names, in `id` or `ids`.
+pub(super) fn ids_in(args: &Value) -> Vec<&str> {
+    let one = args["id"].as_str().into_iter();
+    let more = args["ids"].as_array().into_iter().flatten();
+    one.chain(more.filter_map(Value::as_str)).collect()
 }
 
 fn list(store: &Store, board: &str, args: &Value) -> Result<Value, String> {

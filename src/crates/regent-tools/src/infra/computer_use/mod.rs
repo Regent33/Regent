@@ -114,7 +114,7 @@ mod native;
 mod open;
 #[cfg_attr(windows, path = "open_windows.rs")]
 #[cfg_attr(not(windows), path = "open_other.rs")]
-mod open_os;
+pub(in crate::infra) mod open_os;
 mod outdated;
 mod pause;
 mod points;

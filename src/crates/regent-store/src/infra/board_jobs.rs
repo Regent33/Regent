@@ -26,7 +26,7 @@ impl Store {
         self.with_read(|conn| {
             conn.query_row(
                 "SELECT id FROM kanban_tasks
-                 WHERE board = ?1 AND title = ?2 AND status = 'in_progress'
+                 WHERE board = ?1 AND title = ?2 AND status = 'in_progress' AND NOT archived
                  ORDER BY created_at DESC LIMIT 1",
                 params![board, title],
                 |row| row.get(0),

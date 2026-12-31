@@ -7,6 +7,7 @@ use regent_skills::{FsSkillRepository, SkillError, SkillRepository};
 fn create_list_view_round_trip_with_progressive_disclosure() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(dir.path());
+    let bundled = lib.list().unwrap().len();
     lib.create(
         "code-review",
         "Structured code review workflow.",
@@ -15,9 +16,9 @@ fn create_list_view_round_trip_with_progressive_disclosure() {
     )
     .unwrap();
 
-    // 1 disk skill + the 32 bundled ones that ship in the binary.
+    // 1 disk skill + the bundled ones that ship in the binary.
     let summaries = lib.list().unwrap();
-    assert_eq!(summaries.len(), 33);
+    assert_eq!(summaries.len(), bundled + 1);
     // "arxiv" (bundled) now sorts ahead of it — the disk skill must be listed.
     assert!(summaries.iter().any(|s| s.name == "code-review"));
 

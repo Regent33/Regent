@@ -7,7 +7,7 @@ import { parseArgs, tokenize } from '@/features/chat/data/commandLine';
 import { GATEKEEPER_HANDLERS } from '@/features/chat/data/gatekeeperCommands';
 import { type Card, readCards } from '@/features/board/domain/cards';
 import { isMemoryVerb, KANBAN_STATUS, SUB_HANDLERS, whatItDoes } from '@/features/chat/data/subCommands';
-import { context, insights, usage } from '@/features/chat/data/useCommands';
+import { context, insights, shorten, usage } from '@/features/chat/data/useCommands';
 import { t } from '@/shared/i18n/t';
 import { open } from '@/shared/state/overlays';
 import { displayModel } from '@/shared/ui/displayModel';
@@ -100,6 +100,7 @@ const HANDLERS: Record<string, (args: string) => Promise<string>> = {
   insights,
   usage,
   context,
+  compact: shorten,
   kanban: async () => {
     const cards = readCards(await call('kanban.list'));
     const s = t().board.kanban;

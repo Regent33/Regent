@@ -24,9 +24,8 @@ use tokio::{net::TcpListener, sync::oneshot, time::timeout};
 use uuid::Uuid;
 use vault::Vault;
 
-/// Who Regent is, for a service that registers no programs but reads up on them
-/// (ElevenLabs). The page is the file `oauth/client.json` on the branch
-/// `gh-pages`; moving it ends the sign-ins that were made with it.
+/// Who Regent is, for a service that registers nobody but reads up on them
+/// (ElevenLabs): `oauth/client.json` on `gh-pages`. Moving it ends those sign-ins.
 const WHO: &str = "https://regent33.github.io/Regent/oauth/client.json";
 
 const LOGIN: &str = "Sign-in failed. Check your account and the provider’s MCP setup.";
@@ -75,25 +74,36 @@ async fn begin(
         return Err("Expected a public OAuth client ID.".into());
     }
     let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|_| LOGIN)?;
-    let host = listener.local_addr().map_err(|_| LOGIN)?.to_string();
-    let mut request = AuthorizationRequest::new(format!("http://{host}/callback"))
-        .with_client_name("Regent")
-        .with_initial_scope_selection();
-    if let Some(id) = client_id {
-        request = request.with_preregistered_client(id)
-    }
+    let port = listener.local_addr().map_err(|_| LOGIN)?.port();
+    let back_to = |host: &'static str| {
+        let request = AuthorizationRequest::new(format!("http://{host}:{port}/callback"))
+            .with_client_name("Regent")
+            .with_initial_scope_selection();
+        (host, request)
+    };
+    let (ip, usual) = back_to("127.0.0.1");
+    let ways = match client_id {
+        Some(id) => vec![(ip, usual.with_preregistered_client(id))],
+        // Calendly and Epidemic Sound register only `localhost`. `WHO` comes last:
+        // whether they know it shows only in the browser.
+        None => vec![
+            (ip, usual.clone()),
+            back_to("localhost"),
+            (ip, usual.with_client_metadata_url(WHO)),
+        ],
+    };
     let store = InMemoryCredentialStore::new();
     manager.set_credential_store(store.clone());
     let mut state = OAuthState::Unauthorized(manager);
-    let patience = Duration::from_secs(18);
-    let usual = state.start_authorization(request.clone());
-    let mut begun = timeout(patience, usual).await.map_err(|_| REGISTER)?;
-    // Only then: what works with registration goes on as it was.
-    if begun.is_err() && client_id.is_none() {
-        let known = state.start_authorization(request.with_client_metadata_url(WHO));
-        begun = timeout(patience, known).await.map_err(|_| REGISTER)?;
+    let mut taken = None;
+    for (host, request) in ways {
+        let begun = timeout(Duration::from_secs(18), state.start_authorization(request));
+        if begun.await.map_err(|_| REGISTER)?.is_ok() {
+            taken = Some(format!("{host}:{port}"));
+            break;
+        }
     }
-    begun.map_err(|_| REGISTER)?;
+    let host = taken.ok_or(REGISTER)?;
     let url = state.get_authorization_url().await.map_err(|_| LOGIN)?;
     let parsed = Url::parse(&url).map_err(|_| LOGIN)?;
     if parsed.scheme() != "https"
