@@ -17,6 +17,8 @@ impl Http {
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
+            // Some turn away a program that doesn't say what it is.
+            .user_agent(concat!("regent/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(240))
             .build()
             .map_err(|_| "Could not start the HTTP client.")?;

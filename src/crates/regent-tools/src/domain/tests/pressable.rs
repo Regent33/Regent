@@ -176,3 +176,19 @@ fn what_can_be_set_comes_first_with_what_it_holds() {
          (315, 15), Note = nothing\nAdd Dark roast"
     );
 }
+
+/// Cut off, an address leads nowhere: "remember this website" (2026-12-31).
+#[test]
+fn the_address_in_a_browser_is_told_whole() {
+    let address = "friv.com/z/games/fireboyandwatergirlice/game.html?from=search";
+    let bar = |holds: &str| {
+        let bar = Thing {
+            holds: Some(holds.into()),
+            ..at("Address and search bar", 100, 0)
+        };
+        told(&[bar], 500).unwrap()
+    };
+    assert!(bar(address).contains(&format!("= \"{address}\"")));
+    assert!(bar(&"a long text. and/or ".repeat(9)).contains('…'));
+    assert!(bar(&format!("a.example/{}", "x".repeat(900))).contains('…'));
+}

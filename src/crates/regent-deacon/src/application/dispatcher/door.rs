@@ -24,7 +24,41 @@ const SLOW: &[&str] = &[
     "voice.test",
 ];
 
+/// Requests that carry somebody's words on to a model, and where they are.
+const WORDS_IN: &[&str] = &[
+    "text", "task", "prompt", "brief", "question", "words", "goal",
+];
+const TO_A_MODEL: &[&str] = &[
+    "code.plan",
+    "code.start",
+    "job.steer",
+    "kanban.create",
+    "kanban.edit",
+    "kanban.tell",
+    "mom.run",
+    "prompt.submit",
+    "session.aside",
+    "session.steer",
+    "turn.ahead",
+    "turn.head_start",
+    "turn.instant",
+    "turn.record",
+];
+
 impl Dispatcher {
+    /// A key the owner typed is taken out here, the one way in for every client,
+    /// before a chat, a log or a model has it.
+    pub(super) fn keep_keys_back(&self, req: &mut RpcRequest) {
+        if !TO_A_MODEL.contains(&req.method.as_str()) {
+            return;
+        }
+        for field in WORDS_IN {
+            if let Some(Value::String(words)) = req.params.get_mut(*field) {
+                *words = regent_tools::infra::key_tool::keep_keys_back(words);
+            }
+        }
+    }
+
     /// One line from a client. One that can't be read is answered too, or the
     /// client waits for ever: half an emoji in a message was enough.
     pub async fn accept_line(self: &Arc<Self>, line: &str) {

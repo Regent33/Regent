@@ -58,6 +58,8 @@ const OWN: &[&str] = &[
     "git.diff",
     // "Sent": no word of the job.
     "job.steer",
+    // A plan from Regent's own list, or how many tools there are now.
+    "connectors.add",
     "session.rename",
     "session.pin",
     "session.backfill_titles",
@@ -67,6 +69,8 @@ const OWN: &[&str] = &[
 /// isn't among them: nobody watches it, and it ran a page's program for the
 /// owner's card (blind test, 2026-12-29).
 const HARMLESS: &[&str] = &[
+    // It asks a person each time, and once is enough (`connect_for_them`).
+    "connectors.add",
     "connectors.list",
     "health",
     "version",

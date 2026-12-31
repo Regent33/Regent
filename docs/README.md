@@ -17,6 +17,8 @@ running. Everything else is for when you have a question.
 | Bring in old chats from Claude Code or Codex | [Old chats](others/import-chats.md) |
 | Know where commands run and what they can reach | [Sandboxing](others/SANDBOXING.md) |
 | See how Regent handles known attacks | [Security attacks](reference/security-attacks.md) |
+| See every ready-made connector by industry, with its tools | Connectors by industry |
+| Know why Regent asks too often, and how to fix it | Notes on strictness |
 | Report a security problem | [Security policy](../SECURITY.md) |
 | Build, test or change Regent | [Development](development/README.md) and [Contributing](../contributions/README.md) |
 | Know why something is the way it is | [Decision records](adr/) |

@@ -51,6 +51,7 @@ export function TranscriptItem({ entry }: { readonly entry: TranscriptEntry }) {
         <Box flexDirection="column">
           <Text color={palette.teal}>{COPY.approvalWarn(entry.tool)}</Text>
           <Text color={palette.white}> {actionLines(entry.action).join("\n ")}</Text>
+          {entry.why && <Text color={palette.grey}> {entry.why}</Text>}
         </Box>
       );
     case "approvalResolved":
