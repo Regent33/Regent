@@ -15,8 +15,10 @@ import { Problem, SMALL, Say } from './parts';
 import { Result } from './Result';
 import { WhoField } from './WhoField';
 
-export function CardSheet({ card, board, names, learns, closing, onClose }: {
+export function CardSheet({ card, away, board, names, learns, closing, onClose }: {
   card: Card;
+  /** It is in the archive: to be read, put back or removed. */
+  away: boolean;
   board: Board;
   /** The agents there are. */
   names: readonly string[];
@@ -48,10 +50,10 @@ export function CardSheet({ card, board, names, learns, closing, onClose }: {
         {(judged || card.result !== undefined) && !card.running && (
           <section className="mt-4 rounded-lg bg-well px-4 py-3.5">
             <h3 className="text-[13px] font-[580] text-text-primary">{card.status === 'blocked' ? s.kanban.stuck : s.kanban.result}</h3>
-            <Result card={card} board={board} learns={learns} />
+            <Result card={card} board={board} learns={learns} closed={away} />
           </section>
         )}
-        <div className="mt-5 grid grid-cols-2 gap-4">
+        {!away && <div className="mt-5 grid grid-cols-2 gap-4">
           <WhoField value={card.assignee ?? ''} names={names} disabled={!waits || card.running} onChange={(who) => void board.assign(card.id, who)} />
           <label className="block">
             <span className="text-sm font-medium text-text-primary">{s.kanban.moveTo}</span>
@@ -65,7 +67,7 @@ export function CardSheet({ card, board, names, learns, closing, onClose }: {
               />
             </span>
           </label>
-        </div>
+        </div>}
         <Problem text={board.error} />
         {board.note !== undefined && (
           <p role="status" className={`${SMALL} mt-2`}>
@@ -73,14 +75,21 @@ export function CardSheet({ card, board, names, learns, closing, onClose }: {
           </p>
         )}
         <div className="mt-5 flex items-center gap-2">
-          {card.running || card.started ? (
+          {away ? (
+            <Button onClick={() => void board.act('unarchive', card.id).then((back) => back && onClose())}>{s.kanban.archive.putBack}</Button>
+          ) : card.running || card.started ? (
             <Button variant="secondary" onClick={() => void board.act('stop', card.id)}>
               {card.running ? s.tasks.stop : s.tasks.notNow}
             </Button>
           ) : (
             card.status === 'todo' && card.assignee !== undefined && <Button onClick={() => void board.act('start', card.id)}>{s.tasks.start}</Button>
           )}
-          <Button variant="ghost" className="ml-auto text-danger!" disabled={card.running} onClick={() => setAsking(true)}>
+          {!away && (
+            <Button variant="secondary" className="ml-auto" disabled={card.running} onClick={() => void board.archive([card.id]).then((gone) => gone && onClose())}>
+              {t().shell.chats.archive}
+            </Button>
+          )}
+          <Button variant="ghost" className={`text-danger! ${away ? 'ml-auto' : ''}`} disabled={card.running} onClick={() => setAsking(true)}>
             {s.kanban.remove}
           </Button>
         </div>

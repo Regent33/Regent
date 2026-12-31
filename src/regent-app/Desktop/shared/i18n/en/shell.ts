@@ -97,17 +97,6 @@ export const shell = {
       cronPanelTotal: 'Jobs',
       contextPanelLabel: 'How full Regent’s head is',
       contextPanelEmpty: 'Send a message first. This then shows how much of the chat Regent still holds.',
-      contextPanelUsed: 'In use',
-      contextPanelSchemas: 'Of that, his tools',
-      contextPanelMax: 'Room in all',
-      contextPanelCompactAt: 'Sums up at',
-      contextPanelCompactNever: 'never',
-      // Labeled as SPEND, not fill: an agentic turn re-sends the prompt on
-      // every tool call, so these routinely dwarf the window.
-      contextPanelInput: 'Read in this turn',
-      contextPanelOutput: 'Written in this turn',
-      contextPanelLastRequest: 'Read in the last call',
-      contextPanelIncomplete: 'Partial: the provider left out usage for one or more calls',
       contextCompactSoon: 'The context is past its compaction point. The next turn sums up the history and goes on in a new chat.',
       engineGap: {
         label: 'Engine out of date',

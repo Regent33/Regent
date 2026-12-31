@@ -118,6 +118,18 @@ impl Store {
         })
     }
 
+    /// The number of the chat's newest row, or 0: whether anything came into it,
+    /// without reading it.
+    pub fn newest_message(&self, session_id: &SessionId) -> Result<i64, StoreError> {
+        self.with_read(|conn| {
+            conn.query_row(
+                "SELECT COALESCE(MAX(id), 0) FROM messages WHERE session_id = ?1",
+                params![session_id.as_str()],
+                |r| r.get(0),
+            )
+        })
+    }
+
     /// Reconstructs the conversation in append order (for transcript replay).
     pub fn get_conversation(
         &self,

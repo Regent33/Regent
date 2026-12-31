@@ -12,6 +12,7 @@
 import { type Dispatch, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
 import { subscribe } from '@/shared/state/deaconBus';
+import { goOnAs } from '@/shared/state/tabs';
 import type { QuestionnaireAnswer } from '@/shared/kernel/questionnaire';
 import { type ChatEvent, type TranscriptState, emptyTranscript, reduceTranscript } from '@/shared/kernel/transcript';
 import {
@@ -24,6 +25,8 @@ import { type CodeFlow, followCode } from '@/features/chat/data/codeFlow';
 import { useJobNotices } from '@/features/chat/viewmodels/useJobNotices';
 
 import { useChatSubmit } from './useChatSubmit';
+import { useFollow } from './useFollow';
+import { useGoesOn } from './useGoesOn';
 
 export interface ChatSession {
   readonly state: TranscriptState;
@@ -75,6 +78,7 @@ export function useChatSession(initialSessionId?: string): ChatSession {
 
   // The coding session at work for this chat, if there is one.
   const codeRef = useRef<CodeFlow | undefined>(undefined);
+  useFollow(resuming ? undefined : sessionId, state.busy, dispatch);
   // A background job that finishes while nobody is typing announces itself.
   useJobNotices(dispatch, aliveRef, state.items.length > 0);
 
@@ -96,6 +100,8 @@ export function useChatSession(initialSessionId?: string): ChatSession {
     [onEvent],
   );
 
+  useGoesOn(sessionId, state.busy, aliveRef, attach);
+
   // Resume an existing session on mount and seed its stored transcript; a new
   // session is created lazily on the first submit instead.
   useEffect(() => {
@@ -112,17 +118,20 @@ export function useChatSession(initialSessionId?: string): ChatSession {
       void (async () => {
         // Independent calls — history is a pure read; run them concurrently.
         const [resumed, history] = await Promise.all([
-          deaconRequest('session.resume', { session_id: initialSessionId, capabilities: ['questions'] }),
+          deaconRequest<{ session_id?: string }>('session.resume', { session_id: initialSessionId, capabilities: ['questions'] }),
           went === undefined ? deaconRequest<HistoryRow[]>('session.history', { session_id: initialSessionId }) : undefined,
         ]);
-        if (went !== undefined) return;
         if (!aliveRef.current) return;
+        // One that was shortened goes on under its newest number.
+        const now = (resumed.ok ? resumed.value?.session_id : undefined) ?? initialSessionId;
+        if (now !== initialSessionId) goOnAs(initialSessionId, now);
+        if (went !== undefined) return now === initialSessionId ? undefined : attach(now);
         if (!resumed.ok) {
           dispatch({ type: 'failed', message: resumed.error.message });
           setResuming(false);
           return;
         }
-        attach(initialSessionId);
+        attach(now);
         if (history?.ok === true && Array.isArray(history.value)) {
           const items = history.value.flatMap(rowToItems);
           if (items.length > 0) dispatch({ type: 'seeded', items });

@@ -34,7 +34,11 @@ impl Dispatcher {
 
     pub(super) fn kanban_list(&self, req: RpcRequest) {
         let status = req.params.get("status").and_then(|v| v.as_str());
-        match self.sessions.kanban_list(status) {
+        let listed = match req.params["archived"] == true {
+            true => self.sessions.kanban_archived(),
+            false => self.sessions.kanban_list(status),
+        };
+        match listed {
             Ok(tasks) => {
                 let items: Vec<_> = tasks.iter().map(task_json).collect();
                 self.send(ok_response(req.id, json!(items)));

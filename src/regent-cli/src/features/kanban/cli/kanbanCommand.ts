@@ -15,8 +15,10 @@ import { followCard, startCard, terminal } from "./runCard.ts";
 import { tell } from "./tellAgent.ts";
 
 const USAGE =
-  'usage: regent kanban [list [status] | create <title> [--agent <name>] [--details "..."] | show <id> | edit <id> ["<new title>"] [--details "..."] | assign <id> <agent> | start|stop|accept <id> | tell <id> "<words>" | remove <id>… | clear | back <id> "<what should be different>" | review|block|unblock|complete <id>]';
+  'usage: regent kanban [list [status] | create <title> [--agent <name>] [--details "..."] | show <id> | edit <id> ["<new title>"] [--details "..."] | assign <id> <agent> | start|stop|accept <id> | tell <id> "<words>" | archive|unarchive <id>… | remove <id>… | clear | back <id> "<what should be different>" | review|block|unblock|complete <id>]';
 
+/** The words that any number of tasks may follow. */
+const SEVERAL = ["remove", "rm", "delete", "archive", "unarchive"];
 /** The words that no task follows. */
 const NO_TASK = ["list", "create", "add", "clear"];
 
@@ -24,8 +26,8 @@ export async function kanbanCommand(client: IRpcClient, args: string[]): Promise
   const json = args.includes("--json");
   const [sub = "list", ...rest] = args.filter((a) => a !== "--json");
   if (rest[0] && !NO_TASK.includes(sub)) {
-    const several = ["remove", "rm", "delete"].includes(sub) ? rest.length : 1;
-    const ids = await taskIds(client, rest.slice(0, several));
+    const several = SEVERAL.includes(sub) ? rest.length : 1;
+    const ids = await taskIds(client, rest.slice(0, several), sub === "unarchive");
     if (!ids) return 1;
     rest.splice(0, several, ...ids);
   }
@@ -56,6 +58,9 @@ export async function kanbanCommand(client: IRpcClient, args: string[]): Promise
     case "rm":
     case "delete":
       return removeTasks(client, rest);
+    case "archive":
+    case "unarchive":
+      return removeTasks(client, rest, sub);
     case "clear":
       return clearBoard(client, rest);
     case "review":

@@ -91,3 +91,58 @@ fn a_chat_that_went_on_in_another_can_be_deleted() {
     assert!(store.delete_session(&first).unwrap());
     assert_eq!(store.session_meta(&next).unwrap().parent_session_id, None);
 }
+
+/// Shortened at `id`: what it goes on as.
+fn shortened(store: &Store, id: &SessionId, on_as: &str) -> SessionId {
+    let next = chat(store, on_as, "deacon", Some(id));
+    store.go_on_as(id, &next).unwrap();
+    store.end_session(id, "compressed").unwrap();
+    next
+}
+
+#[test]
+fn a_shortened_chat_is_one_chat_and_goes_as_one() {
+    let store = Store::open_in_memory().unwrap();
+    let first = chat(&store, "first", "deacon", None);
+    store.rename_session(&first, Some("Party")).unwrap();
+    // A copy made earlier and an agent it started are its children too.
+    let copy = chat(&store, "copy", "deacon", Some(&first));
+    let agent = chat(&store, "agent", "delegate", Some(&first));
+    let second = shortened(&store, &first, "second");
+    let third = shortened(&store, &second, "third");
+    assert_eq!(store.went_on_from(&third).unwrap(), Some(second.clone()));
+    assert_eq!(store.went_on_as(&second).unwrap(), Some(third.clone()));
+    assert_eq!(store.went_on_as(&third).unwrap(), None);
+    for other in [&copy, &agent] {
+        assert_eq!(store.went_on_from(other).unwrap(), None, "{other}");
+    }
+    let listed = store.list_chats(9).unwrap();
+    let mut names: Vec<_> = listed.iter().map(|c| c.id.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["copy", "third"]);
+    assert_eq!(
+        store.session_meta(&third).unwrap().title.as_deref(),
+        Some("Party")
+    );
+
+    assert!(store.delete_session(&third).unwrap());
+    for half in [&first, &second, &third] {
+        assert!(store.session_meta(half).is_err(), "{half} is left");
+    }
+    assert!(
+        store.session_meta(&copy).is_ok(),
+        "the copy is another chat"
+    );
+}
+
+#[test]
+fn a_chat_that_was_gone_on_with_after_all_stays_listed() {
+    let store = Store::open_in_memory().unwrap();
+    let first = chat(&store, "first", "deacon", None);
+    shortened(&store, &first, "second");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let more = ChatMessage::user("and the cake?");
+    store.append_message(&first, &more, None, None).unwrap();
+    assert_eq!(store.went_on_as(&first).unwrap(), None);
+    assert_eq!(store.list_chats(9).unwrap().len(), 2);
+}

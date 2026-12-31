@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "pointer",
-  "description": "Butler Point's overlay window: hears the shell's pointer event and hides itself when done. Nothing else.",
+  "description": "Butler Point's overlay window: hears the shell's pointer event, hides itself when done, and tells the owner of a job's question while they're away. Nothing else.",
   "windows": ["pointer"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-hide"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-hide", "notification:default"]
 }

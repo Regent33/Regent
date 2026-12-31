@@ -7,6 +7,9 @@ use regent_kernel::SessionId;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+/// Letters of an entry that are enough to know it by.
+const NAME: usize = 80;
+
 impl SessionManager {
     /// Chars and estimated tokens (chars/4) of each part of the instructions
     /// and of each tool, what was said, and how much room there is. Tool
@@ -44,6 +47,9 @@ impl SessionManager {
             })
             .collect();
         found["segments"] = Value::Array(segments);
+        let of = |name: &str| ledger.segments().iter().find(|s| s.name == name);
+        let list = |name: &str| of(name).map_or_else(Vec::new, |s| lines_of(&s.text));
+        found["lists"] = json!({ "memory": list("memory"), "skills": list("skills_index") });
         found["tier0"] = json!({ "chars": t0, "est_tokens": t0 / 4 });
         found["tier1"] = json!({ "chars": t1, "est_tokens": t1 / 4 });
         Some(found)
@@ -57,6 +63,19 @@ fn part_of(segment: &str) -> &str {
         "skills_index" => "skills",
         _ => "instructions",
     }
+}
+
+/// The entries of a part (`- one a line`), the biggest first, for the context
+/// view to unfold.
+fn lines_of(text: &str) -> Vec<Value> {
+    let mut lines: Vec<_> = (text.lines())
+        .filter_map(|line| line.trim_start().strip_prefix("- "))
+        .map(|line| (line.trim(), line.len().div_ceil(4)))
+        .collect();
+    lines.sort_by_key(|(_, tokens)| std::cmp::Reverse(*tokens));
+    let name = |line: &str| line.chars().take(NAME).collect::<String>();
+    let entry = |(line, tokens): (&str, usize)| json!({"name": name(line), "est_tokens": tokens});
+    lines.into_iter().map(entry).collect()
 }
 
 /// The parts only the agent knows, and the size of its tool definitions.

@@ -2,13 +2,13 @@
 // expressed without naming the transport. The RPC implementation lives in data/.
 import type { QuestionnaireAnswer } from "@features/chat/domain/questionnaire.ts";
 import type { Usage } from "@features/insights/domain/usageReport.ts";
+import type { JobRow } from "@features/jobs/domain/liveJobs.ts";
 import type { RpcFailure, RpcNotification } from "@shared/kernel/contracts.ts";
 import type { Result } from "@shared/kernel/result.ts";
+import type { Budget } from "../../../../../shared/contracts/contextShare.ts";
+import type { Followed, FollowedRow } from "../../../../../shared/contracts/followChat.ts";
 
-export interface UnreportedJob {
-  readonly id?: string;
-  readonly label?: string;
-  readonly state?: string;
+export interface UnreportedJob extends JobRow {
   readonly delivered?: boolean;
 }
 
@@ -31,17 +31,11 @@ export interface TurnChange {
   readonly change: "modified" | "created" | "deleted" | "unchanged";
 }
 
-/** `context.budget`: what every request starts with, in tokens (estimated).
- *  `tool_defs` is null while a turn runs. */
-/** While a turn runs only the instructions among the `parts` are known. */
-export interface ContextBudget {
-  /** Estimated tokens: `instructions`, `tools`, `you`, `regent`, `results`... */
-  readonly parts?: Readonly<Record<string, number>>;
-  readonly tools?: readonly { readonly name: string; readonly est_tokens: number }[];
-  readonly tool_defs: { readonly est_tokens: number } | null;
-  readonly used?: number;
-  readonly max?: number;
-  readonly compact_at?: number | null;
+/** What became of `/compact`; the tokens before and after. */
+export interface Compacted {
+  readonly compacted: boolean;
+  readonly before?: number;
+  readonly after?: number;
 }
 
 export interface ChatPort {
@@ -76,11 +70,15 @@ export interface ChatPort {
   branch(): Promise<Result<{ session_id: string; title: string | null }, RpcFailure>>;
   /** The files `/rollback` would put back; with `apply`, puts them back. */
   rollback(apply: boolean): Promise<Result<{ changes: TurnChange[] }, RpcFailure>>;
-  contextBudget(): Promise<Result<ContextBudget, RpcFailure>>;
+  contextBudget(): Promise<Result<Budget, RpcFailure>>;
+  /** Sums up the older part of this chat now. */
+  compact(): Promise<Result<Compacted, RpcFailure>>;
   /** Tokens and price of this chat, today and the last seven days (`/usage`). */
   usage(): Promise<Result<Usage, RpcFailure>>;
   /** Moves this chat's work to another folder (`/worktree`). */
   workIn(root: string): Promise<Result<{ root: string }, RpcFailure>>;
+  /** What came into this chat after the row `after`: a call has its own engine. */
+  since(after: number, seen: number): Promise<Result<Followed<FollowedRow>, RpcFailure>>;
   /** Subscribe to deacon turn events; returns an unsubscribe function. */
   onEvent(handler: (event: RpcNotification) => void): () => void;
   /** Background jobs that finished while nobody was listening. `job.finished`

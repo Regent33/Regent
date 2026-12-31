@@ -16,9 +16,7 @@ fn meant(store: &Store, board: &str, args: &Value) -> Result<Vec<KanbanTaskRow>,
     if args["all"] == true {
         return Ok(cards);
     }
-    let one = args["id"].as_str().into_iter();
-    let more = args["ids"].as_array().into_iter().flatten();
-    let ids: Vec<&str> = one.chain(more.filter_map(Value::as_str)).collect();
+    let ids = super::actions::ids_in(args);
     if ids.is_empty() {
         return Err("remove needs ids, or all: true".into());
     }

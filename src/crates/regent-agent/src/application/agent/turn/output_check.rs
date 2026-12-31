@@ -25,9 +25,8 @@ tool call through the API. Do not write `[tool: arguments]` or fabricate a tool 
 /// acting, and telling the model it "contained only private reasoning" would be
 /// a false statement about its own last message.
 pub(super) const PROMISED_WORK_REPAIR: &str = "Your previous response said you would do the work but made no \
-tool call, so nothing happened. Every deferred tool is now visible. Do the work now with real tool calls — \
-create the files you described. If you cannot, say plainly what is missing instead of describing work you \
-did not do.";
+tool call, so nothing happened. Every deferred tool is now visible. Do what the user asked for now, with \
+real tool calls. If you cannot, say plainly what is missing instead of describing work you did not do.";
 
 /// After a step whose words were about the steps still to come: they were said.
 pub(super) const GO_ON: &str = "That step is done, and what you said with it was already spoken. \
@@ -51,6 +50,8 @@ pub(super) struct RetryState {
     /// opposite, and a turn can plausibly hit both.
     pub promise_retried: bool,
     pub repair_promised_work: bool,
+    /// A job was started or told something this turn: "I'll let you know" is true.
+    pub job_at_work: bool,
     /// It said it can't play music, with `play` at hand: put right once.
     pub play_retried: bool,
     /// What was said along with a step was about the steps still to come:
@@ -72,6 +73,7 @@ impl RetryState {
             repair_pseudo_tool: false,
             promise_retried: false,
             repair_promised_work: false,
+            job_at_work: false,
             play_retried: false,
             said_ahead: false,
             go_on: None,
@@ -208,6 +210,7 @@ impl Agent {
         // untouched.
         if assistant.tool_calls.is_empty()
             && !retry.promise_retried
+            && !retry.job_at_work
             && assistant
                 .content
                 .as_deref()

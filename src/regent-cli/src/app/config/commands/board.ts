@@ -9,7 +9,7 @@ export const BOARD_COMMANDS: readonly CommandSpec[] = [
     summary: "a board of tasks for you and your agents",
     needsDeacon: true,
     subcommands: [
-      ["list [column]", "every task: todo, in_progress, in_review, blocked, done"],
+      ["list [column]", "every task: todo, in_progress, in_review, blocked, done, archived"],
       ["create <title>", "a new task, for an agent with --agent <name>"],
       [
         "show <id>",
@@ -23,6 +23,7 @@ export const BOARD_COMMANDS: readonly CommandSpec[] = [
       ["accept <id>", "the result is good: done"],
       ['back <id> "<words>"', "not yet: its agent does it again, and remembers why"],
       ["review|block|unblock|complete <id>", "move a task yourself"],
+      ["archive|unarchive <id> [<id> …]", "put tasks away with their results, or back"],
       ["remove <id> [<id> …]", "take tasks off the board, for good"],
       ["clear", 'take every task off, after you typed "delete all"'],
     ],

@@ -26,6 +26,8 @@ const WORDS: Readonly<Record<string, string>> = {
   todo_write: "Plan",
   ask_user: "Question",
   load_tools: "Get more tools",
+  regent: "Regent's own settings",
+  review_3d: "Check 3D work",
 };
 
 export function toolWords(tool: string): string {

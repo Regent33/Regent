@@ -82,6 +82,7 @@ interface SessionsSlice {
 // first client render inside Tauri have to produce identical HTML (hydration).
 // The shell check happens on first use, never at module init.
 const store = createStore<SessionsSlice>({ sessions: [], loading: true });
+const ELSEWHERE_MS = 5000;
 let started = false;
 let backfillDone = false;
 
@@ -143,6 +144,18 @@ function ensureStarted(): void {
     return;
   }
   void fetchList().then(backfillTitlesOnce);
+  // A call and the terminal have engines of their own, whose events never come
+  // here: when the newest chat is another or has more in it, the list is read again.
+  let newest: string | undefined;
+  setInterval(() => {
+    if (document.hidden) return;
+    void deaconRequest<unknown[]>('session.list', { limit: 1, user_facing: true }).then((r) => {
+      if (!r.ok || !Array.isArray(r.value)) return;
+      const now = JSON.stringify(r.value[0]);
+      if (newest !== undefined && now !== newest) void fetchList();
+      newest = now;
+    });
+  }, ELSEWHERE_MS);
 
   // Any session the list doesn't know yet → refetch so it appears live.
   // `session.created` fires at the deacon's single birth point (covers code

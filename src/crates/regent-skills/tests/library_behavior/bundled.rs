@@ -1,8 +1,8 @@
 //! Bundled skills: provenance, disk overrides, and the MRU-capped index.
 
 use crate::library;
-use regent_skills::SkillError;
 use regent_skills::infra::bundled::{BundledSkill, bundled_file};
+use regent_skills::{SKILLS_INDEX_MAX, SkillError};
 
 #[test]
 fn bundled_skills_list_view_and_yield_to_disk_overrides() {
@@ -39,12 +39,13 @@ fn bundled_skills_list_view_and_yield_to_disk_overrides() {
     assert_eq!(lib.view("ponytail").unwrap().body, "my body");
 }
 
-// SPL P4 (§3.4): past 33 skills the index renders only the most-recently-used
+// SPL P4 (§3.4): past `SKILLS_INDEX_MAX` skills the index renders only the most-recently-used
 // lines plus a "…and K more" pointer; at or under the threshold it's complete.
 #[test]
 fn index_caps_at_the_most_recently_used_past_the_threshold() {
     let dir = tempfile::tempdir().unwrap();
     let lib = library(dir.path());
+    let bundled = lib.list().unwrap().len();
     for i in 0..30 {
         lib.create(
             &format!("skill-{i:02}"),
@@ -58,14 +59,15 @@ fn index_caps_at_the_most_recently_used_past_the_threshold() {
     // though creation order would place it last alphabetically.
     lib.view("skill-29").unwrap();
 
-    // 30 disk + 32 bundled = 62 total → 33 lines + the overflow pointer.
     let index = lib.render_index().unwrap();
     let lines = index.matches("\n- ").count();
-    assert_eq!(lines, 34, "33 skill lines + the overflow pointer: {index}");
+    assert_eq!(lines, SKILLS_INDEX_MAX + 1, "and the pointer: {index}");
     assert!(index.contains("- skill-29:"), "recently-used survives");
-    assert!(index.contains("…and 29 more — skills_list shows all."));
+    let more = 30 + bundled - SKILLS_INDEX_MAX;
+    assert!(index.contains(&format!("…and {more} more — skills_list shows all.")));
 
-    // At the threshold (1 disk + 32 bundled = 33), no cap and no pointer.
+    // A first skill of one's own still fits beside the bundled ones.
+    assert_eq!(bundled + 1, SKILLS_INDEX_MAX);
     let small = tempfile::tempdir().unwrap();
     let lib2 = library(small.path());
     for i in 0..1 {
@@ -79,7 +81,7 @@ fn index_caps_at_the_most_recently_used_past_the_threshold() {
     }
     let idx = lib2.render_index().unwrap();
     assert!(!idx.contains("more — skills_list"));
-    assert_eq!(idx.matches("\n- ").count(), 33);
+    assert_eq!(idx.matches("\n- ").count(), SKILLS_INDEX_MAX);
 }
 
 // Bundled skills carry supporting files: `view` lists them, `view_file`

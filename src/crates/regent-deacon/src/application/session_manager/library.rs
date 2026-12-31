@@ -31,7 +31,7 @@ fn folder(error: io::Error) -> String {
 
 impl SessionManager {
     /// The Regent home this deacon runs on.
-    pub(super) fn home(&self) -> PathBuf {
+    pub(crate) fn home(&self) -> PathBuf {
         let known = self.connector_home.get().cloned();
         known.unwrap_or_else(crate::application::http_serve::regent_home)
     }

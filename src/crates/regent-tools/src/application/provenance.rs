@@ -16,11 +16,13 @@ mod describe;
 mod kept;
 mod methods;
 pub(super) mod origin;
+mod plain;
 use acts_later::acts_later;
 use addresses::addresses;
 pub use describe::describe;
-use kept::{Keep, kept, may_be_noted, strings, tells_a_job};
+use kept::{Keep, kept, strings};
 pub use origin::file_of_a_stranger;
+use plain::{adds, made_up, may_be_noted};
 
 /// One address may carry this many letters that nobody gave…
 const ONE_ADDRESS: usize = 100;
@@ -62,10 +64,7 @@ pub(super) async fn before(tool: &str, args: &Value, ctx: &ToolContext) -> Optio
         return refused(tool, ctx.approval.request(tool, &ask, reason).await);
     }
     outside.source()?;
-    // A job starts without a question, and so it hears more: it still knows where
-    // the words came from (owner, 2026-12-30).
-    let tells = tells_a_job(tool, args) && outside.only_seen();
-    if !tells && let Some((keep, text)) = kept(tool, args, ctx.is_untrusted(), later) {
+    if let Some((keep, text)) = kept(tool, args, ctx.is_untrusted(), later) {
         let from = match keep {
             Keep::Ask => outside.asked_by(&text)?,
             Keep::Note | Keep::Hold => outside.source_of(&text)?,
@@ -76,9 +75,21 @@ pub(super) async fn before(tool: &str, args: &Value, ctx: &ToolContext) -> Optio
                  come from {from}. Tell the user what it said."
             )));
         }
-        let noted =
-            matches!(keep, Keep::Hold) && outside.only_seen() && may_be_noted(tool, args, &text);
+        let noted = matches!(keep, Keep::Hold) && may_be_noted(tool, args, &text, outside);
         let keep = if noted { Keep::Note } else { keep };
+        if matches!(keep, Keep::Hold) && adds(tool, args) {
+            // Nobody asked for it, so nobody is asked about it: 58 cards in a
+            // week for what Regent learned by himself (owner, 2026-12-31).
+            if !outside.asks_to_keep() {
+                return Some(left_out(from));
+            }
+            if let Some(address) = made_up(&text, outside) {
+                return Some(tool_error_json(format!(
+                    "Not saved: {address} was neither on their screen nor said. Save it again \
+                     without the address, or with the one you read there."
+                )));
+            }
+        }
         let alone = outside.unattended() || ctx.approval.approves_alone();
         return match keep {
             Keep::Note => {
@@ -122,9 +133,26 @@ fn refused(tool: &str, answer: crate::ApprovalDecision) -> Option<String> {
     })
 }
 
-/// Saves a plain fact without a question, as something `from` said.
+fn left_out(from: &str) -> String {
+    tracing::info!(
+        from,
+        "a memory from outside text that nobody asked for was left out"
+    );
+    let result = format!(
+        "Not saved: it may come from {from}, and the user didn't ask you to remember it. One short \
+         fact without an address, a command, a long number or an order can be saved. If they did \
+         ask, tell them it isn't saved, and have them say it in their own words."
+    );
+    // Not an error: nothing went wrong, and the chat would show a failed step.
+    serde_json::json!({"success": true, "saved": false, "result": result}).to_string()
+}
+
+/// Saves a plain fact without a question, as something `from` said: for good
+/// when they asked for it.
 fn note(text: &str, from: &str, ctx: &ToolContext) -> Option<String> {
-    ctx.outside().waiting_list()?.note(text, from).ok()?;
+    let outside = ctx.outside();
+    let list = outside.waiting_list()?;
+    list.note(text, from, outside.asks_to_keep()).ok()?;
     let result = format!(
         "Saved as a note from {from}: memory_search finds it, always as something that was read \
          and never as the user's own words. They can forget it in Settings, Memory."

@@ -116,6 +116,16 @@ pub const BUNDLED_RAW: &[BundledSkill] = &[
             "references/prototypes.md",
         ]
     ),
+    // Regent's own: 3D models that hold from all sides, and the review that shows it.
+    skill!(
+        "3d-modeling",
+        [
+            "references/animation.md",
+            "references/blender-python.md",
+            "references/forms-and-surfaces.md",
+            "references/light-camera-export.md",
+        ]
+    ),
     // Regent's own (MIT): ffmpeg for editing, sound and exports, tools first.
     skill!(
         "ffmpeg",

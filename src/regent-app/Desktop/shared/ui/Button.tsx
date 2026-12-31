@@ -15,7 +15,9 @@ const variants: Record<Variant, string> = {
   default: 'sea',
   // Somebody else's sign-in: black, as they ask for it.
   jet: 'bg-jet text-on-jet hover:opacity-90',
-  secondary: 'text-text-primary shadow-[inset_0_0_0_1px_var(--stroke-secondary)] hover:bg-hover',
+  // Solid, also under the pointer: on the page the paper's dots would show through.
+  secondary:
+    'bg-[color-mix(in_srgb,var(--text-primary)_8%,var(--paper))] text-text-primary shadow-[inset_0_0_0_1px_var(--stroke-secondary)] hover:bg-[color-mix(in_srgb,var(--text-primary)_14%,var(--paper))]',
   ghost: 'bg-transparent text-text-secondary hover:bg-hover hover:text-text-primary',
   text: 'bg-transparent text-text-secondary hover:text-text-primary',
   textStrong: 'bg-transparent font-semibold underline underline-offset-2 text-text-primary',

@@ -49,7 +49,8 @@ impl Store {
         self.create_card((id, board), (title, description), None, false)
     }
 
-    /// Tasks on a board, optionally filtered by status, oldest first.
+    /// Tasks on a board, optionally filtered by status, oldest first. Those in the
+    /// archive are in [`Store::archived_cards`].
     pub fn list_tasks(
         &self,
         board: &str,
@@ -59,14 +60,15 @@ impl Store {
             Some(status) => {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT {COLUMNS} {FROM} WHERE t.board = ?1 AND t.status = ?2
-                     ORDER BY t.created_at, t.id"
+                     AND NOT t.archived ORDER BY t.created_at, t.id"
                 ))?;
                 stmt.query_map(params![board, status], row_to_task)?
                     .collect()
             }
             None => {
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT {COLUMNS} {FROM} WHERE t.board = ?1 ORDER BY t.created_at, t.id"
+                    "SELECT {COLUMNS} {FROM} WHERE t.board = ?1 AND NOT t.archived
+                     ORDER BY t.created_at, t.id"
                 ))?;
                 stmt.query_map(params![board], row_to_task)?.collect()
             }
@@ -95,7 +97,7 @@ impl Store {
                 "UPDATE kanban_tasks
                  SET status = 'in_progress', assignee = COALESCE(assignee, ?1), wanted = 0,
                      updated_at = ?2
-                 WHERE id = ?3 AND status = 'todo'",
+                 WHERE id = ?3 AND status = 'todo' AND NOT archived",
                 params![claimer, now_epoch(), id],
             )?;
             Ok(changed > 0)

@@ -72,7 +72,7 @@ export function WordView({ rel, path }: { rel: string; path: string }) {
                 </div>
               ))}
             {word.sheets.reduce((n, sheet) => n + sheet.length, 0) > count && (
-              <Button variant="secondary" className="mx-auto flex! bg-paper" onClick={() => setCount(count + STEP)}>
+              <Button variant="secondary" className="mx-auto flex!" onClick={() => setCount(count + STEP)}>
                 {s.more}
               </Button>
             )}

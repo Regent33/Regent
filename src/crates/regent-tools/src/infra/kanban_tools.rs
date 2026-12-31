@@ -53,20 +53,20 @@ fn kanban_definition() -> ToolDefinition {
         // them here bought nothing and pushed the catalog over the ceiling.
         description: "The user's task board. create (title, description; now: true when you start \
                       on it yourself: your answer closes it as done; assignee: a named agent does \
-                      it), list (optional status), assign (id, assignee), approve (id), reject (id, \
+                      it), list (status), assign (id, assignee), approve (id), reject (id, \
                       description), block (id, description: what stops it; before you answer, if \
-                      you got stuck or wait for the user), remove (ids, or all: true; the user is \
-                      asked)."
+                      stuck or waiting for the user), archive (ids: put away), remove (ids, or \
+                      all: true; the user is asked)."
             .into(),
         parameters: json!({
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["create", "list", "claim", "assign", "submit", "approve", "reject", "block", "remove"]
+                    "enum": ["create", "list", "claim", "assign", "submit", "approve", "reject", "block", "archive", "remove"]
                 },
                 "title": {"type": "string"},
-                "description": {"type": "string", "description": "Task detail, or what is wrong."},
+                "description": {"type": "string", "description": "Detail, or what is wrong."},
                 "now": {"type": "boolean"},
                 "id": {"type": "string"},
                 "ids": {"type": "array", "items": {"type": "string"}},

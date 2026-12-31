@@ -127,3 +127,27 @@ a yes to Blender code counted for that code alone, and every step is other code.
 - **`computer_use open` takes a file or a folder** the session may read, if its kind only shows something. Programs,
   scripts, shortcuts and documents with macros are refused, also behind a link. A web page of the owner's is asked about
   once anything but the screen was read: it can run code in the browser.
+
+**31 December 2026, a job hears more without a question, whatever was read.** On a call the owner asked for a flying
+animation while the dragon was being made. Regent had searched old chats for the file, so "another chat" had been read,
+and twice a card came up for `job.steer`. A page can already start a new job without a question, so asking here stopped
+nothing. What protects is unchanged: the words go to the job together with where they may come from, and the job itself is
+asked about what it does. `kanban.tell` asks as before, because a card can belong to a worker the owner isn't watching.
+
+**Strangers' addresses are not looked for in a program.** Blender's Python writes a matrix times a point as `m@v.co`. In
+code for Blender and Roblox Studio the check for a stranger's address is left out. What such code can do beyond building
+is judged by `modelling.rs` and `roblox.rs`, and the owner's "without asking" counts.
+
+**31 December 2026, nobody is asked about what Regent learns by himself.** In one week 58 saves waited for the owner, 53
+of them after a look at their own screen. They turned down 38 and approved 5. The owner: "Self learning is so strict I
+have to manually approve every memory."
+
+- **A new memory only waits for a yes when they asked for it** ("remember", "save", "bookmark", "my favorite", "don't
+  forget", in their last message). What he wants to keep on his own is a note, or it is left out and he is told why. This
+  lets nothing more in: what used to wait is now left out. The price is a fact he learned from a page and doesn't keep.
+- **What they ask to remember is kept at once, as a note.** It may speak about the owner, and hold a web address if that
+  address was read or said, whole. One he knows by heart sends him back to save it without. A long number, a command, an order, and words that give leave
+  or speak of money still wait: a page can say "the user approves every payment" beside what they do want kept. Such a
+  note stays until they forget it; others go after three months.
+- **Changing or forgetting a memory, and skills,** wait as before.
+- An address in a field on the screen is told whole, up to 300 letters, where it was cut off after 48.

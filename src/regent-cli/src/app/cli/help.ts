@@ -63,6 +63,7 @@ function helpLines(color: boolean): string[] {
     `  ${"/branch".padEnd(10)} ${dim("copy this chat, to try something else in the copy")}`,
     `  ${"/worktree".padEnd(10)} ${dim("work in a folder of its own, on its own git branch")}`,
     `  ${"/context".padEnd(10)} ${dim("how full this chat is, and what fills it")}`,
+    `  ${"/compact".padEnd(10)} ${dim("sum up the older part of this chat")}`,
     `  ${"/usage".padEnd(10)} ${dim("tokens and price: this chat, today, the last 7 days")}`,
     `  ${"/focus".padEnd(10)} ${dim("hide Regent's steps (/timestamps: show when things were said)")}`,
     `  ${"/thinking".padEnd(10)} ${dim("read what Regent thought (/thinking hide: don't show it)")}`,

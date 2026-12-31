@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 import { ok } from "@shared/kernel/result.ts";
+import { kanbanCommand } from "./kanbanCommand.ts";
 import { clearBoard, removeTasks } from "./removeTasks.ts";
 
 function board(ids: string[], busy: string[] = []) {
@@ -31,4 +32,28 @@ test("the whole board goes only when the words are typed", async () => {
   const script = board(["a"]);
   expect(await clearBoard(script.client, ["--yes"])).toBe(0);
   expect(script.left.size).toBe(0);
+});
+
+test("tasks go into the archive and back, and are found there by their title", async () => {
+  const asked: unknown[] = [];
+  const client = {
+    call: async (method: string, params: Record<string, unknown> = {}) => {
+      if (method !== "kanban.list") {
+        asked.push([method, params.id]);
+        return ok({ ok: true });
+      }
+      const [id, title] = params.archived
+        ? ["task_9", "Logo for the van"]
+        : ["task_1", "Order flour"];
+      return ok([{ id, title, status: "done", assignee: null, description: "" }]);
+    },
+  } as unknown as IRpcClient;
+  expect(await kanbanCommand(client, ["archive", "Order flour"])).toBe(0);
+  expect(await kanbanCommand(client, ["unarchive", "Logo for the van"])).toBe(0);
+  expect(asked).toEqual([
+    ["kanban.archive", "task_1"],
+    ["kanban.unarchive", "task_9"],
+  ]);
+  expect(await kanbanCommand(client, ["list", "archived"])).toBe(0);
+  expect(await kanbanCommand(client, ["archive"])).toBe(1);
 });

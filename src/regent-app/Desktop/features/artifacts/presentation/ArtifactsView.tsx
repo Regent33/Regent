@@ -103,7 +103,7 @@ export function ArtifactsView() {
         </div>
       )}
       {found.length > count && (
-        <Button variant="secondary" className="mx-auto mt-8 flex! bg-paper" onClick={() => setCount(count + SHOWN)}>
+        <Button variant="secondary" className="mx-auto mt-8 flex!" onClick={() => setCount(count + SHOWN)}>
           {s.more}
         </Button>
       )}

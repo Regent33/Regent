@@ -1,34 +1,36 @@
+import { basename } from "node:path";
 import { COPY } from "@app/config/brand.ts";
 import type { SkillInfo, ToolInfo } from "@app/presentation/useBootstrap.ts";
+import { branchOf } from "@features/chat/data/branch.ts";
 import { refChoices } from "@features/chat/data/refChoices.ts";
 import { expandRefs } from "@features/chat/data/refs.ts";
 import type { ChatPort } from "@features/chat/domain/chatPort.ts";
-import { tailLines } from "@features/chat/domain/markdownBlocks.ts";
 import { affirmative } from "@features/chat/domain/questionnaire.ts";
-import { thinkingTime } from "@features/chat/domain/thinking.ts";
 import type { TranscriptEntry } from "@features/chat/domain/transcript.ts";
 import { runCommand } from "@features/chat/presentation/chatCommands.ts";
-import { AssistantText } from "@features/chat/presentation/components/AssistantText.tsx";
+import { ApprovalCard } from "@features/chat/presentation/components/ApprovalCard.tsx";
+import { LiveRegion } from "@features/chat/presentation/components/LiveRegion.tsx";
 import { MessageInput } from "@features/chat/presentation/components/MessageInput.tsx";
 import { QuestionPrompt } from "@features/chat/presentation/components/QuestionPrompt.tsx";
 import { StatusLine } from "@features/chat/presentation/components/StatusLine.tsx";
-import { type Look, Transcript } from "@features/chat/presentation/components/Transcript.tsx";
+import { type Look, said, Transcript } from "@features/chat/presentation/components/Transcript.tsx";
 import { useChat } from "@features/chat/presentation/useChat.ts";
+import { useContextPanel } from "@features/chat/presentation/useContextPanel.tsx";
 import { useExitKey } from "@features/chat/presentation/useExitKey.ts";
-import { useGuards } from "@features/chat/presentation/useGuards.ts";
 import { useKeep } from "@features/chat/presentation/useKeep.tsx";
+import { type Setting, useSetting } from "@features/chat/presentation/useSetting.ts";
 import { useWaiting } from "@features/chat/presentation/useWaiting.ts";
-import { useLiveJobCount } from "@features/jobs/presentation/useLiveJobs.ts";
+import { useLiveJobs } from "@features/jobs/presentation/useLiveJobs.ts";
 import { useMcpCommands } from "@features/mcp/cli/useMcpCommands.tsx";
+import type { GoOn } from "@features/sessions/data/goOn.ts";
 import { useResume } from "@features/sessions/presentation/useResume.tsx";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
 import { palette } from "@shared/ui/tokens/theme.ts";
 import { useTerminalSize } from "@shared/ui/useTerminalSize.ts";
-// The chat surface: committed transcript via <Static> (prints once, uses the
-// terminal's native scrollback), with a live region below for in-flight
-// streaming text, the status line, and the input. Owns keyboard input.
+// The chat surface: the finished part via <Static> (printed once, into the terminal's
+// own scrollback), below it what still moves, the status line and the message box.
 import { Box, Text, useApp, useStdin } from "ink";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 interface ChatViewProps {
   readonly client: IRpcClient;
@@ -40,8 +42,10 @@ interface ChatViewProps {
   readonly home: string;
   readonly skills: readonly SkillInfo[];
   readonly tools: readonly ToolInfo[];
-  readonly commandGroups: Record<string, readonly string[]>;
-  readonly unattended: readonly string[];
+  readonly setting: Setting;
+  /** The last chats, offered in the welcome of a new one. */
+  readonly recent: readonly GoOn[];
+  readonly branch: string;
   /** What to say on top when another chat in this window said welcome already. */
   readonly again?: string;
   readonly onResume: (sessionId: string) => void;
@@ -61,15 +65,15 @@ export function ChatView({
   home,
   skills,
   tools,
-  commandGroups,
-  unattended,
+  setting: atStart,
+  recent,
+  branch: startedOn,
   again = "",
   onResume,
   onNew,
   begun,
 }: ChatViewProps) {
-  // `/worktree` moves the chat, so `@file:` and `/diff` follow it there.
-  const [cwd, moveTo] = useState(startedIn);
+  const [cwd, moveTo] = useState(startedIn); // by `/worktree`
   const [look, setLook] = useState<Look>({ focus: false, times: false });
   const { exit: leave } = useApp();
   const { isRawModeSupported } = useStdin();
@@ -85,15 +89,20 @@ export function ChatView({
   };
   const mcp = useMcpCommands(client, note);
   const resume = useResume(client, sessionId, note, onResume);
-  const liveJobs = useLiveJobCount(port);
-  const asked = pendingQuestion !== null || mcp.active || resume.active;
-  const guards = useGuards(client, unattended, state.entries.length);
+  const context = useContextPanel(port, state, state.model || model, note);
+  const jobs = useLiveJobs(port);
+  const asked = pendingQuestion !== null || mcp.active || resume.active || context.active;
+  const setting = useSetting(client, atStart, state.entries.length);
+  const [branch, setBranch] = useState(startedOn);
+  useEffect(() => {
+    if (cwd !== startedIn) void branchOf(cwd).then(setBranch);
+  }, [cwd, startedIn]);
   const keep = useKeep(client, sessionId, state.phase === "idle" && !asked, note);
 
-  // Only ONE useInput may be live, or the card's arrows would also scroll the
-  // history. A question's card has the keyboard; "Something else" (or a `text`
-  // question) hands it to the input. Kept by question id: the next card gets
-  // the keyboard with nothing to clean up.
+  const approval = state.phase === "approving" ? state.approval : null;
+
+  // Only ONE useInput may be live. A question's card has the keyboard; "Something
+  // else" (or a `text` question) hands it to the input, by question id.
   const [typingFor, setTypingFor] = useState<string | null>(null);
   const cardHasKeyboard =
     pendingQuestion !== null &&
@@ -108,11 +117,16 @@ export function ChatView({
     const regent = /^regent\s+(.+)/i.exec(trimmed);
     if (regent) return command(regent[1] ?? "");
     if (pendingQuestion) return answerQuestion({ kind: "text", text: trimmed });
-    if (state.phase === "approving") {
+    if (approval) {
       // Words that are neither yes nor no travel along: why not, or the answer
       // to a question that came as text.
       const yes = affirmative(trimmed);
       return respond(yes === true, yes === undefined ? trimmed : undefined);
+    }
+    // The welcome's "Go on with 1, 2, 3", before anything was said.
+    const chosen = /^[1-3]$/.test(trimmed) && !again ? recent[Number(trimmed) - 1] : undefined;
+    if (chosen && !state.entries.some((entry) => entry.kind === "user")) {
+      return onResume(chosen.id);
     }
     if (/^(exit|quit)$/i.test(trimmed)) return exit();
     deliver(trimmed);
@@ -125,6 +139,7 @@ export function ChatView({
           ...chat,
           ...{ port, cwd, home, look, exit, deliver, queue, moveTo, setLook },
           resume: resume.run,
+          context,
           startNew: () => {
             if (state.phase !== "idle") stop();
             onNew(waiting.takeAll());
@@ -138,22 +153,18 @@ export function ChatView({
   if (stopping && state.phase === "idle") setStopping(false);
   const stop = () => {
     setStopping(true);
-    // Tell the deacon the card is gone before interrupting, so its parked
-    // waiter resolves now instead of sitting out the 120s approval timeout.
+    // First the card, or its parked waiter sits out the 120s approval timeout.
     if (pendingQuestion) cancelQuestion();
     interrupt();
   };
 
-  // Full-width rule that frames the input (Claude-style), reactive to resize.
   const { columns, rows } = useTerminalSize();
-  const rule = "─".repeat(Math.max(1, columns - 2));
-
-  // Live streaming preview: only the last few lines. The live region is redrawn
-  // in place by Ink; if it ever grows taller than the viewport, Ink can't erase
-  // it and spills duplicates into scrollback (the doubled long reply). Bounding
-  // it keeps it small — the full reply renders framed once it commits to <Static>.
-  const previewMax = Math.max(3, Math.min(10, rows - 12));
-  const streamingPreview = tailLines(state.streaming, previewMax);
+  const last = state.entries.at(-1);
+  const placeholder = pendingQuestion
+    ? cardHasKeyboard
+      ? COPY.questionPlaceholder
+      : COPY.questionCustomPrompt
+    : COPY.boxSays[approval ? "approving" : state.phase === "busy" ? "busy" : "idle"](interrupts);
 
   return (
     <Box flexDirection="column">
@@ -161,28 +172,19 @@ export function ChatView({
         entries={state.entries}
         look={look}
         again={again}
-        greeting={{ model, cwd: startedIn, sessionId, skills, tools, commandGroups }}
+        greeting={{
+          model,
+          cwd: startedIn,
+          branch: startedOn,
+          setting: atStart,
+          skills,
+          tools,
+          recent,
+        }}
       />
 
-      <Box flexDirection="column" paddingX={1} marginTop={1}>
-        {state.thinking && !look.focus ? (
-          <Box flexDirection="column">
-            <Text italic color={palette.tealDim}>
-              {COPY.thinkingNow(thinkingTime(state.thinking.ms))}
-            </Text>
-            <Text italic color={palette.grey}>
-              {tailLines(state.thinking.text.trim().slice(-2 * columns), 3)}
-            </Text>
-          </Box>
-        ) : null}
-        {state.streamingActive && state.streaming.length > 0 ? (
-          <Box flexDirection="column">
-            <Text bold color={palette.gold}>
-              ✦ Regent
-            </Text>
-            <AssistantText text={streamingPreview} />
-          </Box>
-        ) : null}
+      <Box flexDirection="column" paddingX={1} marginTop={last && said(last) ? 0 : 1}>
+        <LiveRegion state={state} jobs={jobs} focus={look.focus} columns={columns} rows={rows} />
         {pendingQuestion ? (
           <Box flexDirection="column" marginBottom={1}>
             <QuestionPrompt
@@ -198,35 +200,41 @@ export function ChatView({
             />
           </Box>
         ) : null}
+        {approval ? (
+          <ApprovalCard
+            key={approval.card + approval.action}
+            {...approval}
+            isActive={Boolean(isRawModeSupported)}
+            onAnswer={(yes, words) => (words ? handleSubmit(words) : respond(yes))}
+            onStop={stop}
+          />
+        ) : null}
+        {mcp.view}
+        {resume.view}
+        {context.view}
+        {keep.view}
         <StatusLine
           phase={state.phase}
           model={state.model || model}
           contextTokens={state.contextTokens}
           maxContextTokens={state.maxContextTokens}
-          unattended={guards}
-          jobs={liveJobs}
+          folder={basename(cwd) || cwd}
+          branch={branch}
+          setting={setting}
+          jobs={jobs.length}
         />
-        <Text color={palette.tealDim}>{rule}</Text>
-        {mcp.view}
-        {resume.view}
-        {keep.view}
         <MessageInput
-          placeholder={
-            pendingQuestion
-              ? cardHasKeyboard
-                ? COPY.questionPlaceholder
-                : COPY.questionCustomPrompt
-              : state.phase === "approving"
-                ? COPY.approvePrompt
-                : state.phase === "busy"
-                  ? interrupts
-                    ? COPY.interruptPlaceholder
-                    : COPY.queuePlaceholder
-                  : COPY.inputPlaceholder
-          }
+          placeholder={placeholder}
           isActive={
             Boolean(isRawModeSupported) &&
-            !(cardHasKeyboard || mcp.active || resume.active || keep.active)
+            !(
+              cardHasKeyboard ||
+              approval ||
+              mcp.active ||
+              resume.active ||
+              context.active ||
+              keep.active
+            )
           }
           putBack={putBack}
           takeBack={waiting.takeBack}
@@ -235,7 +243,6 @@ export function ChatView({
           onStop={state.phase === "idle" || stopping ? undefined : stop}
           onLeave={leaving.press}
         />
-        <Text color={palette.tealDim}>{rule}</Text>
         {leaving.armed ? <Text color={palette.grey}>{COPY.exitAgain}</Text> : null}
       </Box>
     </Box>

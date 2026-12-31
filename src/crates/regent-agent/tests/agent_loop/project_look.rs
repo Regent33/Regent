@@ -69,8 +69,9 @@ async fn long_project_rules_come_as_far_as_one_read_goes() {
     assert!(read.contains("read on from offset 1273"));
 }
 
-/// The files of a project come along; those of any other folder don't.
-#[tokio::test]
+/// The files of a project come along; those of any other folder don't. On a clock
+/// that stands still: a busy computer needs longer than the look may take.
+#[tokio::test(start_paused = true)]
 async fn a_new_session_in_a_project_knows_its_files() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("letter to mum.txt"), "x").unwrap();

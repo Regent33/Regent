@@ -2,6 +2,7 @@
 import { PassThrough } from "node:stream";
 import { createRpcChatAdapter } from "@features/chat/data/rpcChatAdapter.ts";
 import { ChatView } from "@features/chat/presentation/ChatView.tsx";
+import type { GoOn } from "@features/sessions/data/goOn.ts";
 import type { IRpcClient, RpcNotification } from "@shared/kernel/contracts.ts";
 import { render } from "ink";
 import type { ReactElement } from "react";
@@ -14,13 +15,19 @@ export const KEY = {
   enter: "\r",
   down: `${ESC}[B`,
   up: `${ESC}[A`,
+  left: `${ESC}[D`,
+  right: `${ESC}[C`,
   ctrlD: String.fromCharCode(4),
 };
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
 /** `answers`: what the engine gives back per method; the rest get `{}`. */
-export function chatRig(answers: Record<string, Answer> = {}, onResume = (_: string) => {}) {
+export function chatRig(
+  answers: Record<string, Answer> = {},
+  onResume = (_: string) => {},
+  recent: readonly GoOn[] = [],
+) {
   return rigOf(answers, (client) => (
     <ChatView
       client={client}
@@ -32,8 +39,9 @@ export function chatRig(answers: Record<string, Answer> = {}, onResume = (_: str
       home="."
       skills={[]}
       tools={[]}
-      commandGroups={{}}
-      unattended={[]}
+      setting={{ effort: "", auto: false, unguarded: [] }}
+      recent={recent}
+      branch=""
       onResume={onResume}
       onNew={() => {}}
     />

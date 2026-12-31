@@ -12,8 +12,9 @@ import { renderTable } from "@shared/ui/table.ts";
 export async function taskIds(
   client: IRpcClient,
   typed: readonly string[],
+  archived = false,
 ): Promise<string[] | undefined> {
-  const tasks = await client.call<Task[]>("kanban.list", {}, 15_000);
+  const tasks = await client.call<Task[]>("kanban.list", archived ? { archived } : {}, 15_000);
   const all = tasks.ok && Array.isArray(tasks.value) ? tasks.value : [];
   const rows = all.map((task) => ({ id: task.id, name: task.title }));
   const ids = typed.map((words) => idOf(rows, words));
@@ -25,11 +26,13 @@ export async function listTasks(
   status: string | undefined,
   json: boolean,
 ): Promise<number> {
-  if (status !== undefined && !(COLUMNS as readonly string[]).includes(status)) {
-    printError(`no "${status}" column: use ${COLUMNS.join(" · ")}`);
+  const archived = status === "archived";
+  if (status !== undefined && !archived && !(COLUMNS as readonly string[]).includes(status)) {
+    printError(`no "${status}" column: use ${COLUMNS.join(" · ")} · archived`);
     return 1;
   }
-  const res = await client.call<Task[]>("kanban.list", status ? { status } : {}, 15_000);
+  const which = archived ? { archived } : status ? { status } : {};
+  const res = await client.call<Task[]>("kanban.list", which, 15_000);
   if (!res.ok) {
     printError(res.error.message);
     return 1;
@@ -38,12 +41,17 @@ export async function listTasks(
   if (res.value.length === 0) {
     out(
       style.grey(
-        status ? `no "${status}" tasks` : "the board is empty: regent kanban create <title>",
+        archived
+          ? "nothing is archived: regent kanban archive <id>"
+          : status
+            ? `no "${status}" tasks`
+            : "the board is empty: regent kanban create <title>",
       ),
     );
     return 0;
   }
-  out(style.heading(`Board "default": ${res.value.length} task(s)`));
+  const where = archived ? "Archived" : 'Board "default"';
+  out(style.heading(`${where}: ${res.value.length} task(s)`));
   for (const line of renderTable(res.value, [
     // Whole: it is what `kanban start <id>` and the rest take.
     { header: "ID", get: (t) => t.id, paint: (c) => style.teal(c) },

@@ -14,6 +14,7 @@ import {
 import { refAt } from "@features/chat/domain/refs.ts";
 import { CommandMenu } from "@features/chat/presentation/components/CommandMenu.tsx";
 import { palette, plain } from "@shared/ui/tokens/theme.ts";
+import { useTerminalSize } from "@shared/ui/useTerminalSize.ts";
 // A controlled multi-line input. The editing model (cursor, words, lines,
 // paste) lives in ../../domain/composer.ts as pure functions; this file is the
 // rendering and the wiring — history recall, the `/` picker, and the keys
@@ -51,6 +52,7 @@ export function MessageInput(props: MessageInputProps) {
   const { placeholder, isActive, putBack, takeBack, onSubmit, onStop, onLeave, refs } = props;
   const [state, setState] = useState<Composer>(EMPTY);
   const { value, pos } = state;
+  const { columns } = useTerminalSize();
   useEffect(() => {
     if (!putBack) return;
     setState((now) => {
@@ -212,25 +214,32 @@ export function MessageInput(props: MessageInputProps) {
   return (
     <Box flexDirection="column">
       {menuOpen ? <CommandMenu items={matches} selected={selected} /> : null}
-      <Text>
-        <Text color={palette.teal}>❯ </Text>
-        {value === "" ? (
-          <>
-            {caretBlock(" ")}
-            <Text color={palette.grey}>{placeholder}</Text>
-          </>
-        ) : (
-          <>
-            <Text color={palette.grey}>{more(view.above, "above")}</Text>
-            <Text color={palette.white}>{view.text.slice(0, view.pos)}</Text>
-            {/* On a line break the caret shows as a space — painting the "\n"
+      <Box
+        borderStyle="round"
+        borderColor={isActive ? palette.teal : palette.faint}
+        paddingX={1}
+        width={columns - 2}
+      >
+        <Text>
+          <Text color={palette.tealBright}>❯ </Text>
+          {value === "" ? (
+            <>
+              {caretBlock(" ")}
+              <Text color={palette.grey}>{placeholder}</Text>
+            </>
+          ) : (
+            <>
+              <Text color={palette.grey}>{more(view.above, "above")}</Text>
+              <Text color={palette.white}>{view.text.slice(0, view.pos)}</Text>
+              {/* On a line break the caret shows as a space — painting the "\n"
                 itself would swallow the break and collapse the two lines. */}
-            {caretBlock(under.replace(/\n/g, " ") || " ")}
-            <Text color={palette.white}>{view.text.slice(view.pos + under.length)}</Text>
-            <Text color={palette.grey}>{more(view.below, "below")}</Text>
-          </>
-        )}
-      </Text>
+              {caretBlock(under.replace(/\n/g, " ") || " ")}
+              <Text color={palette.white}>{view.text.slice(view.pos + under.length)}</Text>
+              <Text color={palette.grey}>{more(view.below, "below")}</Text>
+            </>
+          )}
+        </Text>
+      </Box>
       {menuOpen ? (
         <Text color={palette.grey}>
           {ref

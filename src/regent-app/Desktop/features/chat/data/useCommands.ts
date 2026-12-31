@@ -1,4 +1,4 @@
-// `/context`, `/usage` and `/insights`: how full this chat is, what was used
+// `/context`, `/compact`, `/usage` and `/insights`: how full this chat is, what was used
 // and what it cost, as tables. The terminal has the same
 // (`usageReport.ts` and `contextUse.ts` in regent-cli).
 import { type Row, call, rows, str } from '@/features/chat/data/commandRpc';
@@ -55,6 +55,16 @@ export async function context(): Promise<string> {
     num(found.compact_at) > 0 ? w.shortens(compact(num(found.compact_at))) : '',
     room > 0 ? '' : w.later,
   );
+}
+
+/** `/compact`: like the button in the window above "Context". */
+export async function shorten(): Promise<string> {
+  const w = t().commands.use;
+  const session = activeSession();
+  if (session === undefined) return w.nothingSent;
+  const done = row(await call('session.compact', { session_id: session }));
+  if (done.compacted !== true) return w.nothingOlder;
+  return `${w.shortened(compact(num(done.before)), compact(num(done.after)))} ${w.staysInChat}`;
 }
 
 const COUNTS = ['calls', 'input', 'cached', 'output', 'priced', 'cost'] as const;

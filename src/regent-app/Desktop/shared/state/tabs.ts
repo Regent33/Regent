@@ -46,6 +46,13 @@ export function closeTab(id: string): string | undefined {
   return next;
 }
 
+/** A chat that was shortened goes on under another number, in the same tab. */
+export function goOnAs(id: string, next: string): void {
+  const { ids, last } = store.getState();
+  if (last === id) store.setState({ last: next });
+  keep([...new Set(ids.map((other) => (other === id ? next : other)))]);
+}
+
 export function useTabs(): readonly string[] {
   return useStore(store, (s) => s.ids);
 }

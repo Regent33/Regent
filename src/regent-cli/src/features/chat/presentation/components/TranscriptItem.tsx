@@ -1,65 +1,100 @@
 import { COPY } from "@app/config/brand.ts";
 import { splitThinking, thinkingTime } from "@features/chat/domain/thinking.ts";
 import type { TranscriptEntry } from "@features/chat/domain/transcript.ts";
-import { AssistantFrame } from "@features/chat/presentation/components/AssistantFrame.tsx";
+import { fitsInCard } from "@features/chat/presentation/components/ApprovalCard.tsx";
 import { AssistantText } from "@features/chat/presentation/components/AssistantText.tsx";
 import { StepItem } from "@features/chat/presentation/components/StepItem.tsx";
 import { palette } from "@shared/ui/tokens/theme.ts";
-// Renders one committed transcript entry. Pure presentation — palette + copy
+// Renders one committed transcript entry. Pure presentation: palette + copy
 // only; the entry shape comes from the domain reducer.
 import { Box, Text } from "ink";
+import type { ReactNode } from "react";
 import { actionLines } from "../../../../../../shared/contracts/actionLines.ts";
+
+/** Your words have a bar in front of every line, also of the ones that wrap. */
+const BAR = {
+  ...{ topLeft: "", top: "", topRight: "", right: "" },
+  ...{ bottomRight: "", bottom: "", bottomLeft: "", left: "▌" },
+};
+
+export function Yours({ children }: { readonly children: ReactNode }) {
+  return (
+    <Box
+      borderStyle={BAR}
+      borderTop={false}
+      borderRight={false}
+      borderBottom={false}
+      borderColor={palette.teal}
+      paddingLeft={1}
+      paddingRight={2}
+    >
+      <Text bold color={palette.white}>
+        {children}
+      </Text>
+    </Box>
+  );
+}
+
+/** What Regent says: no box, his name on top. */
+export function His({ named, children }: { named: boolean; children: ReactNode }) {
+  return (
+    <Box flexDirection="column" paddingX={2}>
+      {named ? (
+        <Text bold color={palette.tealBright}>
+          ✦ Regent
+        </Text>
+      ) : null}
+      {children}
+    </Box>
+  );
+}
 
 export function TranscriptItem({ entry }: { readonly entry: TranscriptEntry }) {
   switch (entry.kind) {
     case "user":
-      return (
-        <Text>
-          <Text color={palette.teal}>❯ </Text>
-          <Text color={palette.white}>{entry.text}</Text>
-        </Text>
-      );
+      return <Yours>{entry.text}</Yours>;
     case "assistant": {
       // Decide emptiness from the *rendered* content, not the raw text: a
       // mid-turn message that's only a stray/partial <think> tag strips to
-      // nothing and must not draw an empty box. Frame only the final reply
-      // (Hermes shows one box per turn); mid-turn preambles render plain.
-      // Frame every non-empty assistant message — preambles ("on it, searching…")
-      // and the final reply alike — so each gets the top/bottom outline. Decide
-      // emptiness from the rendered content so a stray/partial <think> that strips
-      // to nothing never draws an empty box.
+      // nothing and must not leave a bare name.
       const { thinking, answer } = splitThinking(entry.text);
       if (!answer && !thinking) return null;
       return (
-        <AssistantFrame>
+        <His named={entry.final}>
           <AssistantText text={entry.text} />
-        </AssistantFrame>
+        </His>
       );
     }
     case "thought":
       return (
         <Text italic color={palette.grey}>
-          {COPY.thoughtFor(thinkingTime(entry.ms))}
+          {`  ${COPY.thoughtFor(thinkingTime(entry.ms))}`}
         </Text>
       );
     case "tool":
       return <StepItem {...entry} />;
-    case "toolError":
-      return <Text color={palette.grey}> {COPY.toolSnag(entry.tool)}</Text>;
-    case "approvalAsk":
+    case "approvalAsk": {
+      // A short one stands in its card, and in the answer to it; a long one is read here.
+      const lines = actionLines(entry.action);
+      if (fitsInCard(lines)) return null;
       return (
-        <Box flexDirection="column">
-          <Text color={palette.teal}>{COPY.approvalWarn(entry.tool)}</Text>
-          <Text color={palette.white}> {actionLines(entry.action).join("\n ")}</Text>
+        <Box flexDirection="column" paddingLeft={2}>
+          <Text color={palette.gold}>{COPY.approvalWarn(entry.tool)}</Text>
+          <Text color={palette.silver}>{lines.join("\n")}</Text>
         </Box>
       );
+    }
     case "approvalResolved":
-      return <Text color={palette.grey}> {entry.approved ? COPY.approved : COPY.denied}</Text>;
+      return (
+        <Text color={palette.grey} wrap="truncate-end">
+          {`  ${entry.approved ? COPY.approved(entry.what ?? "") : COPY.denied}`}
+        </Text>
+      );
     case "questionAsk":
-      return <Text color={palette.gold}>{COPY.questionAsked(entry.count)}</Text>;
+      return <Text color={palette.gold}>{`  ${COPY.questionAsked(entry.count)}`}</Text>;
     case "questionResolved":
       return entry.cancelled ? (
-        <Text color={palette.grey}> {COPY.questionCancelled}</Text>
+        <Text color={palette.grey}>{`  ${COPY.questionCancelled}`}</Text>
       ) : (
         <Box flexDirection="column">
           {entry.lines.map((line) => (

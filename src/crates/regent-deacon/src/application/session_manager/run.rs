@@ -5,11 +5,9 @@
 //! descendant of the one defining it. How turns end: `closing.rs`.
 
 use super::SessionManager;
-use crate::domain::entities::RpcNotification;
 use crate::domain::errors::DeaconError;
 use regent_kernel::SessionId;
 use regent_providers::ChatProvider;
-use serde_json::json;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -144,53 +142,9 @@ impl SessionManager {
         // context-fill bar + model (Hermes-style). Best-effort; other surfaces
         // (HTTP/gateway) don't read this notification, so it's harmless there.
         if result.is_ok() {
-            let (context_tokens, max_context_tokens) = agent.context_usage();
-            let (input_tokens, output_tokens) = agent.last_turn_usage();
-            let usage_complete = agent.last_turn_usage_complete();
-            let last_request_input_tokens = agent.last_request_input_tokens();
             let model =
                 override_model.unwrap_or_else(|| self.model_for(conversation_key.as_deref()));
-            let notification = RpcNotification::new(
-                "turn.usage",
-                json!({
-                    "session_id": session_id.to_string(),
-                    "context_tokens": context_tokens,
-                    "max_context_tokens": max_context_tokens,
-                    // Additive (M8 status-bar context meter): the just-finished
-                    // turn's token spend + the context budget under the name the
-                    // desktop expects. `context_max` == `max_context_tokens`.
-                    "input_tokens": input_tokens,
-                    "output_tokens": output_tokens,
-                    // How much of the input the provider had ready, at a
-                    // tenth of the price or less. `null`: it didn't say.
-                    "cache_read_tokens": agent.last_turn_cache_usage().0,
-                    "usage_complete": usage_complete,
-                    "last_request_input_tokens": last_request_input_tokens,
-                    "context_max": max_context_tokens,
-                    // Additive: how much of `context_tokens` is the tool
-                    // catalog. It is fixed per turn and not reducible by
-                    // compaction, so "73% full" reads very differently when a
-                    // large slice of it is schemas the user never sent.
-                    "tool_schema_tokens": agent.tool_schema_tokens(),
-                    // Additive: the estimate at which compaction fires and the
-                    // session splits into a summarized child. 100% of the window
-                    // is the wrong landmark for a meter — this is the one that
-                    // actually happens to the user. `null` when compaction can't
-                    // fire (disabled, or breaker open).
-                    "compact_at_tokens": agent.compaction_threshold(),
-                    // This is deliberately an estimate of the NEXT request;
-                    // provider-reported observed request size is separate.
-                    "context_estimated": true,
-                    "model": model,
-                    // Additive: per-phase wall clock for this turn, in ms.
-                    // Until now no surface could say WHY a reply took as long
-                    // as it did — only that it had.
-                    "timings_ms": super::turn_meta::timings_json(agent.last_turn_timings()),
-                }),
-            );
-            if let Ok(line) = serde_json::to_string(&notification) {
-                self.out_tx.send(line).ok();
-            }
+            self.tell_usage(session_id, &agent, &model);
         }
         if provider_was_overridden {
             agent.set_provider(self.provider_for(conversation_key.as_deref()));

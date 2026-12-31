@@ -5,7 +5,7 @@ globalThis.localStorage = {
   getItem: (key: string) => kept.get(key) ?? null,
   setItem: (key: string, value: string) => void kept.set(key, value),
 } as Storage;
-const { chatHref, closeTab, lastChat, showTab } = await import('./tabs');
+const { chatHref, closeTab, goOnAs, lastChat, showTab } = await import('./tabs');
 const open = () => JSON.parse(kept.get('regent.tabs') ?? '[]') as string[];
 
 beforeEach(() => {
@@ -36,4 +36,14 @@ test('the way back leads to the last chat, or to a new one', () => {
   showTab('one two');
   expect(lastChat()).toBe('/?id=one%20two');
   expect(chatHref()).toBe('/');
+});
+
+test('a chat that was shortened keeps its tab under its new number', () => {
+  for (const id of ['a', 'b', 'c']) showTab(id);
+  goOnAs('c', 'c2');
+  goOnAs('a', 'a2');
+  expect(open()).toEqual(['a2', 'b', 'c2']);
+  expect(lastChat()).toBe('/?id=c2');
+  goOnAs('b', 'c2');
+  expect(open()).toEqual(['a2', 'c2']);
 });

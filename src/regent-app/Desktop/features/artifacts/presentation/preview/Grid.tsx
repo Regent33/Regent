@@ -186,7 +186,7 @@ export const Grid = memo(function Grid({ sheet, looks }: { sheet: Omit<Sheet, 'n
         </div>
       ))}
       {needed > most && (
-        <Button variant="secondary" size="sm" className="sticky left-4 mt-3 bg-paper" onClick={() => setMost(most + MORE)}>
+        <Button variant="secondary" size="sm" className="sticky left-4 mt-3" onClick={() => setMost(most + MORE)}>
           {s.more}
         </Button>
       )}

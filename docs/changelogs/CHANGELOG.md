@@ -1,8 +1,114 @@
 # Changelog
 
+## 2026-12-31 — Songs open, "remember this" works, and learning asks nothing
+
+In 0.2.1. From the owner's next call: Regent was stopped once, as built the day before, and still said no.
+
+- **The Board has an archive.** Put a card away from its window, several with "Select", or all of "Done" at once. It keeps
+  its words and its result, no agent picks it up, and "Put back" returns it to the column it came from. One an agent works
+  on stays. In the terminal: `regent kanban archive`, `unarchive` and `list archived`, and you can ask Regent for it.
+- **Outlined buttons are solid.** "Archived", "Back to the board" and every other button of that kind had no fill, so the
+  dots of the paper showed through. Under the pointer they get a shade stronger.
+- **A new terminal chat doesn't wait for git.** The branch is read from the project's folder.
+- **New scroll bars in the whole App.** A round pill a little away from the edge, which ends before a round corner. The old
+  one ran into the corners and looked cut off there. It gets stronger under the pointer, and teal while you drag it.
+- **Three helpers for one question count as three.** The step said "1 agent" when the same question went to several models.
+- **The terminal looks calmer and says more.** The king and the frame around the welcome stayed. New in it: your last three
+  chats, to go on with one by its number, also when a job of theirs stopped halfway; and Skills, Tools and Commands in plain
+  words with the useful ones first. In a chat your words have a bar in front and Regent's answers no box. A step tells how
+  it went, what it was on and how long it took, a running job has a line of its own, and the line above the message box
+  shows the model, the effort, how full the chat is, the folder with its branch, and Auto mode.
+- **A question in the terminal has a frame of its own, in gold.** Choose with the arrows, or type y, n or your reason. Enter
+  alone still means no. A program too long for the card stands whole above it.
+- **"Context" shows what fills a chat, and can empty it.** The window above it in the App has a bar in colours, a list with
+  tokens and percent, and sections that fold: the biggest tools, memories and skills. "Compact" sums up the older part at
+  once instead of at the limit. `/context` in the terminal has the same window, and `/compact` works in both. All you and
+  Regent said stays in the chat.
+- **Each chat shows how full it is as soon as you open it.** The App knew it only for the chat that had answered last.
+- **A chat that was shortened stays one chat.** It goes on in a new session inside the engine, and that showed: it lost
+  its name, its pin and its folder, stood in the list twice, began with the summary, and after a restart Regent could go
+  on in the old, long half. Now it is one chat with everything in it, and deleting it deletes all of it.
+- **Regent checks his 3D work before he calls it done.** A new tool, `review_3d`, opens the saved Blender file a second
+  time without a window and shows him your reference beside the model: all sides, several moments of the animation, the
+  real light. It also measures parts that come off, a camera that misses the model, and changes too small to see. A new
+  skill, `3d-modeling`, teaches the order of work, Blender 5's commands, anatomy, materials, movement, fire, games and
+  3D printing ([ADR-061](../adr/ADR-061-3d-work-is-looked-at-before-it-is-done.md)). It needs Blender on the computer.
+- **What a call does shows in the App and the terminal at once.** A call has an engine of its own, and its steps, jobs and
+  new chats appeared only after a restart. An open chat now asks every two seconds what came into it, and so do the App's
+  job cards and its list of chats.
+- **A model picked while Regent works reaches that work with its next step,** also a job that was started on a call. That
+  one kept the old model until you said something again. Thinking effort and Fast mode already changed at once.
+- **Pictures from Blender arrive.** Its view of a scene was often larger than the 1 MB a connector was allowed.
+- **Regent no longer answers twice after starting a job.** "I've started it, I'll let you know" was true, but a check for
+  empty promises took it for one and had him answer again, after the first answer had been spoken. Once a job has
+  started, or got your message, the check stays quiet. It also saves the extra call to the model.
+- **Allow and Deny work again in Regent anywhere.** For one morning (build `20261231d`, never released) no answer to a
+  question card arrived. The new protection for typed keys took the card's own number for a key and replaced it, so
+  nobody knew which card was meant. Only what you typed is looked at now. An answer to a job's card also no longer ends
+  the question that the call itself is waiting on.
+- **Telling a running job one thing more asks nothing.** "You can add the flying animation as well" came back as a card,
+  because Regent had searched your old chats before. Starting a new job never asked, and a job knows where its words may
+  come from ([ADR-051](../adr/ADR-051-outside-text-cannot-act-for-the-owner.md)).
+- **Blender's `m@v.co` is not somebody's email address.** That is how Python turns a point, and it brought up a card even
+  though "use without asking" was on.
+- **No code and no job numbers read aloud.** Regent said "job-47c2709812fe7fc0…" and the start of a program. Now he names
+  the app and asks you to read the card. On the card a program has its lines, folded, with all of it one click away.
+- **Regent anywhere may send a notification** when a job needs your answer while you look at something else. Windows'
+  permission for it was missing in the overlay.
+- **Asked for a song, Regent opens its page on YouTube.** The cause was how his tool was described. It said it *plays
+  music*, and GPT-6.2 answers that with "I can't stream copyrighted music, upload your copy". All the tool does is open
+  YouTube's own page of the song in your browser, which the same model did gladly in the same call. It says that now, and
+  so does the reminder when he still refuses. "I can play it if you upload it" counts as a refusal too.
+- **"Remember this website and open it."** Also for a song, a video, a place, a folder, a game or a recipe, and "this is my
+  favorite…". Regent keeps it at once, with its address, does the rest of what you asked, and opens it when you want it
+  back: "pull up my favorite song", "open that website I told you to remember". He sees the whole address of the page now;
+  before, it was cut off after 48 letters.
+- **Regent learns without asking you.** In one week 58 memories waited for a yes, 53 of them only because he had looked at
+  the screen. Now a question comes only when *you* asked him to remember something and it holds something risky, such as
+  a long number, a command or an order. What he picks up himself is kept as a note or left out
+  ([ADR-051](../adr/ADR-051-outside-text-cannot-act-for-the-owner.md)).
+- **Roblox Studio is among the connectors.** It uses Roblox's own server, which comes with Studio, so there is nothing to
+  download: turn on "Enable Studio as MCP server" there, then Settings, Connectors, Roblox Studio. Regent reads and
+  writes scripts, builds, looks at the result and play-tests it. In Auto mode building asks nothing. Code that reaches
+  the web, saved player data, purchases or a stranger's module asks once Regent has read something from outside.
+  Anything that can spend Robux or change a live game asks a person every time, and so does a report to Roblox. Tried
+  with a real Studio: 49 tools, a hut built in an empty place and seen, about 0.2 seconds a step. The connection stays
+  open between steps, because Studio takes up to three seconds to find a new one.
+- **Regent sees the pictures his connectors make,** such as Blender's or Studio's view of the scene. They came as a
+  megabyte of letters that was cut off. For models that can see.
+- **When a connector's tool fails, Regent reads why.** All he got was "the tool reported an error", so he could only guess
+  what was wrong with a script.
+- **A connector whose program is closed says so.** It stood there as connected with no tools, and a call said that "the
+  tool changed".
+- **Helpers on other models.** "Make three subagents: one on GPT, one on Claude, one on GLM", or the same question to each
+  of them. Without a wish they use the chat's model, as before. When another model had to stand in, the answer says so.
+  Only in your own chats, not from chat platforms.
+- **"Connect Notion for me."** Regent shows you a card with what he would connect, and does it after your yes, also in Auto
+  mode only then. You sign in on the service's own page. He can only choose from Regent's own list, never an address from
+  a web page. In the App and in terminal chats
+  ([ADR-060](../adr/ADR-060-regent-connects-services-and-never-sees-a-key.md)).
+- **A key you type is taken out before the AI model reads your message.** The model gets a number for it. That also goes for
+  a key you paste with no other word, and for one you type as the answer to Regent's question. Saving or deleting a key
+  shows a card, which says how the key begins and how long it is. Regent can miss a key of an unusual kind, so Settings,
+  API keys, stays the safest place.
+- **50 more ready-made connectors, 125 in all,** ten each for productivity, game development, software, automation, and
+  video, VFX and 3D: Evernote, WordPress.com, Meshy, Cloudflare, Chrome DevTools, Apify, Cinema 4D, Frame.io and others.
+  [The whole list with their tools](../CONNECTORS.md). Each of the 125 was tried on December 31 as far as it goes without
+  an account: 11 connect at once, 77 hand out their sign-in page, and the other 37 say what they need from you.
+- **Calendly, Epidemic Sound, Firecrawl and Figma can be connected.** The first two refused Regent's way back from the
+  sign-in. Firecrawl needs no sign-in at all. Figma lets only programs it has approved use its online connector, so the
+  entry uses the one in Figma's desktop app.
+- **The browser of a connector stays open between steps.** Playwright was started anew for every call and had lost the page
+  by the next one. Now a step takes 0.05 seconds instead of about one. It closes after 15 minutes without a call.
+- **In a terminal chat, a card says why Regent asks** and what a yes means, as it does in the App.
+- **Links with an apostrophe or a space in them open.** An address such as `...?search_query=Don%27t` was called no website.
+  Windows now gets the address without a command line in between, which is also safer.
+- **"Play my favorite song" is no longer answered with "What files did you want me to create?"** When Regent said he would
+  do something and did nothing, his reminder spoke of files whatever you had asked for.
+
 ## 2026-12-30 — Auto mode asks less, and past projects open
 
-In the version after 0.2.0. All of it from the log of one call through Regent anywhere.
+In 0.2.1. All of it from the log of one call through Regent anywhere.
 
 - **One yes for one piece of work in Blender.** A single dragon asked eleven times in five minutes, though each card said
   that a yes counts for more of the same. It didn't: every step is other code. Now it does, until Regent reads something

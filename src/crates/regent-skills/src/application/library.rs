@@ -10,14 +10,14 @@ use crate::infra::bundled::{BUNDLED_RAW, BundledSkill, lookup};
 use std::sync::Arc;
 
 /// Index lines rendered before the MRU cap kicks in (SPL §3.4). Chosen so
-/// today's library (29 bundled skills) renders in full; only growth past this pays
+/// the bundled skills and a first one of your own render in full; only growth past this pays
 /// the "…and K more" line.
 ///
 /// Public because the index is a Tier-1 prompt segment and the deacon's
 /// Tier-1 ceiling is the sum of its stores' worst cases: this and
 /// [`SKILLS_INDEX_HOOK_BYTES`] ARE the index's worst case, so the deacon
 /// derives its share from them instead of copying a number that then drifts.
-pub const SKILLS_INDEX_MAX: usize = 33;
+pub const SKILLS_INDEX_MAX: usize = 34;
 
 /// Description BYTES kept per index line before the hook is elided. The full
 /// description still arrives with the body via `skill_view`, so this is a

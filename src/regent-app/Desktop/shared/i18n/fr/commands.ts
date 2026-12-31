@@ -30,6 +30,7 @@ export const commands = {
       insights: 'Tout ce que Regent a utilisé, et pour quoi',
       usage: 'Tokens et prix : cette discussion, aujourd’hui, 7 jours',
       context: 'À quel point cette discussion est remplie, et par quoi',
+      compact: 'Résumer la partie ancienne de cette discussion',
       gatekeeper: 'Si Jev est activé et fonctionne bien',
       why: 'La dernière décision de Jev et sa raison',
       kanban: 'Voir et gérer le tableau',

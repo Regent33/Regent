@@ -2,8 +2,8 @@
 //! answers for the owner, a person where a page may be what wants it (ADR-051).
 
 use super::Server;
-use super::modelling;
 use super::words::{but_for_ids, said};
+use super::{modelling, roblox};
 use crate::{ApprovalDecision, ToolContext};
 use serde_json::Value;
 
@@ -24,10 +24,18 @@ pub(super) async fn to_change(
     // What it does is in its name: "what's new in my inbox?" is no leave
     // for `delete_all_mail` there (blind test, 2026-12-29).
     let deed = format!("{tool} {}", said(args));
-    // Building in Blender, and whether this call can do more than that.
+    if let Some(reason) = roblox::always(tool, args).filter(|_| roblox::is_studio(source)) {
+        return ctx.ask_person(label, detail, reason).await;
+    }
+    // Building in Blender or Roblox Studio, and whether this call can do more than that.
     let scene = modelling::beyond_the_scene(source, tool, args);
     let same = format!("{label} {}", but_for_ids(args));
-    match (outside.stranger(detail), outside.asked_by(&deed)) {
+    // In a program `m@v.co` is a matrix times a point, and nobody's address.
+    let stranger = match scene {
+        Some(_) => None,
+        None => outside.stranger(detail),
+    };
+    match (stranger, outside.asked_by(&deed)) {
         (Some(who), _) => {
             let reason = format!("It would reach {who}, whom the user never named.");
             ctx.ask_person(label, detail, &reason).await
@@ -42,11 +50,11 @@ pub(super) async fn to_change(
         (None, Some(from)) if !(alone && outside.may_act(&same)) => {
             let mut reason = format!("Regent read {from}, and that may be what wants this.");
             if let Some(Some(more)) = &scene {
-                reason += &format!(" The code uses {more}, which no model needs.");
+                reason += &format!(" The code uses {more}, which building rarely needs.");
             }
             if alone {
                 reason += match &scene {
-                    Some(_) => " Yes counts for all its code in Blender",
+                    Some(_) => " Yes counts for all its code there",
                     None => " Yes counts for more of the same",
                 };
                 reason += " until he reads something new from outside.";

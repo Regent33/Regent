@@ -31,6 +31,16 @@ impl SessionManager {
         Ok(self.store.list_tasks(DEACON_BOARD, status)?)
     }
 
+    /// What was put away, the latest first.
+    pub fn kanban_archived(&self) -> Result<Vec<KanbanTaskRow>, DeaconError> {
+        Ok(self.store.archived_cards(DEACON_BOARD)?)
+    }
+
+    /// Puts a card into the archive, or back. False while an agent works on it.
+    pub fn kanban_archive(&self, id: &str, away: bool) -> Result<bool, DeaconError> {
+        self.moved(id, self.store.archive_card(id, away)?)
+    }
+
     pub fn kanban_show(&self, id: &str) -> Result<Option<KanbanTaskRow>, DeaconError> {
         Ok(self.store.find_task(id)?)
     }

@@ -1,15 +1,10 @@
 'use client';
-// The board as the engine has it (`kanban.*`), and what can be done with a card.
-// Another Regent window or the terminal may move cards too, through an engine of
-// its own: the board is read again every moment, and at once after our own steps.
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AGENTS_REFRESH_MS } from '@/app/config/refresh';
+// The board (`useCards`), and what can be done with a card (`kanban.*`).
+import { useCallback, useState } from 'react';
 import { t } from '@/shared/i18n/t';
-import { deaconRequest, deaconRequestRetry, isTauri } from '@/shared/infrastructure/rpc/client';
-import { recall, remember } from '@/shared/infrastructure/rpc/remembered';
-import { watchQuery } from '@/shared/infrastructure/rpc/watchQuery';
-import { subscribe } from '@/shared/state/deaconBus';
-import { type Card, type Column, type Step, readCards, stepsTo } from '../domain/cards';
+import { deaconRequest } from '@/shared/infrastructure/rpc/client';
+import { type Card, type Column, type Step, stepsTo } from '../domain/cards';
+import { useCards } from './useCards';
 
 export interface NewCard {
   readonly title: string;
@@ -27,7 +22,7 @@ export interface Board {
   /** Something worth knowing about the last step. */
   readonly note?: string;
   add(card: NewCard): Promise<boolean>;
-  act(verb: 'start' | 'stop' | 'accept' | 'remove', id: string): Promise<boolean>;
+  act(verb: 'start' | 'stop' | 'accept' | 'remove' | 'unarchive', id: string): Promise<boolean>;
   assign(id: string, worker: string): Promise<boolean>;
   /** Corrects what a card asks for. */
   edit(id: string, title: string, body: string): Promise<boolean>;
@@ -36,58 +31,41 @@ export interface Board {
   tell(id: string, words: string): Promise<boolean>;
   /** Takes these off the board for good. One an agent works on stays. */
   clear(ids: readonly string[]): Promise<boolean>;
+  /** Puts these away, to be put back whenever somebody likes. */
+  archive(ids: readonly string[]): Promise<boolean>;
+  /** Those that were just put away, until the next step. */
+  readonly lately: readonly string[];
+  /** Puts all of those back. */
+  undo(): void;
   /** Puts a card into a column, on the screen at once. */
   put(card: Card, column: Column): Promise<boolean>;
 }
 
-const same = (a: readonly Card[], b: readonly Card[]) => JSON.stringify(a) === JSON.stringify(b);
-
 export function useBoard(): Board {
-  const [before] = useState(() => recall('kanban.list', {})?.value);
-  const [cards, setCards] = useState<readonly Card[]>(() => readCards(before));
-  const [loading, setLoading] = useState(before === undefined);
-  const [readError, setReadError] = useState<string>();
+  const { cards, setCards, loading, error: readError, refresh } = useCards();
   const [stepError, setStepError] = useState<string>();
   const [note, setNote] = useState<string>();
-  const feed = useRef<{ refresh: () => void }>(undefined);
-
-  useEffect(() => {
-    if (!isTauri()) return setLoading(false);
-    const query = watchQuery(
-      () => deaconRequestRetry('kanban.list', {}),
-      (result) => {
-        setLoading(false);
-        setReadError(result.ok ? undefined : result.error.message);
-        if (!result.ok) return;
-        remember('kanban.list', {}, result.value);
-        const read = readCards(result.value);
-        setCards((now) => (same(now, read) ? now : read));
-      },
-      (refresh) => subscribe({ method: 'kanban.changed' }, refresh),
-      AGENTS_REFRESH_MS,
-    );
-    feed.current = query;
-    return query.close;
-  }, []);
+  const [lately, setLately] = useState<readonly string[]>([]);
 
   /** Does the steps one after another; stops at the first that can't be done. */
   const take = useCallback(async (steps: readonly Step[]): Promise<Record<string, unknown> | undefined> => {
     setStepError(undefined);
     setNote(undefined);
+    setLately([]);
     let answer: Record<string, unknown> = {};
     for (const [method, params] of steps) {
       const result = await deaconRequest<Record<string, unknown>>(method, params);
       const value = result.ok ? (Object(result.value) as Record<string, unknown>) : {};
       if (!result.ok || value.ok === false || value.claimed === false) {
         setStepError(result.ok ? t().board.cantNow : result.error.message);
-        feed.current?.refresh();
+        refresh();
         return undefined;
       }
       answer = value;
     }
-    feed.current?.refresh();
+    refresh();
     return answer;
-  }, []);
+  }, [refresh]);
   const did = useCallback(async (steps: readonly Step[]) => (await take(steps)) !== undefined, [take]);
 
   const put = useCallback(
@@ -97,24 +75,37 @@ export function useBoard(): Board {
       setCards((now) => now.map((one) => (one.id === card.id ? { ...one, status: column } : one)));
       return did(steps);
     },
-    [did],
+    [did, setCards],
   );
 
-  const clear = useCallback(async (ids: readonly string[]) => {
-    setStepError(undefined);
-    setCards((now) => now.filter((card) => card.running || !ids.includes(card.id)));
-    let stayed = 0;
-    for (const id of ids) {
-      const gone = await deaconRequest<{ ok?: boolean }>('kanban.remove', { id });
-      if (!gone.ok || gone.value.ok === false) stayed += 1;
-    }
-    feed.current?.refresh();
-    if (stayed > 0) setStepError(t().board.kanban.pick.stayed(stayed));
-    return stayed === 0;
-  }, []);
+  /** The same for each of these; returns those it was done to. One an agent works on stays. */
+  const each = useCallback(
+    async (method: string, ids: readonly string[]) => {
+      setStepError(undefined);
+      setLately([]);
+      setCards((now) => now.filter((card) => card.running || !ids.includes(card.id)));
+      const done: string[] = [];
+      for (const id of ids) {
+        const gone = await deaconRequest<{ ok?: boolean }>(method, { id });
+        if (gone.ok && gone.value.ok !== false) done.push(id);
+      }
+      refresh();
+      const stayed = ids.length - done.length;
+      if (stayed > 0) setStepError(t().board.kanban.pick.stayed(stayed));
+      return done;
+    },
+    [refresh, setCards],
+  );
 
   return {
-    clear,
+    clear: async (ids) => (await each('kanban.remove', ids)).length === ids.length,
+    archive: async (ids) => {
+      const done = await each('kanban.archive', ids);
+      setLately(done);
+      return done.length === ids.length;
+    },
+    lately,
+    undo: () => void each('kanban.unarchive', lately),
     cards,
     loading,
     error: stepError ?? readError,
