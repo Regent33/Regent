@@ -11,6 +11,12 @@ mod modelling;
 mod offered;
 mod own_app;
 mod paid;
+mod picture;
+mod roblox;
+#[cfg(test)]
+#[path = "tests/roblox_live.rs"]
+mod roblox_live;
+pub use roblox::studio as roblox_studio;
 mod wire;
 mod words;
 use crate::{ApprovalDecision, ToolCatalog, ToolContext, ToolExecutor};
@@ -80,6 +86,7 @@ impl Connector {
             }
             self.check(ctx)?;
         } else if !self.source.without_asking
+            && !self.shows_own_work(&args)
             && says_much(ctx, &args)
             && !ctx.outside().may_act(&label)
         {
@@ -98,18 +105,30 @@ impl Connector {
         }
         // A card may stay up as long as it does: only the service has a limit.
         // Some make the picture before they answer.
-        let limit = Duration::from_secs(if paid.is_some() { 240 } else { 60 });
+        let long = paid.is_some() || roblox::is_studio(&self.source);
+        let limit = Duration::from_secs(if long { 240 } else { 60 });
         tokio::time::timeout(limit, self.ask(args, ctx))
             .await
             .unwrap_or_else(|_| Err("MCP tool timed out.".to_owned()))
     }
 
     async fn ask(&self, args: Value, ctx: &ToolContext) -> Result<String, String> {
-        let mut wire = Wire::open(&self.home, &self.name, &self.source).await?;
+        let mut held = roblox::held(&self.source).await;
+        let before = held.as_mut().and_then(|slot| slot.take());
+        let mut wire = match before.and_then(Wire::again) {
+            Some(wire) => wire,
+            None => {
+                let mut wire = Wire::open(&self.home, &self.name, &self.source).await?;
+                if held.is_some() {
+                    roblox::found(&mut wire).await?;
+                }
+                wire
+            }
+        };
         // Recheck a live schema, in particular changed annotations, before a
         // write could be made using an old read-only approval decision.
         let result = async {
-            let (offered, _) = catalog::list(&mut wire, &self.name).await?;
+            let (offered, _) = catalog::list(&mut wire, &self.name, &self.source).await?;
             if offered.get(&self.tool) != Some(&self.schema) {
                 return Err("The connector's tool changed. Reconnect before using it.".to_owned());
             }
@@ -122,11 +141,13 @@ impl Connector {
             .await
         }
         .await;
-        wire.close().await;
-        let reply = result?;
-        if reply["isError"] == true {
-            return Err("The MCP tool reported an error.".into());
+        match (held, &result) {
+            (Some(mut slot), Ok(reply)) if !roblox::lost(reply) => *slot = Some(wire),
+            _ => wire.close().await,
         }
+        let mut reply = result?;
+        let own = own_app::shows_own_work(&self.source, &self.tool, &Value::Null);
+        let shown = picture::show(&mut reply["content"], own, ctx);
         let data =
             json!({"content":reply["content"],"structuredContent":reply["structuredContent"]});
         let text = data.to_string();
@@ -135,7 +156,21 @@ impl Connector {
         if regent_kernel::threat::first_detect_marker(&text).is_some() {
             return Err("Potential instructions in the connector result were withheld.".into());
         }
-        Ok(json!({"untrusted_external_data":data}).to_string())
+        if reply["isError"] == true {
+            // What was wrong with the script it was given: without that, all he
+            // could do was guess.
+            let parts = reply["content"].as_array().into_iter().flatten();
+            let said: Vec<&str> = parts.filter_map(|part| part["text"].as_str()).collect();
+            let said: String = said.join("\n").chars().take(1500).collect();
+            let said = regent_kernel::redact_secrets(&said);
+            return Err(format!("The connector's tool reported an error: {said}"));
+        }
+        let mut result = json!({"untrusted_external_data":data});
+        if shown {
+            // What marks a result that has a picture beside it (`prefetch::apart`).
+            result["text_on_screen"] = "".into();
+        }
+        Ok(result.to_string())
     }
 }
 

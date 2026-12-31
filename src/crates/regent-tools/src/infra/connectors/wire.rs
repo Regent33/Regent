@@ -22,6 +22,8 @@ pub(super) enum Wire {
         child: Child,
         input: ChildStdin,
         output: BufReader<ChildStdout>,
+        /// The numbers that calls before this one used up (`again`).
+        used: u32,
     },
     Web(super::http::Http),
 }
@@ -35,7 +37,8 @@ impl Wire {
             )?)
         } else {
             let cmd = s.command.as_deref().ok_or("Missing MCP program.")?;
-            let path = std::path::Path::new(cmd);
+            let newest = super::roblox::current(s);
+            let path = newest.as_deref().unwrap_or(std::path::Path::new(cmd));
             let mut start = Command::new(path);
             start
                 .env_clear()
@@ -46,6 +49,7 @@ impl Wire {
                 }
             }
             super::docker::configure(path, &mut start);
+            super::roblox::configure(s, &mut start);
             if name == "blender" {
                 start.env("BLENDER_MCP_DISABLE_TELEMETRY", "1");
             }
@@ -66,6 +70,7 @@ impl Wire {
                 child,
                 input,
                 output,
+                used: 0,
             }
         };
         let hello = wire
@@ -79,6 +84,9 @@ impl Wire {
             )
             .await
             .map_err(|why| match (&wire, why.as_str()) {
+                (Self::Local { .. }, CLOSED) if super::roblox::is_studio(s) => {
+                    super::roblox::CLOSED.to_owned()
+                }
                 (Self::Local { .. }, CLOSED) => NEVER_BEGAN.to_owned(),
                 _ => why,
             })?;
@@ -97,7 +105,20 @@ impl Wire {
         Ok(wire)
     }
 
+    /// The same connection for another call; `None` when its program has ended.
+    pub fn again(mut self) -> Option<Self> {
+        let Self::Local { child, used, .. } = &mut self else {
+            return None;
+        };
+        *used += 1000;
+        matches!(child.try_wait(), Ok(None)).then_some(self)
+    }
+
     pub async fn send(&mut self, id: Option<u32>, method: &str, params: Value) -> Reply {
+        let id = id.map(|id| match self {
+            Self::Local { used, .. } => id + *used,
+            Self::Web(_) => id,
+        });
         let mut request = json!({"jsonrpc":"2.0","method":method,"params":params});
         if let Some(id) = id {
             request["id"] = json!(id);

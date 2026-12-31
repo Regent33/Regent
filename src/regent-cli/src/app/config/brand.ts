@@ -5,7 +5,7 @@ import { toolWords } from "@shared/utils/toolWords.ts";
 
 export const BRAND = {
   name: "Regent .✦ ",
-  version: "0.2.0",
+  version: "0.2.1",
   tagline: "a personal AI agent",
 } as const;
 

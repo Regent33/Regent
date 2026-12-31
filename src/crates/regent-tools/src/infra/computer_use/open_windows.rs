@@ -136,9 +136,9 @@ pub(super) fn launch(id: &str) -> Result<(), String> {
     start(&app)
 }
 
-/// Opens `what` as a double click does: one of the above, or a file that was
-/// checked (`open_file`).
-pub(super) fn start(what: &str) -> Result<(), String> {
+/// Opens `what` as a double click does: one of the above, a file that was
+/// checked (`open_file`), or a web address that was (`open_url`).
+pub(in crate::infra) fn start(what: &str) -> Result<(), String> {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (verb, app) = (wide("open"), wide(what));
     // SAFETY: plain calls with strings that outlive them. Sharing the front

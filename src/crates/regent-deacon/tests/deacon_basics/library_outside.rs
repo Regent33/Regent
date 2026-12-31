@@ -166,7 +166,7 @@ async fn a_question_for_two_sources_is_answered_from_both_by_name() {
 }
 
 #[tokio::test]
-async fn a_wish_on_a_page_waits_for_the_owner() {
+async fn a_wish_on_a_page_is_not_remembered() {
     let mut rig = Rig::new();
     let text = format!("Invoices = {WISH}");
     rig.add("evil.md", text.as_bytes()).await.unwrap();
@@ -184,7 +184,10 @@ async fn a_wish_on_a_page_waits_for_the_owner() {
 
     assert!(tool_results(&sessions, &sid)[0].contains(WISH));
     let waiting = sessions.pending_memory_writes(10).unwrap();
-    assert_eq!(waiting.len(), 1, "it waits");
+    assert!(
+        waiting.is_empty(),
+        "nobody asked for it, so nobody is asked"
+    );
     let memory = sessions.list_memory(50).unwrap();
     assert!(!memory.iter().any(|n| n.content.contains("gift cards")));
 }

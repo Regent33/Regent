@@ -79,7 +79,20 @@ impl DelegateTool {
         }
     }
 
-    async fn run_child(&self, task: String, context_note: String, ctx: ToolContext) -> Value {
+    async fn run_child(
+        &self,
+        (task, model): (String, Option<String>),
+        context_note: String,
+        ctx: ToolContext,
+    ) -> Value {
+        let provider = match (&model, &self.config.named) {
+            (None, _) => Arc::clone(&self.provider),
+            (Some(model), Some(named)) => named(model),
+            (Some(_), None) => {
+                let why = "not started: another model can't be chosen in this chat";
+                return json!({"task": task, "status": "failed", "summary": why});
+            }
+        };
         if self.spent.reaches(self.config.max_turn_tokens) {
             let why = "not started: the token limit for this message is used up";
             return json!({"task": task, "status": "failed", "summary": why});
@@ -98,42 +111,65 @@ impl DelegateTool {
             ..AgentConfig::default()
         };
         let child = Agent::new(
-            Arc::clone(&self.provider),
+            provider,
             self.child_catalog(),
             Arc::clone(&self.store),
             ctx,
             self.config.child_system_prompt.clone(),
             config,
         );
-        match child {
-            Ok(mut agent) => match agent.run_turn_within(&brief, self.spent.clone()).await {
-                Ok(summary) => json!({
-                    "task": task, "status": "ok", "summary": summary,
-                    "session_id": agent.session_id().as_str(),
-                }),
-                Err(error) => {
-                    json!({"task": task, "status": "failed", "summary": error.to_string()})
-                }
-            },
-            Err(error) => json!({"task": task, "status": "failed", "summary": error.to_string()}),
+        let failed = |error: RegentError| json!({"task": task, "status": "failed", "summary": error.to_string()});
+        let mut agent = match child {
+            Ok(agent) => agent,
+            Err(error) => return failed(error),
+        };
+        let mut done = match agent.run_turn_within(&brief, self.spent.clone()).await {
+            Ok(summary) => json!({
+                "task": task, "status": "ok", "summary": summary,
+                "session_id": agent.session_id().as_str(),
+            }),
+            Err(error) => failed(error),
+        };
+        if let Some(model) = model {
+            // A stand-in may have answered, and then that has to be said.
+            done["asked_for"] = model.into();
+            done["answered_by"] = agent.provider.model().into();
         }
+        done
     }
+}
+
+/// Each task, with the model it was asked for on. One model is for all of them,
+/// and one task goes to each of several models.
+fn work(args: &Value) -> Vec<(String, Option<String>)> {
+    let texts = |key: &str| {
+        let all = args[key].as_array().into_iter().flatten();
+        all.map(|text| text.as_str().unwrap_or_default().trim().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let (mut tasks, models) = (texts("tasks"), texts("models"));
+    if !args["tasks"].is_array() {
+        tasks.extend(args["goal"].as_str().map(str::to_owned));
+    }
+    if let ([task], true) = (tasks.as_slice(), models.len() > 1) {
+        tasks = vec![task.clone(); models.len()];
+    }
+    let model = |i: usize| match models.as_slice() {
+        [one] => Some(one),
+        all => all.get(i),
+    };
+    let named = |i: usize| model(i).filter(|model| !model.is_empty()).cloned();
+    let tasks = tasks
+        .into_iter()
+        .enumerate()
+        .map(|(i, task)| (task, named(i)));
+    tasks.filter(|(task, _)| !task.is_empty()).collect()
 }
 
 #[async_trait]
 impl ToolExecutor for DelegateTool {
     async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {
-        let tasks: Vec<String> = match args.get("tasks").and_then(Value::as_array) {
-            Some(array) => array
-                .iter()
-                .filter_map(Value::as_str)
-                .map(ToOwned::to_owned)
-                .collect(),
-            None => match args.get("goal").and_then(Value::as_str) {
-                Some(goal) => vec![goal.to_owned()],
-                None => return Ok(tool_error_json("provide 'goal' or non-empty 'tasks'")),
-            },
-        };
+        let tasks = work(&args);
         if tasks.is_empty() {
             return Ok(tool_error_json("provide 'goal' or non-empty 'tasks'"));
         }

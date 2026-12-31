@@ -4,6 +4,7 @@
 //! "read a connector" (owner, 2026-12-29).
 
 use super::Server;
+use super::roblox::{from_others, is_studio};
 use serde_json::Value;
 use std::path::Path;
 
@@ -37,8 +38,11 @@ pub(super) fn shows_own_work(server: &Server, tool: &str, args: &Value) -> bool 
     let words = tool.to_lowercase();
     let mut words = words.split(|c: char| !c.is_alphanumeric());
     server.url.is_none()
-        && program.any(is_one)
-        && !words.any(|word| ELSEWHERE.contains(&word))
+        // Studio's `script_search` searches the owner's own scripts.
+        && match is_studio(server) {
+            true => !from_others(tool),
+            false => program.any(is_one) && !words.any(|word| ELSEWHERE.contains(&word)),
+        }
         && !args.to_string().contains("://")
 }
 

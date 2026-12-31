@@ -7,8 +7,8 @@ import { browse, lookup, setupDraft, savedBrand } from '../domain/connectorCatal
 import { McpCatalogView } from './McpCatalogView';
 
 test('catalog has one local product mark per connector and all setup routes', () => {
-  expect(new Set(presets.map(p => p.id)).size).toBe(74);
-  expect(presets).toHaveLength(74);
+  expect(new Set(presets.map(p => p.id)).size).toBe(75);
+  expect(presets).toHaveLength(75);
   for (const p of presets) {
     expect(p.icon).toMatch(/^[a-z0-9-]+\.(png|svg)$/);
     expect(existsSync(fileURLToPath(new URL('../../../public/connectors/' + p.icon, import.meta.url)))).toBe(true);
@@ -30,6 +30,7 @@ test('search handles multi-word labels, aliases and categories together', () => 
   expect(ids('google', 'payments')).toEqual([]);
   expect(ids('resolve mcp')).toEqual(['davinci-resolve']);
   expect(ids('aws')).toEqual(['aws']);
+  expect(ids('roblox')).toEqual(['roblox-studio']);
   expect(ids('', 'media')).toHaveLength(18);
   expect(ids('kling')).toEqual(['kling', 'kling-china']);
   expect(ids('music')).toContain('epidemic-sound');

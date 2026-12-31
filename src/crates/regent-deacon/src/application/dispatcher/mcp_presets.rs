@@ -20,6 +20,7 @@ fn local(id: &str) -> Option<(std::path::PathBuf, Vec<String>)> {
     use std::{env::var_os, path::PathBuf};
     let root = |key: &str| var_os(key).map(PathBuf::from).filter(|p| p.is_absolute());
     let (exe, args) = match id {
+        "roblox-studio" => (regent_tools::infra::connectors::roblox_studio()?, vec![]),
         "docker" if cfg!(windows) => (
             regent_tools::infra::connectors::docker_plugin()?,
             vec!["gateway".into(), "run".into()],
