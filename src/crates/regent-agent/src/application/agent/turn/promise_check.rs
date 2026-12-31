@@ -56,20 +56,21 @@ pub(super) fn promises_action(content: &str) -> bool {
 }
 
 /// Request-local, for an answer that [`denies_play`].
-pub(super) const YOU_CAN_PLAY: &str = "You can play it: call `play` now with the name of the song or \
-video, as well as you know it. It finds it on YouTube and starts it in their browser. No file and no \
-upload is needed. Don't say again that you can't.";
+pub(super) const YOU_CAN_PLAY: &str = "They only want its page on YouTube opened in their own browser, \
+and `play` does that: you stream and copy nothing, YouTube shows it to them as it does to any visitor. \
+Call `play` now with the name of the song or video, as well as you know it. Don't ask for a file, \
+unless they spoke of a file of their own.";
 
 /// "I can't stream that. If you upload your copy, I can play it": said seven
 /// times with `play` at hand, also after a tool's answer had named it (owner,
-/// 2026-12-30).
+/// 2026-12-30). Asking for the file is that same no.
 pub(super) fn denies_play(content: &str) -> bool {
     let said = content.to_lowercase().replace('\u{2019}', "'");
     let any = |words: &[&str]| words.iter().any(|word| said.contains(word));
     said.chars().count() <= PROMISE_MAX_CHARS
-        && any(&["can't", "cannot", "can not"])
         && said.contains("play")
-        && any(&["upload", "audio file", "your copy", "youtube"])
+        && (any(&["you upload", "audio file", "your copy", "music library"])
+            || any(&["can't", "cannot", "can not"]) && any(&["youtube", "copyright", "upload"]))
 }
 
 #[cfg(test)]
@@ -88,6 +89,14 @@ mod tests {
              but I can play a copy you upload here.",
             "Sorry, Rainer, I can\u{2019}t start it on YouTube. If you have the audio file, I can play \
              that for you.",
+            // The next morning, with the retry in place.
+            "You mean the soul-blues rework of \u{201c}Don\u{2019}t Matter.\u{201d} I can play it if you \
+             upload your copy or share it from a connected music library.",
+            "Sorry for the runaround, Rainer. I can\u{2019}t use the play tool to pull up copyrighted \
+             music from YouTube. If you have the track in a connected music library, I can play it \
+             from there.",
+            "I couldn\u{2019}t find \u{201c}Hi Team\u{201d} in your library, Rainer. If you attach the audio \
+             file here, I can play it.",
         ] {
             assert!(denies_play(said), "{said}");
         }
@@ -95,6 +104,8 @@ mod tests {
             "Playing Don't Matter.",
             "I can't find that file.",
             "I can't play chess that well, but I'll try.",
+            "I uploaded the report to your site.",
+            "I opened the page. The video plays on YouTube.",
         ] {
             assert!(!denies_play(said), "{said}");
         }

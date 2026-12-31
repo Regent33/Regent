@@ -24,6 +24,47 @@ const SLOW: &[&str] = &[
     "voice.test",
 ];
 
+/// Requests that carry somebody's words on to a model, and where they are.
+const WORDS_IN: &[&str] = &[
+    "answer", "body", "brief", "feedback", "goal", "prompt", "question", "task", "text", "title",
+    "words",
+];
+const TO_A_MODEL: &[&str] = &[
+    "approval.respond",
+    "code.plan",
+    "code.start",
+    "job.steer",
+    "kanban.create",
+    "kanban.edit",
+    "kanban.tell",
+    "mom.run",
+    "prompt.submit",
+    "question.respond",
+    "session.aside",
+    "session.steer",
+    "turn.ahead",
+    "turn.head_start",
+    "turn.instant",
+    "turn.record",
+];
+
+/// A key the owner typed is taken out here, the one way in for every client,
+/// before a chat, a log or a model has it.
+pub(super) fn without_keys(method: &str, params: &mut Value) {
+    fn each(words: &mut Value) {
+        match words {
+            Value::String(text) => *text = regent_tools::infra::key_tool::keep_keys_back(text),
+            Value::Array(all) => all.iter_mut().for_each(each),
+            Value::Object(all) => all.values_mut().for_each(each),
+            _ => {}
+        }
+    }
+    if TO_A_MODEL.contains(&method) {
+        let fields = WORDS_IN.iter();
+        fields.for_each(|field| params.get_mut(*field).into_iter().for_each(each));
+    }
+}
+
 impl Dispatcher {
     /// One line from a client. One that can't be read is answered too, or the
     /// client waits for ever: half an emoji in a message was enough.
@@ -53,5 +94,41 @@ impl Dispatcher {
         }
         let this = Arc::clone(self);
         tokio::spawn(async move { this.handle(req).await });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Regent asks "What is your key?", and that is where people type it.
+    #[test]
+    fn a_key_is_kept_back_wherever_it_is_typed() {
+        let key = "ntn_a1b2c3d4e5f6g7h8i9j0";
+        let words = format!("it is {key}");
+        for (method, params) in [
+            ("prompt.submit", json!({"session_id": "s", "text": words})),
+            (
+                "question.respond",
+                json!({"session_id": "s", "answer": {"questionnaire_id": "q",
+                    "answers": [["one", {"kind": "text", "text": words}]]}}),
+            ),
+            (
+                "approval.respond",
+                json!({"session_id": "s", "approved": false, "feedback": words}),
+            ),
+            ("kanban.create", json!({"title": words, "body": words})),
+        ] {
+            let mut kept = params.clone();
+            without_keys(method, &mut kept);
+            assert!(!kept.to_string().contains(key), "{method}: {kept}");
+            assert!(kept.to_string().contains("Regent kept it"), "{method}");
+        }
+        // Settings are where a key belongs.
+        let mut saved = json!({"key": "TAVILY_API_KEY", "value": key, "text": key});
+        without_keys("env.set", &mut saved);
+        assert_eq!(saved["value"], key);
+        assert_eq!(saved["text"], key);
     }
 }

@@ -106,12 +106,25 @@ fn a_page_can_not_flood_the_list() {
 fn a_note_comes_back_as_something_read_and_is_never_in_the_prompt() {
     let home = home();
     home.held
-        .note("The ferry leaves at nine", "a web page")
+        .note("The ferry leaves at nine", "a web page", false)
         .unwrap();
     let found = GraphMemory::render_recall(&home.graph.retrieve("ferry", 5).unwrap());
     assert!(found.contains("| web_content |"), "{found}");
     assert!(!home.graph.render_prompt_block().unwrap().contains("ferry"));
     assert!(home.graph.entries(MemoryTarget::Memory).unwrap().is_empty());
+}
+
+/// "Remember this website" is no wish for three months.
+#[test]
+fn what_they_asked_to_remember_is_not_forgotten() {
+    for for_good in [true, false] {
+        let home = home();
+        let site = "Favorite website: Hacker News, https://news.ycombinator.com";
+        home.held.note(site, "the screen", for_good).unwrap();
+        let found = home.graph.retrieve("my favorite website", 5).unwrap();
+        assert_eq!(found[0].node.content, site);
+        assert_eq!(found[0].node.ttl_expires_at.is_none(), for_good);
+    }
 }
 
 /// The owner pressed Approve and the note came back on the list, again and

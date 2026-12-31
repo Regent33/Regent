@@ -14,7 +14,7 @@ pub fn contains_masked_secret(text: &str) -> bool {
 
 /// Whether what precedes a `***` makes it a masked value.
 fn masks_a_secret(before: &str) -> bool {
-    use crate::redact::{AUTH_SCHEMES, SECRET_PREFIXES, is_credential_key};
+    use crate::redact_names::{AUTH_SCHEMES, SECRET_PREFIXES, is_credential_key};
     if SECRET_PREFIXES.iter().any(|p| before.ends_with(p)) {
         return true;
     }

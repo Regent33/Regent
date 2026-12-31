@@ -10,9 +10,21 @@ pub(super) const MAX: usize = 1024 * 1024;
 const VERSION: &str = "2025-11-25";
 const INVALID: &str = "The connector returned an invalid MCP response.";
 const CLOSED: &str = "The connector stopped responding.";
+pub(super) const REFUSED: &str = "The connector refused the MCP request.";
 /// A program that ends before its first answer nearly always misses one of these.
 const NEVER_BEGAN: &str = "The program ended before it answered. It may need its key first, or another program \
     that isn't open, such as Docker Desktop.";
+/// Where Perforce's program finds the owner's server, and the ticket of their
+/// sign-in there. Never its password (`P4PASSWD`).
+const PERFORCE: &[&str] = &[
+    "HOME",
+    "P4CLIENT",
+    "P4CONFIG",
+    "P4PORT",
+    "P4TICKETS",
+    "P4USER",
+    "USERPROFILE",
+];
 type Reply = Result<Value, String>;
 
 // One per open connector, so a box would save nothing.
@@ -22,6 +34,8 @@ pub(super) enum Wire {
         child: Child,
         input: ChildStdin,
         output: BufReader<ChildStdout>,
+        /// The numbers that calls before this one used up (`again`).
+        used: u32,
     },
     Web(super::http::Http),
 }
@@ -35,17 +49,24 @@ impl Wire {
             )?)
         } else {
             let cmd = s.command.as_deref().ok_or("Missing MCP program.")?;
-            let path = std::path::Path::new(cmd);
+            let newest = super::roblox::current(s);
+            let path = newest.as_deref().unwrap_or(std::path::Path::new(cmd));
             let mut start = Command::new(path);
             start
                 .env_clear()
                 .current_dir(path.parent().ok_or("Expected an executable file.")?);
-            for key in ["SystemRoot", "WINDIR", "LANG", "TEMP", "TMP", "TMPDIR"] {
+            let perforce = path.file_stem().is_some_and(|name| name == "p4-mcp-server");
+            let more = if perforce { PERFORCE } else { &[] };
+            for key in ["SystemRoot", "WINDIR", "LANG", "TEMP", "TMP", "TMPDIR"]
+                .iter()
+                .chain(more)
+            {
                 if let Some(v) = std::env::var_os(key) {
                     start.env(key, v);
                 }
             }
             super::docker::configure(path, &mut start);
+            super::roblox::configure(s, &mut start);
             if name == "blender" {
                 start.env("BLENDER_MCP_DISABLE_TELEMETRY", "1");
             }
@@ -66,6 +87,7 @@ impl Wire {
                 child,
                 input,
                 output,
+                used: 0,
             }
         };
         let hello = wire
@@ -79,6 +101,9 @@ impl Wire {
             )
             .await
             .map_err(|why| match (&wire, why.as_str()) {
+                (Self::Local { .. }, CLOSED) if super::roblox::is_studio(s) => {
+                    super::roblox::CLOSED.to_owned()
+                }
                 (Self::Local { .. }, CLOSED) => NEVER_BEGAN.to_owned(),
                 _ => why,
             })?;
@@ -97,7 +122,20 @@ impl Wire {
         Ok(wire)
     }
 
+    /// The same connection for another call; `None` when its program has ended.
+    pub fn again(mut self) -> Option<Self> {
+        let Self::Local { child, used, .. } = &mut self else {
+            return None;
+        };
+        *used += 1000;
+        matches!(child.try_wait(), Ok(None)).then_some(self)
+    }
+
     pub async fn send(&mut self, id: Option<u32>, method: &str, params: Value) -> Reply {
+        let id = id.map(|id| match self {
+            Self::Local { used, .. } => id + *used,
+            Self::Web(_) => id,
+        });
         let mut request = json!({"jsonrpc":"2.0","method":method,"params":params});
         if let Some(id) = id {
             request["id"] = json!(id);
@@ -158,7 +196,7 @@ pub(super) fn parse(line: &[u8], id: u32) -> Result<Option<Value>, String> {
         return Err(INVALID.into());
     }
     if msg.get("error").is_some() {
-        return Err("The connector refused the MCP request.".into());
+        return Err(REFUSED.into());
     }
     if !msg["result"].is_object() {
         return Err(INVALID.into());

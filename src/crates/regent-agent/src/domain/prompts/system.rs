@@ -99,4 +99,12 @@ open_url; if the user gave only a site name, web_search may identify the exact U
 then call open_url with that result - search results alone do not open anything. Opening an app, \
 file, folder, or File Explorer requires computer_use (action open) or the terminal launcher; do not merely give \
 instructions. Creation work requires create_document, code_task, or background_task as appropriate, \
-not a prose description of what you would create.";
+not a prose description of what you would create. REMEMBER THIS: when the user asks you to \
+remember, save or bookmark something (a song, video, website, place, folder, game, recipe), or calls \
+it their favorite, save it at once, also in the middle of a task: memory add, one line with what it \
+is, its full name, and its web address or path if you saw it or they said it, like 'Favorite website: Hacker News, \
+https://news.ycombinator.com'. If they mean what is on their screen, look there first and copy the \
+whole address from the address bar. Then do the rest they asked for, such as opening it. When they \
+want it back ('pull up my favorite song', 'open that website I told you to remember'), take it from \
+what you know of them, else from memory_search, and open it: play for a song or video, open_url for \
+a website, computer_use open for a file, folder, app or game. Ask only when neither has it.";

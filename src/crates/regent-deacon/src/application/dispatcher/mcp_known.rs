@@ -1,6 +1,6 @@
 //! What the agent may know of connectors: which are connected, and which could
-//! be and what that takes. No address, no command, no key; connecting one stays
-//! the owner's. He could only say "I can't see that" (2026-12-28).
+//! be and what that takes. No address, no command, no key; connecting one takes
+//! the owner's yes (`connect_for_them`). He could only say "I can't see that" (2026-12-28).
 use super::presets;
 use regent_tools::infra::connectors::{self, Settings};
 use serde_json::{Value, json};
@@ -9,6 +9,9 @@ use std::path::Path;
 /// What a service needs from the owner before it can be connected.
 fn needs(preset: &Value) -> &'static str {
     match preset["status"].as_str() {
+        Some("available") if preset["takesKey"] == "needed" => {
+            "the key of the user's account there"
+        }
         Some("available") => "nothing",
         Some("authorization_required") if preset["registeredClient"] == true => {
             "an OAuth client of the user's own, then a sign-in"
@@ -70,8 +73,9 @@ pub(super) fn known(home: &Path, cfg: &Settings, asked: Option<&str>) -> Value {
     json!({
         "connected": connected,
         "could_be_connected": could,
-        "how": "Only the user connects one: in the App under Settings, Connectors, or in a terminal \
-                with `regent mcp catalog` and `regent mcp add <name> --preset <id>`. A connected \
+        "how": "To connect one when they want it: connectors.add{name}, with key when they gave one. \
+                They see a card and say yes. Or they do it in the App under Settings, Connectors, or \
+                in a terminal with `regent mcp add <name> --preset <id>`. A connected \
                 one's tools are called <name>__<tool>: load them with load_tools. What is \
                 switched_off the user ticks in that connector's list there; they never have to \
                 type a name. Until then the \
