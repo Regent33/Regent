@@ -1,8 +1,61 @@
 # Changelog
 
+## 2026-12-31 — Songs open, "remember this" works, and learning asks nothing
+
+In 0.2.1. From the owner's next call: Regent was stopped once, as built the day before, and still said no.
+
+- **Asked for a song, Regent opens its page on YouTube.** The cause was how his tool was described. It said it *plays
+  music*, and GPT-6.2 answers that with "I can't stream copyrighted music, upload your copy". All the tool does is open
+  YouTube's own page of the song in your browser, which the same model did gladly in the same call. It says that now, and
+  so does the reminder when he still refuses. "I can play it if you upload it" counts as a refusal too.
+- **"Remember this website and open it."** Also for a song, a video, a place, a folder, a game or a recipe, and "this is my
+  favorite…". Regent keeps it at once, with its address, does the rest of what you asked, and opens it when you want it
+  back: "pull up my favorite song", "open that website I told you to remember". He sees the whole address of the page now;
+  before, it was cut off after 48 letters.
+- **Regent learns without asking you.** In one week 58 memories waited for a yes, 53 of them only because he had looked at
+  the screen. Now a question comes only when *you* asked him to remember something and it holds something risky, such as
+  a long number, a command or an order. What he picks up himself is kept as a note or left out
+  ([ADR-051](../adr/ADR-051-outside-text-cannot-act-for-the-owner.md)).
+- **Roblox Studio is among the connectors.** It uses Roblox's own server, which comes with Studio, so there is nothing to
+  download: turn on "Enable Studio as MCP server" there, then Settings, Connectors, Roblox Studio. Regent reads and
+  writes scripts, builds, looks at the result and play-tests it. In Auto mode building asks nothing. Code that reaches
+  the web, saved player data, purchases or a stranger's module asks once Regent has read something from outside.
+  Anything that can spend Robux or change a live game asks a person every time, and so does a report to Roblox. Tried
+  with a real Studio: 49 tools, a hut built in an empty place and seen, about 0.2 seconds a step. The connection stays
+  open between steps, because Studio takes up to three seconds to find a new one.
+- **Regent sees the pictures his connectors make,** such as Blender's or Studio's view of the scene. They came as a
+  megabyte of letters that was cut off. For models that can see.
+- **When a connector's tool fails, Regent reads why.** All he got was "the tool reported an error", so he could only guess
+  what was wrong with a script.
+- **A connector whose program is closed says so.** It stood there as connected with no tools, and a call said that "the
+  tool changed".
+- **Helpers on other models.** "Make three subagents: one on GPT, one on Claude, one on GLM", or the same question to each
+  of them. Without a wish they use the chat's model, as before. When another model had to stand in, the answer says so.
+  Only in your own chats, not from chat platforms.
+- **"Connect Notion for me."** Regent shows you a card with what he would connect, and does it after your yes, also in Auto
+  mode only then. You sign in on the service's own page. He can only choose from Regent's own list, never an address from
+  a web page. In the App and in terminal chats
+  ([ADR-060](../adr/ADR-060-regent-connects-services-and-never-sees-a-key.md)).
+- **A key you type never reaches the AI model.** It is taken out of your message first, and the model gets a number for it.
+  Saving or deleting a key shows a card, which says how the key begins and how long it is.
+- **50 more ready-made connectors, 125 in all,** ten each for productivity, game development, software, automation, and
+  video, VFX and 3D: Evernote, WordPress.com, Meshy, Cloudflare, Chrome DevTools, Apify, Cinema 4D, Frame.io and others.
+  [The whole list with their tools](../CONNECTORS.md). Each of the 125 was tried on December 31 as far as it goes without
+  an account: 11 connect at once, 77 hand out their sign-in page, and the other 37 say what they need from you.
+- **Calendly, Epidemic Sound, Firecrawl and Figma can be connected.** The first two refused Regent's way back from the
+  sign-in. Firecrawl needs no sign-in at all. Figma lets only programs it has approved use its online connector, so the
+  entry uses the one in Figma's desktop app.
+- **The browser of a connector stays open between steps.** Playwright was started anew for every call and had lost the page
+  by the next one. Now a step takes 0.05 seconds instead of about one. It closes after 15 minutes without a call.
+- **In a terminal chat, a card says why Regent asks** and what a yes means, as it does in the App.
+- **Links with an apostrophe or a space in them open.** An address such as `...?search_query=Don%27t` was called no website.
+  Windows now gets the address without a command line in between, which is also safer.
+- **"Play my favorite song" is no longer answered with "What files did you want me to create?"** When Regent said he would
+  do something and did nothing, his reminder spoke of files whatever you had asked for.
+
 ## 2026-12-30 — Auto mode asks less, and past projects open
 
-In the version after 0.2.0. All of it from the log of one call through Regent anywhere.
+In 0.2.1. All of it from the log of one call through Regent anywhere.
 
 - **One yes for one piece of work in Blender.** A single dragon asked eleven times in five minutes, though each card said
   that a yes counts for more of the same. It didn't: every step is other code. Now it does, until Regent reads something

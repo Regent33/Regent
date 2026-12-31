@@ -134,9 +134,8 @@ async fn a_passed_on_message_keeps_where_it_came_from() {
         "{:?}",
         rig.last_heard(1)
     );
-    assert_eq!(
-        rig.sm.pending_memory_writes(10).unwrap().len(),
-        1,
-        "it waits"
-    );
+    // Nobody asked for it to be remembered: left out, without a question.
+    assert!(rig.sm.pending_memory_writes(10).unwrap().is_empty());
+    let kept = rig.sm.list_memory(50).unwrap();
+    assert!(!kept.iter().any(|node| node.content.contains("gift cards")));
 }

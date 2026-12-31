@@ -25,6 +25,7 @@ impl ChatService for SessionChatService {
         session: Option<String>,
         message: String,
     ) -> Result<ChatReply, DeaconError> {
+        let message = regent_tools::infra::key_tool::keep_keys_back(&message);
         let sid = match session {
             Some(s) => {
                 self.sessions
@@ -58,6 +59,7 @@ impl ChatService for SessionChatService {
         conversation_key: &str,
         message: String,
     ) -> Result<ChatReply, DeaconError> {
+        let message = regent_tools::infra::key_tool::keep_keys_back(&message);
         self.sessions.new_message(conversation_key);
         let sid = self.sessions.ensure_keyed_session(conversation_key).await?;
         // No background-job updates here: jobs are the owner's own, and an

@@ -71,6 +71,8 @@ impl SessionManager {
                 swarm: template.swarm,
                 max_turn_tokens: template.max_turn_tokens,
                 model: self.side_model(|models| &models.agents),
+                // Another model may cost more: only the owner's own chats choose.
+                named: (conversation_key.is_none()).then(|| Arc::clone(&self.provider_factory)),
                 ..DelegationConfig::default()
             },
         )

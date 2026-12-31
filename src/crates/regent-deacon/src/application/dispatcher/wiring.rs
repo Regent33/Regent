@@ -176,8 +176,13 @@ impl Dispatcher {
     /// `admin_policy` decides what it may run. `untrusted` = the calling
     /// session's messages come from outside users.
     #[must_use]
-    pub fn as_agent(mut self, untrusted: bool) -> Self {
-        self.caller = crate::domain::admin_policy::Caller::Agent { untrusted };
+    pub fn as_agent(self, untrusted: bool) -> Self {
+        self.called_by(crate::domain::admin_policy::Caller::Agent { untrusted })
+    }
+
+    #[must_use]
+    pub(crate) fn called_by(mut self, caller: crate::domain::admin_policy::Caller) -> Self {
+        self.caller = caller;
         self
     }
 

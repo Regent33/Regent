@@ -5,6 +5,7 @@
 
 use super::SessionManager;
 use crate::application::dispatcher::Dispatcher;
+use crate::domain::admin_policy::Caller;
 use crate::domain::entities::RpcRequest;
 use regent_cron::JobRepository;
 use regent_speech::HttpExecutor;
@@ -46,12 +47,23 @@ impl SessionManager {
         params: Value,
         untrusted: bool,
     ) -> Result<Value, String> {
+        self.run_as(Caller::Agent { untrusted }, method, params)
+            .await
+    }
+
+    /// A step the owner said yes to on a card. Never for a method or a target
+    /// that a model chose.
+    pub(crate) async fn run_as_owner(&self, method: &str, params: Value) -> Result<Value, String> {
+        self.run_as(Caller::Owner, method, params).await
+    }
+
+    async fn run_as(&self, caller: Caller, method: &str, params: Value) -> Result<Value, String> {
         let Some(this) = self.self_ref.get().and_then(Weak::upgrade) else {
             return Err("admin dispatcher is not installed".to_owned());
         };
         let deps = self.admin.get();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-        let mut dispatcher = Dispatcher::new(this, tx).as_agent(untrusted);
+        let mut dispatcher = Dispatcher::new(this, tx).called_by(caller);
         if let Some(cron) = deps.and_then(|d| d.cron.clone()) {
             dispatcher = dispatcher.with_cron(cron);
         }

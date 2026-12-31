@@ -57,6 +57,10 @@ test("approval.request enters approving and resolving returns to busy", () => {
   expect(asked.phase).toBe("approving");
   expect(asked.approval).toEqual({ tool: "shell", action: "rm -rf /tmp/x", card: "" });
   expect(asked.entries.map((e) => e.kind)).toEqual(["approvalAsk"]);
+  expect(asked.entries[0]).not.toHaveProperty("why");
+  const why = "It runs on this computer.";
+  const told = run([event("approval.request", { tool: "regent", action: "Connect", reason: why })]);
+  expect(told.entries[0]).toMatchObject({ kind: "approvalAsk", why });
 
   const resolved = reduceChat(asked, { type: "approvalResolved", approved: true });
   expect(resolved.phase).toBe("busy");

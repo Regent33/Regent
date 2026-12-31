@@ -16,6 +16,20 @@ const PARTS: usize = 3;
 /// So many pieces are looked up; an address with more is made up.
 const PIECES: usize = 300;
 
+/// "Remember this website", "this is my favorite song".
+const KEEP: &[&str] = &[
+    "remember",
+    "memorize",
+    "memorise",
+    "bookmark",
+    "save",
+    "favorite",
+    "favourite",
+    "favorites",
+    "favourites",
+    "tandaan",
+];
+
 impl Outside {
     /// How many letters of `address` came from neither the owner nor anything
     /// read. A page's own links carry none; an address made up to take the
@@ -88,6 +102,40 @@ impl Outside {
     pub(crate) fn only_seen(&self) -> bool {
         let known = self.known();
         known.from.is_some() && known.texts == 0
+    }
+
+    /// Whether their last message asks for something to be kept.
+    /// ponytail: English, and Tagalog's "tandaan". In another language it is
+    /// asked about, or he says that he didn't save it.
+    pub(crate) fn asks_to_keep(&self) -> bool {
+        let asked = &self.known().asked;
+        let mut words = asked.split(|c: char| !c.is_alphanumeric());
+        words.any(|word| KEEP.contains(&word)) || asked.replace('’', "'").contains("don't forget")
+    }
+
+    /// Whether this very address was read or said, whole: not its beginning,
+    /// and not the part of one that was cut off.
+    pub(crate) fn stood_there(&self, address: &str) -> bool {
+        let address = address.trim_matches(|c: char| "\"'()<>[],;.!?/".contains(c));
+        let bare = address.split_once("://").map_or(address, |(_, rest)| rest);
+        let bare = bare.strip_prefix("www.").unwrap_or(bare);
+        let ends =
+            |c: Option<char>| c.is_none_or(|c| c.is_whitespace() || "\"'()<>[],;\\".contains(c));
+        let whole = |text: &str, part: &str| {
+            text.match_indices(part).any(|(at, _)| {
+                let after = &text[at + part.len()..];
+                let before = text[..at].chars().next_back();
+                (ends(before) || matches!(before, Some('/' | '.')))
+                    && ends(
+                        after
+                            .trim_start_matches(['/', '.', '!', '?'])
+                            .chars()
+                            .next(),
+                    )
+            })
+        };
+        let known = self.known();
+        !bare.is_empty() && (whole(&known.read, bare) || whole(&known.said, &bare.to_lowercase()))
     }
 
     /// Uses one of the things the owner let `service` make for their message.

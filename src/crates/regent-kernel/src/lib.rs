@@ -14,6 +14,8 @@ pub mod paths;
 pub mod redact;
 mod redact_env;
 mod redact_masked;
+mod redact_names;
+mod redact_typed;
 mod spelled;
 pub mod this_computer;
 pub mod threat;
@@ -34,6 +36,7 @@ pub use contracts::tool::{ToolDefinition, is_read_only_tool, tool_error_json, to
 pub use redact::{RedactingWriter, redact_secrets};
 pub use redact_env::{hide_token, holds_own_key, refresh_own_secrets};
 pub use redact_masked::contains_masked_secret;
+pub use redact_typed::keys_in;
 pub use spelled::spell_out;
 pub use threat::{first_detect_marker, first_injection_marker, is_invisible_or_control, strip_bom};
 pub use types::error::RegentError;

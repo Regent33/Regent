@@ -19,6 +19,7 @@ impl Rig {
     fn saying(answers: Vec<regent_providers::ChatResponse>) -> Self {
         let dir = TempDir::new().unwrap();
         let (sessions, events) = make_session_manager(&dir, ScriptedProvider::with(answers));
+        sessions.install_admin(regent_deacon::AdminDeps::default());
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let engine = Dispatcher::new(sessions, tx).with_config_file(dir.path().to_owned());
         Self {
@@ -200,6 +201,7 @@ async fn login_requires_a_reviewed_https_target_and_current_revision() {
 include!("mcp_edit.rs");
 include!("connectors_known.rs");
 include!("connectors_open_chat.rs");
+include!("connect_for_them.rs");
 
 /// A server that takes the call and never says a word.
 #[tokio::test]

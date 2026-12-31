@@ -62,7 +62,8 @@ pub(crate) use sandbox_ops::keep_build_folder;
 pub use wiring::{ConfigReload, Dispatcher};
 
 impl Dispatcher {
-    pub async fn handle(&self, req: RpcRequest) {
+    pub async fn handle(&self, mut req: RpcRequest) {
+        self.keep_keys_back(&mut req);
         if self.refused(&req) {
             return;
         }
@@ -210,6 +211,7 @@ impl Dispatcher {
             "git.commit" => self.git_request(req),
             "git.push" => self.git_request(req),
             "connectors.list" => self.mcp_request(req).await,
+            "connectors.add" => self.mcp_request(req).await,
             "mcp.list" => self.mcp_request(req).await,
             "mcp.edit" => self.mcp_request(req).await,
             "mcp.add" => self.mcp_request(req).await,

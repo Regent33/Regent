@@ -2,6 +2,7 @@
 //! `catalog.rs`, which stays the data table (ADR-045).
 
 use super::groups::key_group;
+use regent_kernel::tool_error_json;
 
 /// Names that decide where a credential goes or who may reach Regent, not
 /// secrets the owner hands over: endpoint URLs, allowlists, what proves a chat
@@ -45,3 +46,22 @@ const ONLY_SENDS: &[&str] = &[
     "WHATSAPP_ACCESS_TOKEN",
     "WHATSAPP_PHONE_NUMBER_ID",
 ];
+
+/// A key must be a plain UPPER_SNAKE identifier. Anything with `=`, NUL, a
+/// newline, etc. would corrupt `.env` AND — via the hot-apply `std::env::set_var`
+/// in `upsert_env_var`/`remove_env_var` — PANIC the process (set_var rejects a
+/// key containing `=` or NUL). The name is model-controlled, so validate it.
+pub(super) fn is_valid_key_name(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+
+pub(super) fn owner_sets_only(key: &str) -> Option<String> {
+    is_owner_only_key(key).then(|| {
+        tool_error_json(format!(
+            "{key} decides where a credential is sent or who may reach Regent, so only the owner changes it: `regent keys set {key} --stdin` or Settings, API keys. Ask them."
+        ))
+    })
+}

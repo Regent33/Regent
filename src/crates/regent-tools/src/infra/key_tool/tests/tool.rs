@@ -1,7 +1,7 @@
 //! `manage_keys` in an externally-triggered session.
 //!
-//! The tool has no approval gate by design ("the user gave you a key, save
-//! it"), which is right for the owner and wrong for a chat platform: there an
+//! In the owner's own chat a person says yes to it ("the user gave you a key, save
+//! it"), which is no help on a chat platform: there an
 //! outside sender could repoint OPENROUTER_API_KEY at their own account (and
 //! read every later conversation), or add themselves to an allowlist var. An
 //! untrusted session may list keys (masked) and change none.

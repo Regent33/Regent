@@ -4,21 +4,43 @@ use rmcp::transport::auth::{OAuthHttpClient, OAuthHttpClientFuture, OAuthHttpReq
 use serde_json::json;
 use std::sync::Arc;
 
-struct Provider;
+/// Whether it registers programs, and then only those it can send back to `localhost`.
+struct Provider {
+    registers: bool,
+}
 impl OAuthHttpClient for Provider {
     fn execute(&self, req: OAuthHttpRequest) -> OAuthHttpClientFuture<'_> {
+        let registers = self.registers;
         Box::pin(async move {
             let path = req.request.uri().path();
+            if path == "/register" {
+                let asked = String::from_utf8_lossy(req.request.body()).into_owned();
+                let (status, said) = match asked.contains("http://localhost:") {
+                    true => (
+                        201,
+                        json!({"client_id":"by-name","redirect_uris":serde_json::from_str::<serde_json::Value>(&asked)?["redirect_uris"]}),
+                    ),
+                    false => (400, json!({"error":"invalid_client_metadata"})),
+                };
+                return Ok(http::Response::builder()
+                    .status(status)
+                    .header("content-type", "application/json")
+                    .body(serde_json::to_vec(&said)?)?);
+            }
             let data = if path.contains("oauth-protected-resource") {
                 json!({"resource":"https://mock.example/mcp","authorization_servers":["https://mock.example"]})
             } else if path.contains("oauth-authorization-server")
                 || path.contains("openid-configuration")
             {
-                json!({"issuer":"https://mock.example","authorization_endpoint":"https://mock.example/login",
+                let mut about = json!({"issuer":"https://mock.example","authorization_endpoint":"https://mock.example/login",
                     "token_endpoint":"https://mock.example/token","code_challenge_methods_supported":["S256"],
                     "response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],
                     "client_id_metadata_document_supported":true,
-                    "token_endpoint_auth_methods_supported":["none"]})
+                    "token_endpoint_auth_methods_supported":["none"]});
+                if registers {
+                    about["registration_endpoint"] = json!("https://mock.example/register");
+                }
+                about
             } else if path == "/token" {
                 let body = String::from_utf8_lossy(req.request.body());
                 if body.contains("grant_type=refresh_token") {
@@ -40,14 +62,20 @@ impl OAuthHttpClient for Provider {
 }
 
 async fn manager() -> AuthorizationManager {
-    AuthorizationManager::new_with_oauth_http_client("https://mock.example/mcp", Arc::new(Provider))
+    of(Provider { registers: false }).await
+}
+async fn of(provider: Provider) -> AuthorizationManager {
+    AuthorizationManager::new_with_oauth_http_client("https://mock.example/mcp", Arc::new(provider))
         .await
         .unwrap()
 }
 
-/// This one has no address where programs register, like ElevenLabs.
+/// The first has no address where programs register, like ElevenLabs. The second
+/// registers only a way back by name, like Calendly and Epidemic Sound (which also
+/// says it reads who somebody is), and the browser finds it.
+/// One test: only one sign-in can be on its way.
 #[tokio::test]
-async fn a_service_that_registers_nobody_reads_who_regent_is() {
+async fn every_service_is_asked_in_the_way_it_takes() {
     let temp = tempfile::tempdir().unwrap();
     let config = Server {
         url: Some("https://mock.example/mcp".into()),
@@ -57,6 +85,19 @@ async fn a_service_that_registers_nobody_reads_who_regent_is() {
     let url = Url::parse(&begun.unwrap().0).unwrap();
     let id = url.query_pairs().find(|(k, _)| k == "client_id").unwrap();
     assert_eq!(id.1, WHO);
+
+    let by_name = of(Provider { registers: true }).await;
+    let begun = begin(temp.path(), "dates", &config, None, by_name).await;
+    let url = Url::parse(&begun.unwrap().0).unwrap();
+    let asked = |key: &str| url.query_pairs().find(|(k, _)| k == key).unwrap().1;
+    let mut back = Url::parse(&asked("redirect_uri")).unwrap();
+    assert_eq!(back.host_str(), Some("localhost"));
+    back.query_pairs_mut()
+        .append_pair("state", &asked("state"))
+        .append_pair("code", "sample");
+    let browser = reqwest::Client::builder().no_proxy().build().unwrap();
+    let shown = browser.get(back).send().await.unwrap().text().await;
+    assert!(shown.unwrap().contains("<h1>Connected</h1>"));
 }
 
 #[tokio::test]

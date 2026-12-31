@@ -26,7 +26,7 @@ function Product({ preset, catalog, disabled, request, edit }: Props & { preset:
   const saved = catalog.servers.find(server => server.name === preset.id);
   const needsAuth = preset.status === 'authorization_required';
   const auth = needsAuth && catalog.oauth ? (def?.registeredClient ? s.registeredClient : s.signInRequired) : '';
-  const info = def?.spends && needsAuth ? s.spends : preset.id === 'paypal' || preset.id === 'aws' ? def?.hint : draft ? (draft.transport === 'stdio' ? s.adapter : s.provideUrl) : auth;
+  const info = def?.spends && needsAuth ? s.spends : preset.id === 'paypal' || preset.id === 'aws' || def?.takesKey ? def?.hint : draft ? (draft.transport === 'stdio' ? s.adapter : s.provideUrl) : auth;
   const unavailable = needsAuth ? s.authorization : preset.status === 'coming_later' ? s.later : s.unavailable;
   const targetMatches = saved && (preset.url ? saved.url === preset.url : saved.transport === draft?.transport);
   return (

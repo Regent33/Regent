@@ -4,8 +4,10 @@
 //! "read a connector" (owner, 2026-12-29).
 
 use super::Server;
+use super::roblox::{from_others, is_studio};
 use serde_json::Value;
 use std::path::Path;
+use std::sync::LazyLock;
 
 /// The programs the App itself sets up for them (`mcp_presets.rs`).
 const PROGRAMS: &[&str] = &[
@@ -15,6 +17,8 @@ const PROGRAMS: &[&str] = &[
     "adobe-mcp-premiere",
     "resolve-local.cjs",
     "godot-mcp",
+    "@playcanvas",
+    "fxhoudinimcp",
 ];
 
 /// What a tool is called that brings something from elsewhere all the same.
@@ -22,6 +26,16 @@ const ELSEWHERE: &[&str] = &[
     "asset", "assets", "browse", "download", "fetch", "http", "import", "library", "market",
     "online", "search", "stock", "store", "url", "web",
 ];
+
+/// The apps that are reached by an address on this computer (`own` on the list).
+fn is_own_address(url: &str) -> bool {
+    static LIST: LazyLock<Vec<Value>> = LazyLock::new(|| {
+        let all = include_str!("../../../../../shared/contracts/mcpPresets.json");
+        serde_json::from_str(all).expect("built-in list")
+    });
+    LIST.iter()
+        .any(|preset| preset["own"] == true && preset["target"] == url)
+}
 
 /// Whether `tool` only shows what is open in the owner's own app.
 pub(super) fn shows_own_work(server: &Server, tool: &str, args: &Value) -> bool {
@@ -36,10 +50,16 @@ pub(super) fn shows_own_work(server: &Server, tool: &str, args: &Value) -> bool 
     let mut program = program.chain(server.args.iter().map(String::as_str));
     let words = tool.to_lowercase();
     let mut words = words.split(|c: char| !c.is_alphanumeric());
-    server.url.is_none()
-        && program.any(is_one)
-        && !words.any(|word| ELSEWHERE.contains(&word))
-        && !args.to_string().contains("://")
+    let is_own = match &server.url {
+        Some(url) => is_own_address(url),
+        None => program.any(is_one),
+    };
+    // Studio's `script_search` searches the owner's own scripts.
+    let its_own = match is_studio(server) {
+        true => !from_others(tool),
+        false => is_own && !words.any(|word| ELSEWHERE.contains(&word)),
+    };
+    its_own && !args.to_string().contains("://")
 }
 
 #[cfg(test)]
