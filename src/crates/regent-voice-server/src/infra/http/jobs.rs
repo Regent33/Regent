@@ -3,11 +3,14 @@
 
 use super::call::valid_token;
 use super::{AppState, err};
+use crate::infra::deacon::DeaconRpc;
+use crate::infra::spawn::{call_model_from, regent_home};
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
+use std::path::Path;
 use std::sync::Arc;
 
 pub(super) async fn call_jobs(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
@@ -17,10 +20,24 @@ pub(super) async fn call_jobs(State(state): State<Arc<AppState>>, headers: Heade
     // Asking doesn't start an engine: without one no job of a call is at work.
     let agent = state.deacon.read().await.clone();
     let jobs = match agent.filter(|agent| !agent.is_dead()) {
-        Some(agent) => agent.jobs().await,
+        Some(agent) => {
+            follow(&agent, &regent_home()).await;
+            agent.jobs().await
+        }
         None => Vec::new(),
     };
     Json(json!({ "jobs": jobs })).into_response()
+}
+
+/// A model picked in the App while a job works reaches it with its next step. A
+/// call's engine is told its model with each sentence, and nobody speaks while a
+/// job of half an hour works (owner, 2026-12-31).
+async fn follow(agent: &DeaconRpc, home: &Path) {
+    if let Some(model) = call_model_from(home)
+        && let Err(error) = agent.sync_model(&model).await
+    {
+        eprintln!("[model] a job goes on with the one before: {error}");
+    }
 }
 
 #[cfg(test)]
@@ -42,6 +59,22 @@ mod tests {
             status,
             serde_json::from_slice(&body.unwrap()).unwrap_or_default(),
         )
+    }
+
+    #[tokio::test]
+    async fn a_model_picked_while_a_job_works_reaches_it() {
+        let home = tempfile::tempdir().unwrap();
+        let (rpc, mut seen) = fake::deacon();
+        super::follow(&rpc, home.path()).await;
+        assert!(seen.try_recv().is_err(), "nothing was picked");
+        let config = "agents_defaults:\n  primary: { provider: chatgpt, model: gpt-6.3-astra }\n";
+        std::fs::write(home.path().join("config.yaml"), config).unwrap();
+        super::follow(&rpc, home.path()).await;
+        assert_eq!(seen.recv().await.as_deref(), Some("model.get"));
+        assert_eq!(seen.recv().await.as_deref(), Some("model.set"));
+        // Told once, not with every look.
+        super::follow(&rpc, home.path()).await;
+        assert!(seen.try_recv().is_err());
     }
 
     #[tokio::test]

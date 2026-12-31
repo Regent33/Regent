@@ -21,6 +21,7 @@ export const toolNames = {
   create_project: '新しい作品',
   render_video: '動画を作る',
   edit_video: '動画を編集',
+  review_3d: '3Dモデルを確認',
   image_generation: '画像を作る',
   video_generation: 'クリップを作る',
   audio_generation: '音を作る',

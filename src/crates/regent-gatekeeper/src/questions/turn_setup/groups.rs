@@ -20,6 +20,7 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
             "video_analyze",
             "render_video",
             "edit_video",
+            "review_3d",
             "create_project",
             "export_project",
             "find_sounds",

@@ -48,6 +48,7 @@ pub use infra::mcp_server::{StdioServerTransport, build_server, serve_catalog, s
 pub use infra::mcp_tools::{register_mcp_http, register_mcp_tools};
 pub use infra::memory_tools::{register_memory_tools, register_review_memory_tools};
 pub use infra::message_tools::{register_file_tool, register_message_tool};
+pub use infra::open_url::open_in_browser;
 pub use infra::persona_tool::{register_persona_tool, register_review_persona_tool};
 pub use infra::react::register_reaction_tool;
 pub use infra::read_document::pdf_child::{read_pdfs_with, was_to_read_a_pdf};

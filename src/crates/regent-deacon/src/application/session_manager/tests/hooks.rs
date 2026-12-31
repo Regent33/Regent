@@ -51,6 +51,8 @@ fn a_step_that_starts_agents_says_how_many() {
     let three = json!({"tasks": [long, "two", "three"]});
     assert_eq!(agents("delegate_task", three), 3);
     assert_eq!(agents("delegate_task", json!({"goal": "one"})), 1);
+    let same = json!({"goal": "one", "models": ["a/1", "b/2", "c/3"]});
+    assert_eq!(agents("delegate_task", same), 3);
     assert!(agents("read_file", json!({"path": "a"})).is_null());
 }
 

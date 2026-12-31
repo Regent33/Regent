@@ -46,3 +46,29 @@ test("/resume with a title opens it; Esc on the list stays here", async () => {
     rig.end();
   }
 });
+
+test("the welcome offers the last chats, and 1 goes on with the first; later it is a message", async () => {
+  const opened: string[] = [];
+  const recent = [{ id: "s7", name: "The café site", when: "stopped at step 95, 2 hours ago" }];
+  const open = (id: string) => void opened.push(id);
+  const rig = chatRig({}, open, recent);
+  try {
+    expect(rig.look()).toContain("The café site");
+    await rig.press("2", KEY.enter);
+    expect(opened).toEqual([]);
+    expect(rig.asked("prompt.submit")).toBe(1);
+    rig.say("turn.complete");
+    await rig.press("1", KEY.enter);
+    expect(opened).toEqual([]);
+  } finally {
+    rig.end();
+  }
+  const fresh = chatRig({}, open, recent);
+  try {
+    await fresh.press("1", KEY.enter);
+    expect(opened).toEqual(["s7"]);
+    expect(fresh.asked("prompt.submit")).toBe(0);
+  } finally {
+    fresh.end();
+  }
+});

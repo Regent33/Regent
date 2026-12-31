@@ -40,6 +40,7 @@ pub(crate) fn deacon() -> (Arc<DeaconRpc>, mpsc::UnboundedReceiver<String>) {
                 "turn.instant" if msg["params"]["text"] == "scroll down" => {
                     json!({"done": "Scrolled down."})
                 }
+                "model.set" => json!({"model": msg["params"]["model"]}),
                 "turn.ahead" => json!({"done": msg["params"]["text"] == "test", "again": false}),
                 // Its look at their screen isn't over yet.
                 "turn.head_start" if msg["params"]["text"] == "Look there." => {

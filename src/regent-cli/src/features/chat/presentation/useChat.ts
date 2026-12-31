@@ -11,6 +11,7 @@ import {
 } from "@features/chat/domain/questionnaire.ts";
 import { type ChatState, reduceChat } from "@features/chat/domain/transcript.ts";
 import { missedJobs } from "@features/chat/presentation/missedJobs.ts";
+import { useFollow } from "@features/chat/presentation/useFollow.ts";
 // Chat viewmodel: subscribes deacon events into the transcript reducer and
 // exposes the three user actions. All transcript mutation goes through the pure
 // reducer; this hook only wires the port and dispatches.
@@ -19,7 +20,6 @@ import { useEffect, useReducer, useRef } from "react";
 // Redrawing Ink's live region per streaming token thrashes the terminal, and
 // you can't stay scrolled up. Delta text is collected and flushed at ~20fps.
 const DELTA_FLUSH_MS = 50;
-/** JSON-RPC's "invalid params". */
 const INVALID_PARAMS = -32602;
 
 export interface ChatViewModel {
@@ -39,7 +39,6 @@ export interface ChatViewModel {
   readonly cancelQuestion: () => void;
   /** Append a local note to the transcript (slash-command output). */
   readonly note: (text: string) => void;
-  /** Clear the transcript (the `/new` command). */
   /** Drop the last `turns` turns from the session (`/undo`, `/retry`). */
   readonly rewind: (turns: number) => Promise<Rewind>;
   /** A `/btw` side question's answer, or why there is none. */
@@ -66,6 +65,7 @@ export function useChat(
   before: ChatState["entries"] = [],
 ): ChatViewModel {
   const [state, dispatch] = useReducer(reduceChat, before, startingWith);
+  useFollow(port, state.phase !== "idle", dispatch);
   const deltaBuf = useRef({ method: "", text: "", ms: 0 });
   // What was typed for each turn this chat sent, so /retry resends the words
   // (references read fresh), not the deacon's stored, expanded copy.
@@ -100,7 +100,7 @@ export function useChat(
         if (!its && !asks) return;
         const params = its ? event.params : { ...event.params, elsewhere: true };
         flushDeltas();
-        return dispatch({ type: "deaconEvent", method: event.method, params });
+        return dispatch({ type: "deaconEvent", method: event.method, params, now: Date.now() });
       }
       if (event.method === "message.delta" || event.method === "thinking.delta") {
         if (event.method !== deltaBuf.current.method) flushDeltas();
@@ -122,7 +122,12 @@ export function useChat(
       // left this asymmetric with the Desktop it was copied from, which routes
       // both routes through one helper (useJobNotices.ts announce()).
       if (event.method === "job.finished" && !firstSighting(event.params.job_id)) return;
-      dispatch({ type: "deaconEvent", method: event.method, params: event.params });
+      dispatch({
+        type: "deaconEvent",
+        method: event.method,
+        params: event.params,
+        now: Date.now(),
+      });
     });
 
     let live = true;

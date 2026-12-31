@@ -1,6 +1,7 @@
 pub mod agent;
 mod at_hand;
 pub mod board;
+mod compaction;
 pub mod delegation;
 mod episode;
 pub mod history_levers;

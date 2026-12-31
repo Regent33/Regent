@@ -22,6 +22,7 @@ export const toolAbout = {
   export_project: 'Guarda algo de Crear como archivo.',
   render_video: 'Convierte una animación en un vídeo.',
   edit_video: 'Corta, une y cambia vídeos.',
+  review_3d: 'Mira un modelo 3D por todos lados y dice qué está mal.',
   image_generation: 'Hace una imagen a partir de palabras.',
   video_generation: 'Hace un clip corto con IA a partir de palabras.',
   audio_generation: 'Hace música o un sonido a partir de palabras.',

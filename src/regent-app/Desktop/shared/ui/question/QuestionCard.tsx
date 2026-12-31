@@ -13,6 +13,7 @@
 // keyboard in useQuestionKeys.ts, so this file is layout and wiring.
 import { useState } from 'react';
 import { t } from '@/shared/i18n/t';
+import { AskText } from '@/shared/ui/AskText';
 import { Button } from '@/shared/ui/Button';
 import { CloseIcon } from '@/shared/ui/icons';
 import {
@@ -176,9 +177,11 @@ export function QuestionCard({ questionnaire, answered, onRespond }: QuestionCar
         </span>
       )}
       {/* Model-authored text, rendered as text — never markdown (§9). */}
-      <p id={`${questionnaire.id}-prompt`} className="mt-1 max-h-48 overflow-y-auto break-words text-sm text-text-primary">
-        {question?.prompt}
-      </p>
+      <AskText
+        id={`${questionnaire.id}-prompt`}
+        prompt={question?.prompt ?? ''}
+        className="mt-1 max-h-48 overflow-y-auto break-words text-sm text-text-primary"
+      />
       {legend !== undefined && <p className="mt-0.5 text-[11px] text-text-tertiary">{legend}</p>}
       <div className="mt-2 space-y-1">
         {rows.map((row, index) =>

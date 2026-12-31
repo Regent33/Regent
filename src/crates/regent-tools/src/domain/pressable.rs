@@ -42,6 +42,8 @@ const AREA: (i32, i32) = (200, 150);
 
 /// Longer than this, a name is the text of a row or a message.
 const LONGEST: usize = 48;
+/// Cut off, an address leads nowhere: "remember this website".
+const LONGEST_ADDRESS: usize = 300;
 
 /// The names, a line for each group, in at most about `most` characters.
 /// `None` when nothing there has a name. What is there twice gets its place.
@@ -150,6 +152,9 @@ fn one(thing: &Thing, twice: bool) -> String {
         told.push_str(" = ");
         told.push_str(&match holds.trim() {
             "" => "nothing".into(),
+            holds if holds.contains('.') && holds.contains('/') && !holds.contains(' ') => {
+                format!("{:?}", cut(holds, LONGEST_ADDRESS))
+            }
             holds => format!("{:?}", short(holds)),
         });
     }
@@ -167,8 +172,12 @@ fn one(thing: &Thing, twice: bool) -> String {
 
 /// On one line, and cut where it goes on for long.
 fn short(name: &str) -> String {
+    cut(name, LONGEST)
+}
+
+fn cut(name: &str, most: usize) -> String {
     let line = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    match line.char_indices().nth(LONGEST) {
+    match line.char_indices().nth(most) {
         Some((end, _)) => format!("{}…", &line[..end]),
         None => line,
     }

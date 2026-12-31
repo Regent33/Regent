@@ -16,9 +16,9 @@ import { StatusBarModelMenu } from '@/features/shell/presentation/StatusBarModel
 import { UpdateNotice } from '@/features/shell/presentation/UpdateNotice';
 import {
   AgentsPopover,
-  ContextPopover,
   CronPopover,
 } from '@/features/shell/presentation/StatusBarInfoPopovers';
+import { ContextPopover } from '@/features/shell/presentation/ContextPopover';
 import { GatewayPopover } from '@/features/shell/presentation/GatewayPopover';
 
 // Small ASR/TTS warmup dot: green when models are loaded + warm, amber-pulsing
@@ -39,7 +39,7 @@ function VoiceIndicator() {
 
 export function StatusBar() {
   const s = t().shell.status;
-  const { model, contextPercent, refreshModel } = useStatus();
+  const { model, refreshModel } = useStatus();
   const { cronEnabled, cronTotal, cronNextRunAt, agentsCount, agentNames, activeSessions } = useStatusSummary();
   const modelMenu = useModelMenu(refreshModel);
   const gap = useEngineGap();
@@ -55,7 +55,7 @@ export function StatusBar() {
       <VoiceIndicator />
       <AgentsPopover agentsCount={agentsCount} agentNames={agentNames} activeSessions={activeSessions} />
       <CronPopover cronEnabled={cronEnabled} cronTotal={cronTotal} cronNextRunAt={cronNextRunAt} />
-      <ContextPopover contextPercent={contextPercent} />
+      <ContextPopover model={model} />
       <span className="ml-auto" />
       {gap.length > 0 && (
         <button

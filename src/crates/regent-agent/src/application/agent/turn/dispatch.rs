@@ -126,9 +126,8 @@ impl Agent {
                     false => result,
                 }
             };
-            if call.name == "computer_use"
-                && let Some(picture) = self.tool_context.outside().take_picture()
-            {
+            // The screen's, or what a connector made: Blender, Roblox Studio.
+            if let Some(picture) = self.tool_context.outside().take_picture() {
                 let (text, picture) = apart(result, Some(picture));
                 result = text;
                 if let Some(mut picture) = picture {
@@ -136,6 +135,7 @@ impl Agent {
                     self.context_notes.show(Some(picture));
                 }
             }
+            retry.job_at_work |= super::promise_check::sets_a_job_to_work(&call.name, &result);
             if turn_support::is_error(&result) {
                 failed.push(call.name.clone());
             }

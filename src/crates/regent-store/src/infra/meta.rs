@@ -1,6 +1,7 @@
 use crate::domain::entities::{INTERNAL_SESSION_SOURCES, SessionMeta, TurnRecord};
 use crate::domain::errors::StoreError;
 use crate::infra::db::Store;
+use crate::infra::went_on::WENT_ON_AS;
 use regent_kernel::SessionId;
 use rusqlite::{OptionalExtension, params};
 
@@ -61,13 +62,15 @@ impl Store {
 
     /// The newest chats a person had, as [`SessionMeta::is_user_facing`] has
     /// it, but counted by the database: after a limit on all sessions, Regent's
-    /// own runs left no room for older chats.
+    /// own runs left no room for older chats. One that was shortened is listed as
+    /// what it went on as, and not twice.
     pub fn list_chats(&self, limit: usize) -> Result<Vec<SessionMeta>, StoreError> {
         let internal = INTERNAL_SESSION_SOURCES.join("','");
         self.with_read(|conn| {
             let mut stmt = conn.prepare(&format!(
                 "SELECT {SESSION_COLUMNS} FROM sessions
                  WHERE message_count > 0 AND source NOT IN ('{internal}')
+                   AND NOT EXISTS ({WENT_ON_AS})
                  ORDER BY last_activity_at DESC LIMIT ?1"
             ))?;
             let rows = stmt.query_map(params![limit as i64], row_to_meta)?;

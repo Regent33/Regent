@@ -15,7 +15,6 @@ import { runChatCommand } from "@features/chat/presentation/runChatCommand.ts";
 import type { Rewind } from "@features/chat/presentation/useChat.ts";
 import {
   branch,
-  context,
   rollback,
   steer,
   subgoal,
@@ -43,6 +42,8 @@ export interface ChatCommandContext {
   readonly aside: (text: string) => Promise<string>;
   /** Opens another chat: the one named, or one picked from a list. */
   readonly resume: (typed: string) => Promise<void>;
+  /** `/context` and `/compact`. */
+  readonly context: { show: () => Promise<void>; compact: () => Promise<void> };
   /** The folder this chat's own commands use from now on. */
   readonly moveTo: (folder: string) => void;
   readonly look: Look;
@@ -181,7 +182,9 @@ export function runCommand(line: string, c: ChatCommandContext) {
     case "rollback":
       return void rollback(c, rest);
     case "context":
-      return void context(c);
+      return void c.context.show();
+    case "compact":
+      return void c.context.compact();
     case "usage":
       return void usage(c);
     case "worktree":

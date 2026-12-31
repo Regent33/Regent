@@ -41,6 +41,8 @@ fn request_timeout(method: &str, params: &Value) -> Duration {
         "prompt.submit" | "code.plan" | "code.start" | "mom.run" | "git.push" | "git.status"
         | "git.diff" | "git.commit" | "library.add" | "library.check" => Duration::from_secs(630),
         "session.aside" => Duration::from_secs(90),
+        // The model writes the summary.
+        "session.compact" => Duration::from_secs(330),
         _ => Duration::from_secs(30),
     }
 }
@@ -87,6 +89,7 @@ mod tests {
         for method in ["library.add", "library.check"] {
             assert!(request_timeout(method, &json!({})).as_secs() > 600);
         }
+        assert!(request_timeout("session.compact", &json!({})).as_secs() > 300);
     }
 
     /// The first look at a folder of 45,000 files took 35 s.

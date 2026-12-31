@@ -6,9 +6,13 @@
 import { t } from '@/shared/i18n/t';
 import type { Question, Questionnaire, QuestionnaireAnswer } from '@/shared/kernel/questionnaire';
 import { Choice } from '@/features/companion/presentation/PillParts';
+import { AskText } from '@/shared/ui/AskText';
 
 /** A prompt of more letters than this may have to be scrolled. */
 const LONG = 240;
+
+/** The pill is dark in either theme, so the shared card gets its colours here. */
+const ON_GLASS = '[--text-primary:#fff] [--text-secondary:rgb(255_255_255/0.82)] [--well:rgb(0_0_0/0.28)]';
 
 const answerTo = (q: Questionnaire, question: Question, answer: QuestionnaireAnswer['answers'][number][1]) => ({
   questionnaire_id: q.id,
@@ -34,12 +38,9 @@ export function AskCard({
     <div>
       {/* A whole command can be long: it scrolls, and never hides its end.
           Short words stay a place to drag the pill by. */}
-      <p
-        className="max-h-40 overflow-y-auto break-words text-[13px] leading-[1.45]"
-        onPointerDown={question.prompt.length > LONG ? (e) => e.stopPropagation() : undefined}
-      >
-        {question.prompt}
-      </p>
+      <div className={ON_GLASS} onPointerDown={question.prompt.length > LONG ? (e) => e.stopPropagation() : undefined}>
+        <AskText prompt={question.prompt} className="max-h-40 overflow-y-auto break-words text-[13px] leading-[1.45]" />
+      </div>
       {question.kind === 'confirm' && (
         <Choice
           yes={s.allow}

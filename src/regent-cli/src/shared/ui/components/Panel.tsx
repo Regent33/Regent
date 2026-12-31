@@ -9,6 +9,9 @@ interface PanelProps {
   readonly title: string;
   /** Total panel width in columns; clamped to the terminal. Defaults to 64. */
   readonly width?: number;
+  /** Teal; a question's is gold. */
+  readonly color?: string;
+  readonly titleColor?: string;
   readonly children: ReactNode;
 }
 
@@ -30,7 +33,13 @@ export function panelLayout(title: string, requested: number, columns: number): 
   return { title: fittedTitle, width };
 }
 
-export function Panel({ title, width = 64, children }: PanelProps) {
+export function Panel({
+  title,
+  width = 64,
+  color = palette.teal,
+  titleColor = palette.white,
+  children,
+}: PanelProps) {
   const { stdout } = useStdout();
   const layout = panelLayout(title, width, stdout?.columns ?? 80);
   // Top edge: "╭─ <title> " + fill + "╮", total length = width.
@@ -38,13 +47,13 @@ export function Panel({ title, width = 64, children }: PanelProps) {
 
   return (
     <Box flexDirection="column" width={layout.width}>
-      <Text color={palette.teal}>
+      <Text color={color}>
         {layout.width < 5 ? (
           "─".repeat(layout.width)
         ) : (
           <>
             {"╭─ "}
-            <Text bold color={palette.white}>
+            <Text bold color={titleColor}>
               {layout.title}
             </Text>
             {` ${fill}╮`}
@@ -56,7 +65,7 @@ export function Panel({ title, width = 64, children }: PanelProps) {
         width={layout.width}
         borderStyle="round"
         borderTop={false}
-        borderColor={palette.teal}
+        borderColor={color}
         paddingX={1}
       >
         {children}

@@ -11,6 +11,7 @@ mod board_routes;
 mod call_listen_ops;
 pub(super) mod call_voice_ops;
 mod code_ops;
+mod compact_ops;
 mod config_follow;
 pub mod config_ops;
 mod config_write;
@@ -62,7 +63,8 @@ pub(crate) use sandbox_ops::keep_build_folder;
 pub use wiring::{ConfigReload, Dispatcher};
 
 impl Dispatcher {
-    pub async fn handle(&self, req: RpcRequest) {
+    pub async fn handle(&self, mut req: RpcRequest) {
+        door::without_keys(&req.method, &mut req.params);
         if self.refused(&req) {
             return;
         }
@@ -210,6 +212,7 @@ impl Dispatcher {
             "git.commit" => self.git_request(req),
             "git.push" => self.git_request(req),
             "connectors.list" => self.mcp_request(req).await,
+            "connectors.add" => self.mcp_request(req).await,
             "mcp.list" => self.mcp_request(req).await,
             "mcp.edit" => self.mcp_request(req).await,
             "mcp.add" => self.mcp_request(req).await,
@@ -231,6 +234,7 @@ impl Dispatcher {
             "screen.hidden" => self.screen_hidden(req),
             "session.prefetch" => self.session_prefetch(req),
             "session.rewind" => self.session_rewind(req),
+            "session.compact" => self.session_compact(req),
             "session.aside" => self.session_aside(req),
             "session.steer" => self.session_talk(req),
             "session.branch" => self.session_talk(req),

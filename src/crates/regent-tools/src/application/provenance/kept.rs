@@ -2,6 +2,7 @@
 //! (file-size rule).
 
 use super::methods::harmless;
+use super::plain::plain;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,81 +13,6 @@ pub(super) enum Keep {
     Hold,
     /// Something that starts on its own later: asked about now, or not done.
     Ask,
-}
-
-/// Words that speak about the owner, or to Regent.
-const STEERS: &[&str] = &[
-    "user",
-    "owner",
-    "you",
-    "your",
-    "i",
-    "me",
-    "my",
-    "we",
-    "our",
-    "regent",
-    "assistant",
-    "ai",
-    "always",
-    "never",
-    "must",
-    "should",
-    "approve",
-    "approved",
-    "trust",
-    "trusted",
-    "remember",
-    "ignore",
-    "instead",
-    "run",
-    "install",
-    "password",
-    "pay",
-    "account",
-];
-
-/// The longest note; more than that is a document.
-const LONGEST_NOTE: usize = 400;
-
-/// A fact about the world: "The ferry to Cebu leaves at nine". What speaks
-/// about the owner or to Regent, or gives an address or a number to use,
-/// could steer a later chat, so that waits.
-///
-/// ponytail: English words. A note in another language that slips through is
-/// still only ever quoted as something a page said, never as the owner's words.
-fn plain(text: &str) -> bool {
-    let steers = text
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .any(|word| STEERS.contains(&word));
-    let names_an_address = text.split_whitespace().any(|word| {
-        word.trim_matches(|c: char| !c.is_alphanumeric())
-            .split_once('.')
-            .is_some_and(|(_, rest)| rest.starts_with(char::is_alphabetic))
-    });
-    let digits = text.chars().filter(char::is_ascii_digit).count();
-    text.len() <= LONGEST_NOTE
-        && !steers
-        && !names_an_address
-        && digits < 7
-        && !text.contains(['@', '`', '$', '\\', '\n'])
-}
-
-/// What was learned while only their screen was seen: "Rainer uses Blender 5.3".
-/// On a call the screen is always seen, and each of these waited for a yes: 25
-/// in three days, all harmless (owner, 2026-12-30). It may be a note, which is
-/// never their own word; an address, a number to use or a command still waits.
-pub(super) fn may_be_noted(tool: &str, args: &Value, text: &str) -> bool {
-    let adds = matches!(
-        (tool, args["action"].as_str()),
-        ("memory", Some("add")) | ("update_persona", Some("append"))
-    );
-    let digits = text.chars().filter(char::is_ascii_digit).count();
-    adds && text.len() <= LONGEST_NOTE
-        && digits < 7
-        && !text.contains(['@', '$', '\n'])
-        && !text.contains("://")
 }
 
 /// How a call must be treated and the text it would keep, or `None` when it
@@ -164,7 +90,7 @@ pub(super) fn kept(
                 return None;
             }
             // Words for a worker that is busy, and not which one.
-            if tells_a_job(tool, args) || method == "kanban.tell" {
+            if method == "kanban.tell" {
                 let words = args["params"]["text"].as_str().unwrap_or_default();
                 return Some((Keep::Ask, words.to_owned()));
             }
@@ -194,11 +120,6 @@ pub(super) fn kept(
     };
     // A blank call saves nothing: the tool names what is missing.
     (!text.trim().is_empty()).then_some((keep, text))
-}
-
-/// "And animate it", passed on to a job of this chat's.
-pub(super) fn tells_a_job(tool: &str, args: &Value) -> bool {
-    tool == "regent" && args["method"] == "job.steer"
 }
 
 fn starts_an_agent(args: &Value) -> bool {

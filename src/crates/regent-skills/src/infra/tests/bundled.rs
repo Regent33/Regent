@@ -2,7 +2,7 @@ use super::*;
 
 const NOTICES: &str = include_str!("../../../skills/THIRD_PARTY_NOTICES.md");
 
-const EXPECTED: [&str; 32] = [
+const EXPECTED: [&str; 33] = [
     "ponytail",
     "code-reviewer",
     "secure-code-guardian",
@@ -33,6 +33,7 @@ const EXPECTED: [&str; 32] = [
     "design-taste-frontend",
     "reverse-engineer-anything",
     "create",
+    "3d-modeling",
     "ffmpeg",
     "diagrams",
 ];

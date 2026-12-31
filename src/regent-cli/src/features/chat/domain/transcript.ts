@@ -11,6 +11,8 @@ import {
   type ChatPhase,
   type ChatState,
   commit,
+  endAll,
+  endStep,
   foldThought,
   initialChatState,
   withEntry,
@@ -19,6 +21,8 @@ import { withoutPartial } from "@features/chat/domain/finalReply.ts";
 import type { Questionnaire, QuestionnaireAnswer } from "@features/chat/domain/questionnaire.ts";
 import { isSaved, toRemember } from "@features/chat/domain/remembering.ts";
 import { stepOf } from "@features/chat/domain/steps.ts";
+import type { TranscriptEntry } from "@features/chat/domain/transcriptEntry.ts";
+import { actionLines } from "../../../../../shared/contracts/actionLines.ts";
 
 export type { TranscriptEntry } from "@features/chat/domain/transcriptEntry.ts";
 export { type ChatPhase, type ChatState, initialChatState };
@@ -32,10 +36,13 @@ export type ChatAction =
   // The whole card is done (submitted or dismissed) and the turn resumes.
   | { type: "questionResolved"; lines: readonly string[]; cancelled: boolean }
   | { type: "note"; text: string }
+  // Another engine added these to the chat: a call.
+  | { type: "followed"; entries: readonly TranscriptEntry[] }
   // The deacon turned the prompt down: no turn started, so none will end.
   | { type: "refused"; text: string }
   | { type: "streamClosed" }
-  | { type: "deaconEvent"; method: string; params: Record<string, unknown> };
+  // `now`: when it was heard, in ms.
+  | { type: "deaconEvent"; method: string; params: Record<string, unknown>; now?: number };
 
 const str = (params: Record<string, unknown>, key: string): string =>
   typeof params[key] === "string" ? (params[key] as string) : "";
@@ -55,7 +62,11 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       const { approved, words } = action;
       const said = words ? withEntry(state, { kind: "user", text: words }) : state;
       return {
-        ...withEntry(said, { kind: "approvalResolved", approved }),
+        ...withEntry(said, {
+          kind: "approvalResolved",
+          approved,
+          ...(state.approval ? { what: actionLines(state.approval.action)[0] ?? "" } : {}),
+        }),
         approval: null,
         saidNo: !approved,
         askedElsewhere: false,
@@ -79,12 +90,14 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       };
     case "note":
       return withEntry(state, { kind: "note", text: action.text });
+    case "followed":
+      return action.entries.reduce((s, { id: _, ...entry }) => withEntry(s, entry), state);
     case "refused":
       return { ...withEntry(state, { kind: "note", text: action.text }), phase: "idle", cut: true };
     case "streamClosed":
-      return withEntry(state, { kind: "note", text: COPY.engineGone });
+      return withEntry(endAll(state), { kind: "note", text: COPY.engineGone });
     case "deaconEvent":
-      return reduceEvent(state, action.method, action.params);
+      return reduceEvent(state, action.method, action.params, action.now);
   }
 }
 
@@ -99,7 +112,12 @@ const asking = (s: ChatState, params: Record<string, unknown>) => ({
         : s.behind,
 });
 
-function reduceEvent(s: ChatState, method: string, params: Record<string, unknown>): ChatState {
+function reduceEvent(
+  s: ChatState,
+  method: string,
+  params: Record<string, unknown>,
+  now?: number,
+): ChatState {
   switch (method) {
     case "turn.started":
       return { ...s, phase: "busy", cut: false };
@@ -112,24 +130,30 @@ function reduceEvent(s: ChatState, method: string, params: Record<string, unknow
       return { ...foldThought(s), streaming, streamingActive: true };
     }
     case "tool.start": {
-      const tool = COPY.toolStep(str(params, "tool"), num(params, "agents"));
-      const step = withEntry(commit(s), { kind: "tool", tool, ...stepOf(params) });
-      return { ...step, toKeep: toRemember(params) };
+      const raw = str(params, "tool");
+      const tool = COPY.toolStep(raw, num(params, "agents"));
+      const step = { raw, tool, ...stepOf(params), began: now };
+      const c = commit(s);
+      return { ...c, running: [...c.running, step], toKeep: toRemember(params) };
     }
-    case "tool.complete":
-      if (s.toKeep && str(params, "tool") === "memory" && isSaved(params)) {
+    case "tool.complete": {
+      const raw = str(params, "tool");
+      const end = params.is_error === true ? ("failed" as const) : undefined;
+      const done = endStep(s, raw, { end, now, gone: end !== undefined && s.saidNo });
+      if (s.toKeep && raw === "memory" && isSaved(params)) {
         const text = COPY.remembered(s.toKeep);
-        return { ...withEntry(s, { kind: "note", text }), toKeep: undefined };
+        return { ...withEntry(done, { kind: "note", text }), toKeep: undefined };
       }
-      return params.is_error === true && !s.saidNo
-        ? withEntry(s, { kind: "toolError", tool: str(params, "tool") })
-        : { ...s, saidNo: false };
+      return { ...done, saidNo: false };
+    }
     case "approval.request": {
       const tool = str(params, "tool");
       const actionText = str(params, "action");
-      const c = withEntry(commit(s), { kind: "approvalAsk", tool, action: actionText });
+      const why = str(params, "reason").replace(/\p{Cc}/gu, "\ufffd");
+      const ask = { kind: "approvalAsk" as const, tool, action: actionText };
+      const c = withEntry(commit(s), why ? { ...ask, why } : ask);
       const card = str(params, "card");
-      const approval = { tool, action: actionText, card };
+      const approval = { tool, action: actionText, card, why: why || undefined };
       return { ...c, ...asking(s, params), phase: "approving", approval };
     }
     // Every question of the card arrives in one notification, so the stepper
@@ -159,7 +183,7 @@ function reduceEvent(s: ChatState, method: string, params: Record<string, unknow
       return withEntry(s, { kind: "note", text: COPY.codeReverted });
     case "turn.interrupted":
       return {
-        ...withEntry(commit(s), { kind: "note", text: "interrupted" }),
+        ...withEntry(endAll(commit(s)), { kind: "note", text: "interrupted" }),
         phase: "idle",
         cut: true,
         question: null,
@@ -205,7 +229,12 @@ function reduceEvent(s: ChatState, method: string, params: Record<string, unknow
       };
     case "turn.complete":
       if (s.askedElsewhere) return { ...commit(s), behind: "idle" };
-      return { ...commit(s), phase: "idle", question: null, cut: str(params, "error") !== "" };
+      return {
+        ...endAll(commit(s)),
+        phase: "idle",
+        question: null,
+        cut: str(params, "error") !== "",
+      };
     default:
       return s;
   }

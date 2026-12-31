@@ -22,6 +22,7 @@ export const toolAbout = {
   export_project: '把「創作」中的作品存成檔案。',
   render_video: '把動畫變成影片檔。',
   edit_video: '剪接、合併和修改影片。',
+  review_3d: '從各個方向查看3D模型，並指出問題。',
   image_generation: '用文字產生圖片。',
   video_generation: '用文字產生 AI 短片。',
   audio_generation: '用文字產生音樂或聲音。',

@@ -45,7 +45,7 @@ Regent is in beta: it works, and it still changes a lot from one version to the 
 | **Create** | Videos, posters, mockups and prototypes, exported as MP4, HTML, PNG and more. |
 | **Documents** | PowerPoint, Word, Excel and PDF files you can edit afterwards. |
 | **Schedules** | "Every morning at 8, summarize my inbox." Results can go to a chat app you connected. |
-| **Connections** | 74 ready-made connectors (Notion, GitHub, Google Drive and more) and 18 chat services, among them Telegram, Slack, Discord, WhatsApp and Teams. |
+| **Connections** | 125 ready-made connectors (Notion, GitHub, Google Drive and more, [by industry](docs/CONNECTORS.md)) and 18 chat services, among them Telegram, Slack, Discord, WhatsApp and Teams. |
 | **Safety** | Commands run in a sandbox. Dangerous steps ask first unless you turn on Auto mode, and after Regent has read a web page or an email, the riskiest ones always ask. |
 
 How it works inside, in pictures: [Architecture](docs/architecture-design/README.md). More pictures and the story behind

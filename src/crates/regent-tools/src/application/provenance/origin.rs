@@ -77,6 +77,7 @@ const OWN: &[&str] = &[
     "edit_video",
     "export_project",
     "render_video",
+    "review_3d",
     "image_generation",
     "video_generation",
     "audio_generation",

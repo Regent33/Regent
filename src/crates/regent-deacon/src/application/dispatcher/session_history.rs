@@ -44,13 +44,26 @@ fn steps(
 
 impl Dispatcher {
     /// Stored transcript for one session (user/assistant text rows only —
-    /// tool plumbing stays internal). Additive API: `session.history`.
+    /// tool plumbing stays internal). Additive API: `session.history`. With
+    /// `after`, a row's number, it is `{tip, rows}`: the newest row's number and
+    /// the rows after that one, or no rows while the newest is still `seen`.
     pub(in crate::application::dispatcher) fn session_history(&self, req: RpcRequest) {
         let Some(s) = req.params.get("session_id").and_then(|v| v.as_str()) else {
             self.send(err_response(req.id, -32602, "missing session_id"));
             return;
         };
-        match self.sessions.session_history(&SessionId::from_string(s)) {
+        // An open chat asks every other second whether another engine added to it.
+        let after = req.params.get("after").and_then(Value::as_i64);
+        let tip = after.map(|_| {
+            let chat = SessionId::from_string(s);
+            self.sessions.newest_row(&chat).unwrap_or_default()
+        });
+        if let (Some(after), Some(tip)) = (after, tip)
+            && (tip <= after || req.params.get("seen").and_then(Value::as_i64) == Some(tip))
+        {
+            return self.send(ok_response(req.id, json!({"tip": tip, "rows": null})));
+        }
+        match self.sessions.whole_chat(&SessionId::from_string(s)) {
             Ok(messages) => {
                 let shown = self.sessions.shows_thinking();
                 let made = super::super::made::by_message(&artifacts_root(), &messages);
@@ -68,7 +81,7 @@ impl Dispatcher {
                 let items: Vec<_> = messages
                     .iter()
                     .filter(|m| {
-                        matches!(
+                        after.is_none_or(|after| m.id > after) && matches!(
                             m.message.role,
                             Role::User | Role::Assistant
                         ) && (m.message.content.as_deref().is_some_and(|c| !c.is_empty())
@@ -101,7 +114,11 @@ impl Dispatcher {
                         })
                     })
                     .collect();
-                self.send(ok_response(req.id, json!(items)));
+                let all = match tip {
+                    Some(tip) => json!({"tip": tip, "rows": items}),
+                    None => json!(items),
+                };
+                self.send(ok_response(req.id, all));
             }
             Err(e) => self.send(err_response(req.id, -32000, e.to_string())),
         }
@@ -118,7 +135,7 @@ impl Dispatcher {
             return;
         };
         let sid = SessionId::from_string(s);
-        let messages = match self.sessions.session_history(&sid) {
+        let messages = match self.sessions.whole_chat(&sid) {
             Ok(m) => m,
             Err(e) => {
                 self.send(err_response(req.id, -32000, e.to_string()));

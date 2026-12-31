@@ -67,7 +67,11 @@ pub(super) fn spoken_question(questionnaire: &serde_json::Value) -> Option<Strin
     }
     let id = questionnaire.get("id").and_then(serde_json::Value::as_str);
     let permission = id.is_some_and(|id| id.starts_with("approve-"));
-    if permission && said.chars().count() > READ_OUT {
+    if permission && said.contains("{\"") {
+        // Nobody wants to hear a program, or the number of a job.
+        let what = said.split([':', '(']).next().unwrap_or_default().trim();
+        said = format!("{what}. Read the card before you say yes. Allow it?");
+    } else if permission && said.chars().count() > READ_OUT {
         said = start_of(&said);
     }
     let labels: Vec<&str> = question

@@ -22,6 +22,7 @@ export const toolAbout = {
   export_project: 'Speichert etwas aus Erstellen als Datei.',
   render_video: 'Macht aus einer Animation eine Videodatei.',
   edit_video: 'Schneidet, verbindet und ändert Videos.',
+  review_3d: 'Sieht ein 3D-Modell von allen Seiten an und sagt, was nicht stimmt.',
   image_generation: 'Macht ein Bild aus Worten.',
   video_generation: 'Macht einen kurzen KI-Clip aus Worten.',
   audio_generation: 'Macht Musik oder einen Klang aus Worten.',
