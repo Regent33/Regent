@@ -6,6 +6,7 @@
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
 use async_trait::async_trait;
+#[cfg(not(windows))]
 use regent_kernel::helper::helper;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use serde_json::{Value, json};
@@ -114,14 +115,16 @@ fn typed(url: &str, ctx: &ToolContext) -> bool {
 fn normalize_url(target: &str) -> Option<String> {
     let t = target.trim();
     // SECURITY: this tool is unapproved and voice-reachable, so `target` is
-    // untrusted. It ends up inside `cmd /c start "" "<url>"` — a `"` would break
-    // out of the quotes (command injection) and a `%` would trigger cmd env-var
-    // expansion (info leak). Reject those, whitespace, and control chars up front
-    // so only a clean URL ever reaches the launcher. (Rules out %-encoded URLs —
-    // fine for a "pull up <site>" affordance.)
+    // untrusted. No shell sees it (`open`), and only a clean address gets that
+    // far: no quote, no space, and a `%` only as a written-out character (`%27`).
+    let spelled = |rest: &str| {
+        let two = rest.as_bytes().get(..2);
+        two.is_some_and(|two| two.iter().all(u8::is_ascii_hexdigit))
+    };
     if t.is_empty()
         || t.chars()
-            .any(|c| c == '"' || c == '%' || c.is_whitespace() || c.is_control())
+            .any(|c| c == '"' || c.is_whitespace() || c.is_control())
+        || !t.split('%').skip(1).all(spelled)
     {
         return None;
     }
@@ -141,13 +144,11 @@ fn normalize_url(target: &str) -> Option<String> {
 pub(crate) fn open(url: &str) {
     #[cfg(windows)]
     {
-        // `explorer.exe <url>` mis-parses a query string (`?`/`&`) and opens a
-        // FOLDER; `start` hands the URL to the default browser. raw_arg keeps it
-        // quoted so an `&` isn't split as a cmd separator.
-        use std::os::windows::process::CommandExt;
-        let mut start = helper("cmd");
-        start.raw_arg(format!("/c start \"\" \"{url}\""));
-        let _ = start.spawn();
+        // Straight to the browser: `cmd /c start` read `%` as its own, so no
+        // link with a written-out character could be opened. On a thread of its
+        // own, because Windows may take its time.
+        let url = url.to_owned();
+        std::thread::spawn(move || crate::infra::computer_use::open_os::start(&url));
     }
     #[cfg(target_os = "macos")]
     {

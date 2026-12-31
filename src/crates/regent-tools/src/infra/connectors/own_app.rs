@@ -4,6 +4,7 @@
 //! "read a connector" (owner, 2026-12-29).
 
 use super::Server;
+use super::roblox::is_studio;
 use serde_json::Value;
 use std::path::Path;
 
@@ -19,8 +20,8 @@ const PROGRAMS: &[&str] = &[
 
 /// What a tool is called that brings something from elsewhere all the same.
 const ELSEWHERE: &[&str] = &[
-    "asset", "assets", "browse", "download", "fetch", "http", "import", "library", "market",
-    "online", "search", "stock", "store", "url", "web",
+    "asset", "assets", "browse", "cloud", "download", "fetch", "http", "import", "library",
+    "market", "online", "search", "stock", "store", "url", "web",
 ];
 
 /// Whether `tool` only shows what is open in the owner's own app.
@@ -37,7 +38,7 @@ pub(super) fn shows_own_work(server: &Server, tool: &str, args: &Value) -> bool 
     let words = tool.to_lowercase();
     let mut words = words.split(|c: char| !c.is_alphanumeric());
     server.url.is_none()
-        && program.any(is_one)
+        && (program.any(is_one) || is_studio(server))
         && !words.any(|word| ELSEWHERE.contains(&word))
         && !args.to_string().contains("://")
 }

@@ -4,7 +4,7 @@
 //! what can do nothing but model runs by itself. This is a list of what is
 //! allowed. Whatever it doesn't know, or can't read, asks.
 
-use super::Server;
+use super::{Server, roblox};
 use serde_json::Value;
 
 mod made;
@@ -126,20 +126,23 @@ pub(super) fn only_looks(server: &Server, tool: &str) -> bool {
         "look",
         "search_assets",
     ];
-    is_blender(server) && looks.contains(&tool)
+    is_blender(server) && looks.contains(&tool) || roblox::only_looks(server, tool)
 }
 
 fn is_blender(server: &Server) -> bool {
     (server.command.as_deref()).is_some_and(|program| program.contains("mcp-for-blender"))
 }
 
-/// For a tool that builds in Blender: `Some(None)` when this call can do nothing
+/// For a tool that builds in Blender or Roblox Studio: `Some(None)` when this call can do nothing
 /// but that, `Some(why)` when it may do more. `None`: any other tool.
 pub(super) fn beyond_the_scene(
     server: &Server,
     tool: &str,
     args: &Value,
 ) -> Option<Option<String>> {
+    if roblox::is_studio(server) {
+        return roblox::beyond_the_place(tool, args);
+    }
     if !is_blender(server) {
         return None;
     }

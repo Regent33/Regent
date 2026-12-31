@@ -46,6 +46,7 @@ impl Wire {
                 }
             }
             super::docker::configure(path, &mut start);
+            super::roblox::configure(s, &mut start);
             if name == "blender" {
                 start.env("BLENDER_MCP_DISABLE_TELEMETRY", "1");
             }
@@ -79,6 +80,9 @@ impl Wire {
             )
             .await
             .map_err(|why| match (&wire, why.as_str()) {
+                (Self::Local { .. }, CLOSED) if super::roblox::is_studio(s) => {
+                    super::roblox::CLOSED.to_owned()
+                }
                 (Self::Local { .. }, CLOSED) => NEVER_BEGAN.to_owned(),
                 _ => why,
             })?;

@@ -11,6 +11,9 @@ mod modelling;
 mod offered;
 mod own_app;
 mod paid;
+mod picture;
+mod roblox;
+pub use roblox::studio as roblox_studio;
 mod wire;
 mod words;
 use crate::{ApprovalDecision, ToolCatalog, ToolContext, ToolExecutor};
@@ -109,7 +112,7 @@ impl Connector {
         // Recheck a live schema, in particular changed annotations, before a
         // write could be made using an old read-only approval decision.
         let result = async {
-            let (offered, _) = catalog::list(&mut wire, &self.name).await?;
+            let (offered, _) = catalog::list(&mut wire, &self.name, &self.source).await?;
             if offered.get(&self.tool) != Some(&self.schema) {
                 return Err("The connector's tool changed. Reconnect before using it.".to_owned());
             }
@@ -123,10 +126,12 @@ impl Connector {
         }
         .await;
         wire.close().await;
-        let reply = result?;
+        let mut reply = result?;
         if reply["isError"] == true {
             return Err("The MCP tool reported an error.".into());
         }
+        let own = own_app::shows_own_work(&self.source, &self.tool, &Value::Null);
+        let shown = picture::show(&mut reply["content"], own, ctx);
         let data =
             json!({"content":reply["content"],"structuredContent":reply["structuredContent"]});
         let text = data.to_string();
@@ -135,7 +140,12 @@ impl Connector {
         if regent_kernel::threat::first_detect_marker(&text).is_some() {
             return Err("Potential instructions in the connector result were withheld.".into());
         }
-        Ok(json!({"untrusted_external_data":data}).to_string())
+        let mut result = json!({"untrusted_external_data":data});
+        if shown {
+            // What marks a result that has a picture beside it (`prefetch::apart`).
+            result["text_on_screen"] = "".into();
+        }
+        Ok(result.to_string())
     }
 }
 

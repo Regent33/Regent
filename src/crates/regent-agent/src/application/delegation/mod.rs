@@ -23,10 +23,12 @@ pub use tool::DelegateTool;
 use crate::domain::side_model::SideModel;
 use crate::domain::swarm::Swarm;
 use regent_kernel::ToolDefinition;
-use regent_providers::Effort;
+use regent_providers::{ChatProvider, Effort};
 use serde_json::json;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
+
+pub type Named = Arc<dyn Fn(&str) -> Arc<dyn ChatProvider> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct DelegationConfig {
@@ -42,6 +44,9 @@ pub struct DelegationConfig {
     pub child_system_prompt: String,
     /// What the children run on; unset, on the chat's model.
     pub model: SideModel,
+    /// Turns the name of a model into the way to it, for a child that was asked
+    /// for on another one. `None`: nobody may choose here.
+    pub named: Option<Named>,
     /// The owner's effort setting, shared so a change reaches the next child.
     /// A child of an Ultra turn gets the model's highest level, and none of
     /// what else Ultra does: it can't set agents of its own to work that way.
@@ -64,6 +69,7 @@ impl Default for DelegationConfig {
                                   summary of what you did and found."
                 .to_owned(),
             model: SideModel::default(),
+            named: None,
             effort: Arc::default(),
             fast: Arc::default(),
             max_turn_tokens: None,
@@ -75,10 +81,9 @@ impl Default for DelegationConfig {
 pub fn delegate_definition() -> ToolDefinition {
     ToolDefinition {
         name: "delegate_task".into(),
-        description: "Delegate work to isolated worker agents. Pass a single goal, or tasks \
-                      (array) to run several workers in parallel. Workers see only their task \
-                      plus the optional context string — never this conversation. Each returns \
-                      a summary; results come back in task order."
+        description: "Delegate work to isolated worker agents: a single goal, or tasks (array) \
+                      for several workers in parallel. They see only their task and the context, \
+                      never this conversation. Each returns a summary, in task order."
             .into(),
         parameters: json!({
             "type": "object",
@@ -86,7 +91,10 @@ pub fn delegate_definition() -> ToolDefinition {
                 "goal": {"type": "string", "description": "One task for one worker."},
                 "tasks": {"type": "array", "items": {"type": "string"},
                           "description": "Several independent tasks run in parallel."},
-                "context": {"type": "string", "description": "Shared brief prepended to every task."}
+                "context": {"type": "string", "description": "Shared brief prepended to every task."},
+                "models": {"type": "array", "items": {"type": "string"},
+                           "description": "Only if they ask for other models: 'provider/model' for each \
+                                           task, from model.list. One goal goes to all of them."}
             }
         }),
         toolset: "delegation".into(),
