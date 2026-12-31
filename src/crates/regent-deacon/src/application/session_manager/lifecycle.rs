@@ -4,6 +4,7 @@
 //! `code.plan` phase, so that turn physically cannot edit.
 
 use super::SessionManager;
+use super::compact::Opened;
 use super::hooks::ApprovalTx;
 use crate::domain::errors::DeaconError;
 use regent_agent::Agent;
@@ -99,6 +100,10 @@ impl SessionManager {
         if self.entries.lock().await.contains_key(&session_id) {
             return Ok(session_id);
         }
+        let session_id = match self.newest_of(session_id).await? {
+            Opened::Live(id) => return Ok(id),
+            Opened::Cold(id) => id,
+        };
 
         let meta = self
             .store

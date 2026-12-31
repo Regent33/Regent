@@ -41,7 +41,8 @@ export function notifyIfAway(title: string, body: string): void {
   playChime();
   void (async () => {
     if (!(await ensurePermission())) return;
-    sendNotification({ title, body });
+    // A question's program is for its card: here only what wants to run.
+    sendNotification({ title, body: body.replace(/: (\S+ )?\{"[\s\S]*$/, '') });
   })();
 }
 

@@ -71,6 +71,7 @@ pub(crate) fn commands_list() -> Value {
         {"name": "insights",  "description": "Everything Regent used, and where it went", "executable": true},
         {"name": "usage",     "description": "Tokens and price: this chat, today, 7 days", "executable": true},
         {"name": "context",   "description": "How full this chat is, and with what", "executable": true},
+        {"name": "compact",   "description": "Sum up the older part of this chat",   "executable": true},
         {"name": "gatekeeper", "description": "Is Jev on, and is it healthy",        "executable": true},
         {"name": "why",       "description": "Jev's latest decision, and why",      "executable": true},
         // Board.

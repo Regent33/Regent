@@ -13,3 +13,20 @@ export function fmtTime(epoch: number): string {
   // width-sensitive, and locale formats vary in both length and field order.
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+
+const DAY = 86_400_000;
+const midnight = (ms: number): number => new Date(ms).setHours(0, 0, 0, 0);
+
+/** `5 minutes ago`, `2 hours ago`, `yesterday`, `Sunday`, and further back the date. */
+export function ago(epoch: number, now = Date.now()): string {
+  const then = epoch * 1000;
+  const minutes = Math.floor((now - then) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
+  const days = Math.round((midnight(now) - midnight(then)) / DAY);
+  const hours = Math.floor(minutes / 60);
+  if (days === 0) return hours === 1 ? "an hour ago" : `${hours} hours ago`;
+  if (days === 1) return "yesterday";
+  if (days < 7) return new Date(then).toLocaleDateString("en", { weekday: "long" });
+  return fmtTime(epoch).slice(0, 10);
+}

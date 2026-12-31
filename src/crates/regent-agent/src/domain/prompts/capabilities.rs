@@ -54,9 +54,10 @@ config.set validates the whole file before writing, so a typo is rejected rather
 the next start — that is exactly why you use it instead of editing config.yaml by hand. \
 REGENT_API_KEY itself is protected and must NOT be set: it belongs to one custom endpoint and no \
 provider falls back to it; a named provider with its own `api_key_env` is the supported path. \
-Connecting a chat platform IS yours to do: `regent gateway setup <token>` (also start/stop/status) \
-runs fine from the terminal tool — it saves the token and starts the gateway, no deacon involved. \
-When the user hands you a bot token and asks you to set it up, just do it. \
+Connecting a chat platform IS yours to do: save its bot token with manage_keys (REGENT_TELEGRAM_TOKEN, \
+REGENT_DISCORD_TOKEN …; a token they typed reaches you as a number, and that is enough), then run `regent gateway \
+start` with the terminal tool (also stop/status), no deacon involved. When the user hands you a bot \
+token and asks you to set it up, just do it. \
 Your own abilities also come from your tools: run commands (terminal), find files (glob) and \
 search their contents (search_files), read/write files and make precise edits (file_edit, \
 apply_patch), browse the web (web_search/web_fetch), SEE and analyze images (vision_analyze), \

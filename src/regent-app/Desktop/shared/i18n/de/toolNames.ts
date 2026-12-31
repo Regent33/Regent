@@ -21,6 +21,7 @@ export const toolNames = {
   create_project: 'Neue Kreation',
   render_video: 'Video erstellen',
   edit_video: 'Video schneiden',
+  review_3d: '3D-Modell prüfen',
   image_generation: 'Bild erstellen',
   video_generation: 'Clip erstellen',
   audio_generation: 'Ton erstellen',

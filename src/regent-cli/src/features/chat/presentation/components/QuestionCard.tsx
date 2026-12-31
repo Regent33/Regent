@@ -3,6 +3,7 @@ import type { Question } from "@features/chat/domain/questionnaire.ts";
 import { isMulti } from "@features/chat/domain/questionnaire.ts";
 import type { QuestionRow, Selection } from "@features/chat/domain/selection.ts";
 import { rankOf } from "@features/chat/domain/selection.ts";
+import { Panel } from "@shared/ui/components/Panel.tsx";
 import { SelectList, type SelectRow } from "@shared/ui/components/SelectList.tsx";
 import { palette } from "@shared/ui/tokens/theme.ts";
 // One question of a structured `ask_user` card. Render-only — the parent owns
@@ -52,16 +53,17 @@ export function QuestionCard({ question, rows, selection, step, total }: Questio
   }));
 
   return (
-    <Box flexDirection="column">
+    <Panel
+      title={`${COPY.hasQuestion}${COPY.questionStep(step, total)}`}
+      width={(process.stdout.columns ?? 80) - 3}
+      color={palette.gold}
+      titleColor={palette.goldBright}
+    >
       <Text>
-        <Text bold color={palette.gold}>
-          ⁇{" "}
-        </Text>
         {question.header ? <Text color={palette.tealDim}>[{question.header}] </Text> : null}
         <Text bold color={palette.white}>
           {question.prompt}
         </Text>
-        <Text color={palette.grey}>{COPY.questionStep(step, total)}</Text>
       </Text>
       {displayRows.length > 0 ? (
         <Box marginTop={1} flexDirection="column">
@@ -72,6 +74,6 @@ export function QuestionCard({ question, rows, selection, step, total }: Questio
         {" "}
         {isMulti(question.kind) ? COPY.questionKeysMulti : COPY.questionKeysSingle}
       </Text>
-    </Box>
+    </Panel>
   );
 }

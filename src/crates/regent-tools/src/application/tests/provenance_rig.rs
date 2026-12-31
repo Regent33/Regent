@@ -71,8 +71,9 @@ impl WaitingList for Shelf {
         self.0.lock().unwrap().push(line);
         Ok(())
     }
-    fn note(&self, text: &str, from: &str) -> Result<(), String> {
-        let line = format!("noted from {from}: {text}");
+    fn note(&self, text: &str, from: &str, for_good: bool) -> Result<(), String> {
+        let long = if for_good { " for good" } else { "" };
+        let line = format!("noted{long} from {from}: {text}");
         self.0.lock().unwrap().push(line);
         Ok(())
     }

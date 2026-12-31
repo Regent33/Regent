@@ -39,7 +39,11 @@ impl SessionManager {
     pub(crate) async fn forget_chats(&self, ids: &[String]) {
         let mut entries = self.entries.lock().await;
         for id in ids {
-            entries.remove(&SessionId::from_string(id.as_str()));
+            let mut half = Some(SessionId::from_string(id.as_str()));
+            while let Some(id) = half {
+                entries.remove(&id);
+                half = self.store.went_on_from(&id).unwrap_or_default();
+            }
         }
     }
 }

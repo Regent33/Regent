@@ -1,35 +1,31 @@
-import { BRAND } from "@app/config/brand.ts";
+import { BRAND, COPY } from "@app/config/brand.ts";
+import { COMMANDS, present, type Row, SKILLS, TOOLS } from "@app/config/welcomeLists.ts";
 import type { SkillInfo, ToolInfo } from "@app/presentation/useBootstrap.ts";
+import type { Setting } from "@features/chat/presentation/useSetting.ts";
+import type { GoOn } from "@features/sessions/data/goOn.ts";
 import { KING_ART } from "@shared/ui/brand/kingArt.generated.ts";
 import { PixelArt } from "@shared/ui/brand/PixelArt.tsx";
 import { Panel } from "@shared/ui/components/Panel.tsx";
-import { displayModel } from "@shared/ui/displayModel.ts";
 import { palette } from "@shared/ui/tokens/theme.ts";
-// The bordered welcome panel: categorised Skills / Tools / Commands on the
-// left (grouped by category), and the kneeling-king mark on the
-// right with the model, working directory, and session id centred beneath it.
+// The bordered welcome: what you were doing, then Skills / Tools / Commands in
+// plain words on the left; on the right the kneeling king, and below him who
+// answers and where.
 import { Box, Text } from "ink";
+import type { ReactNode } from "react";
+import { modelName } from "../../../../shared/contracts/modelName.ts";
 
-interface WelcomePanelProps {
+export interface Greeting {
   readonly model: string;
   readonly cwd: string;
-  readonly sessionId: string;
+  readonly branch: string;
+  readonly setting: Setting;
   readonly skills: readonly SkillInfo[];
   readonly tools: readonly ToolInfo[];
-  readonly commandGroups: Record<string, readonly string[]>;
-  /** The most rows a section may take. */
-  readonly perSection?: number;
+  readonly recent: readonly GoOn[];
 }
 
-export function WelcomePanel({
-  model,
-  cwd,
-  sessionId,
-  skills,
-  tools,
-  commandGroups,
-  perSection = MAX_ROWS,
-}: WelcomePanelProps) {
+export function WelcomePanel(props: Greeting) {
+  const { model, cwd, branch, setting, skills, tools, recent } = props;
   // Sized once at launch width (minus the greeting's paddingX), matching the
   // input frame. The greeting commits to native scrollback, so — per the resize
   // model — it intentionally does not reflow afterwards.
@@ -37,71 +33,107 @@ export function WelcomePanel({
   // The art is a rectangle; measure the WIDEST row, not row 0, or a ragged
   // regeneration would silently under-reserve and wrap the mark.
   const kingWidth = KING_ART.reduce((w, row) => Math.max(w, row.length), 0) || 30;
-  const lineBudget = leftColumnBudget(width, kingWidth);
-
-  const skillGroups = groupBy(skills, (s) => s.tags[0] ?? "general");
-  const toolGroups = groupBy(tools, (t) => t.toolset);
+  const room = leftColumnBudget(width, kingWidth);
+  const names = (all: readonly { readonly name: string }[]) => all.map((one) => one.name);
+  const commands = COMMANDS.map(([name, items]): Row => [name, items.map(([word]) => word)]);
+  const how = [setting.effort, setting.auto ? "Auto mode" : ""].filter(Boolean).join("   ");
 
   return (
     <Panel title={`${BRAND.name} v${BRAND.version}`} width={width}>
       {/* Two columns spanning the panel: text hugs the left border, the king
-          mark hugs the right: so there's no dead space to the right of the art
-          (the earlier flex-start dumped all slack there). The gap sits between
-          the columns instead. */}
+          mark hugs the right, and the gap sits between them. */}
       <Box marginTop={1} justifyContent="space-between" alignItems="flex-start">
-        {/* Left: categorised Skills, Tools, Commands. */}
         <Box flexDirection="column" flexShrink={1} marginRight={4}>
-          <CategorySection
-            heading="Skills"
-            groups={skillGroups}
-            empty="none yet; they grow as we work together"
-            maxChars={lineBudget}
-            maxRows={perSection}
-          />
-          <CategorySection
-            heading="Tools"
-            groups={toolGroups}
-            empty="none enabled"
-            maxChars={lineBudget}
-            maxRows={perSection}
-          />
-          <CategorySection
-            heading="Commands"
-            groups={commandGroups}
-            maxChars={lineBudget}
-            maxRows={perSection}
-          />
-          <Text color={palette.grey}>
-            tip: run any command in chat with /, such as /status or /soul
+          {recent.length > 0 ? (
+            <Section heading="Go on with">
+              {recent.map((chat, i) => (
+                <RecentLine key={chat.id} no={i + 1} chat={chat} room={room} />
+              ))}
+            </Section>
+          ) : null}
+          <Section heading="Skills" count={skills.length}>
+            <Lines rows={present(SKILLS, names(skills), "yours")} room={room} />
+          </Section>
+          <Section heading="Tools" count={tools.length}>
+            <Lines rows={present(TOOLS, names(tools))} room={room} />
+          </Section>
+          <Section heading="Commands">
+            <Lines rows={commands} room={room} />
+          </Section>
+          <Text wrap="truncate" color={palette.grey}>
+            <Text color={palette.faint}>tip: </Text>
+            {recent.length > 0 ? COPY.goOnTip(recent.length) : COPY.commandsTip}
           </Text>
         </Box>
-        {/* Right: the king mark, with model / cwd / session centred beneath it.
-            flexShrink=0 + explicit width keeps the art's exact shape no matter
+        {/* flexShrink=0 + explicit width keeps the art's exact shape no matter
             how tall the text column grows. */}
         <Box flexDirection="column" flexShrink={0} width={kingWidth} alignItems="center">
           <PixelArt rows={KING_ART} />
-          {/* Every line here is BOTH truncated and wrap-disabled. The model was
-              neither: a 40-character id like
-              "nvidia/nvidia/nemotron-3-ultra-550b-a55b" wrapped onto a second
-              line inside a 30-wide column, growing the art's column and
-              breaking the panel's balance. `truncate` keeps the TAIL, which is
-              the identifying half of both a model id and a path. */}
+          {/* Every line is BOTH cut and wrap-disabled: a 40-character id used to
+              wrap and break the panel's balance. `truncate` keeps the TAIL, the
+              telling half of a model id and of a path. */}
           <Box marginTop={1} flexDirection="column" alignItems="center">
             <Text bold wrap="truncate" color={palette.white}>
-              {truncate(displayModel(model), kingWidth)}
+              {truncate(modelName(model), kingWidth)}
             </Text>
+            {how ? (
+              <Text wrap="truncate" color={palette.teal}>
+                {how}
+              </Text>
+            ) : null}
             <Text wrap="truncate" color={palette.grey}>
               {truncate(cwd, kingWidth)}
             </Text>
-            <Text wrap="truncate" color={palette.tealDim}>
-              session {truncate(sessionId, kingWidth - 8)}
-            </Text>
+            {branch ? (
+              <Text wrap="truncate" color={palette.teal}>
+                on {truncate(branch, kingWidth - 3)}
+              </Text>
+            ) : null}
           </Box>
         </Box>
       </Box>
     </Panel>
   );
 }
+
+function RecentLine({ no, chat, room }: { no: number; chat: GoOn; room: number }) {
+  const name = Math.min(34, Math.floor(room * 0.5));
+  const cut = chat.name.length > name ? `${chat.name.slice(0, name - 1)}…` : chat.name;
+  return (
+    <Text wrap="truncate">
+      <Text color={palette.tealBright}>{` ${no} `}</Text>
+      <Text color={palette.silver}>{cut.padEnd(name + 2)}</Text>
+      <Text color={palette.grey}>{chat.when}</Text>
+    </Text>
+  );
+}
+
+function Section({
+  heading,
+  count,
+  children,
+}: {
+  heading: string;
+  count?: number;
+  children: ReactNode;
+}) {
+  return (
+    <Box flexDirection="column" marginBottom={1}>
+      <Text>
+        <Text bold color={palette.teal}>
+          {heading}
+        </Text>
+        {count === undefined ? null : <Text color={palette.faint}>{`  ${count}`}</Text>}
+      </Text>
+      {children}
+    </Box>
+  );
+}
+
+const Lines = ({ rows, room }: { rows: readonly Row[]; room: number }) =>
+  rows.map(([name, items]) => (
+    <CategoryLine key={name} category={name} items={items} maxChars={room} />
+  ));
 
 // Columns the left text column really has, derived from the layout rather than
 // guessed. Panel draws a border (2) and pads by 1 each side (2), and the text
@@ -163,60 +195,7 @@ export function fitCategory(
   return { label, body: shown.slice(0, roomIfTruncated) + ELLIPSIS };
 }
 
-// Bucket items by category, preserving each category's insertion order.
-function groupBy<T extends { name: string }>(
-  items: readonly T[],
-  category: (item: T) => string,
-): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  for (const item of items) {
-    const key = category(item);
-    out[key] ??= [];
-    out[key].push(item.name);
-  }
-  return out;
-}
-
-// Cap rows + items so the left column stays compact and never dwarfs the king
-// mark on the right; overflow collapses to a "…" so the section reads at a
-// glance. MAX_ROWS bounds height; MAX_ITEMS bounds each line's width.
-export const MAX_ROWS = 6;
 const MAX_ITEMS = 12;
-
-function CategorySection({
-  heading,
-  groups,
-  empty,
-  maxChars,
-  maxRows,
-}: {
-  heading: string;
-  groups: Record<string, readonly string[]>;
-  empty?: string;
-  maxChars: number;
-  maxRows: number;
-}) {
-  const categories = Object.keys(groups).sort();
-  const shown = categories.slice(0, maxRows);
-  const hiddenRows = categories.length - shown.length;
-  return (
-    <Box flexDirection="column" marginBottom={1}>
-      <Text bold color={palette.teal}>
-        {heading}
-      </Text>
-      {categories.length === 0 ? (
-        <Text color={palette.grey}>{empty ?? "-"}</Text>
-      ) : (
-        <>
-          {shown.map((c) => (
-            <CategoryLine key={c} category={c} items={groups[c] ?? []} maxChars={maxChars} />
-          ))}
-          {hiddenRows > 0 && <Text color={palette.grey}>… +{hiddenRows} more</Text>}
-        </>
-      )}
-    </Box>
-  );
-}
 
 // `category: a, b, c …`, fitted to `maxChars` by `fitCategory` above. The
 // wrapping is disabled explicitly: Ink would otherwise reflow an over-long line

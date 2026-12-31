@@ -26,9 +26,21 @@ fn the_card_names_the_action_and_asks_yes_or_no() {
             .prompt
             .contains("&& del report.docx. Allow it?")
     );
-    let endless = approval_question("terminal", &"x".repeat(5_000));
+    let endless = approval_question("terminal", &"x".repeat(21_000));
     let prompt = &endless.questions[0].prompt;
     assert!(prompt.contains("and 1000 more letters that don't fit here"));
+    let own = approval_question("regent", "Connect DeepWiki");
+    assert_eq!(
+        own.questions[0].prompt,
+        "Regent asks: Connect DeepWiki. Allow it?"
+    );
+    // A tool's arguments come as they are, so that a card can lay them out.
+    let args = r#"{"code":"for v in x:\n    move(v)"}"#;
+    let code = approval_question("blender__execute_blender_code", args);
+    assert_eq!(
+        code.questions[0].prompt,
+        format!("Regent wants to use blender (execute blender code): {args}. Allow it?")
+    );
 }
 
 #[test]

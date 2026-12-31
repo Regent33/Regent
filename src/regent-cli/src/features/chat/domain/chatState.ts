@@ -1,9 +1,18 @@
 // What the chat in the terminal is showing right now, and how a line gets into
 // it. Split from transcript.ts (file-size rule).
 import type { Questionnaire, QuestionnaireAnswer } from "@features/chat/domain/questionnaire.ts";
-import type { TranscriptEntry } from "@features/chat/domain/transcriptEntry.ts";
+import type { Step } from "@features/chat/domain/steps.ts";
+import type { StepEnd, TranscriptEntry } from "@features/chat/domain/transcriptEntry.ts";
 
 export type ChatPhase = "idle" | "busy" | "approving" | "questioning";
+
+export interface Running extends Step {
+  /** The engine's name for the tool: how its end is known. */
+  readonly raw: string;
+  readonly tool: string;
+  /** When it began, in ms. */
+  readonly began?: number | undefined;
+}
 
 export interface ChatState {
   readonly entries: readonly TranscriptEntry[];
@@ -11,6 +20,8 @@ export interface ChatState {
   readonly streamingActive: boolean;
   /** What the model is thinking right now, and for how long. */
   readonly thinking: { readonly text: string; readonly ms: number } | null;
+  /** The steps at work right now. They go into the chat as they end. */
+  readonly running: readonly Running[];
   readonly phase: ChatPhase;
   /** The last answer was stopped, or broke off. */
   readonly cut: boolean;
@@ -18,6 +29,7 @@ export interface ChatState {
     readonly tool: string;
     readonly action: string;
     readonly card: string;
+    readonly why?: string | undefined;
   } | null;
   /** What Regent is about to remember, to show it once it is saved. */
   readonly toKeep?: string | undefined;
@@ -48,6 +60,7 @@ export const initialChatState: ChatState = {
   streaming: "",
   streamingActive: false,
   thinking: null,
+  running: [],
   phase: "idle",
   cut: false,
   approval: null,
@@ -73,6 +86,27 @@ type NewEntry = TranscriptEntry extends infer T
 export function withEntry(s: ChatState, e: NewEntry): ChatState {
   const entry = { id: s.nextId, ...e } as TranscriptEntry;
   return { ...s, entries: [...s.entries, entry], nextId: s.nextId + 1 };
+}
+
+/** The first running step of that tool is over. `gone`: it never ran, so it leaves no line. */
+export function endStep(
+  s: ChatState,
+  raw: string,
+  how: { end?: StepEnd | undefined; now?: number | undefined; gone?: boolean },
+): ChatState {
+  const at = s.running.findIndex((step) => step.raw === raw);
+  const step = s.running[at];
+  if (!step) return s;
+  const { raw: _, began, ...shown } = step;
+  const rest = { ...s, running: s.running.filter((_, i) => i !== at) };
+  if (how.gone) return rest;
+  const ms = began !== undefined && how.now !== undefined ? { ms: how.now - began } : {};
+  return withEntry(rest, { kind: "tool", ...shown, ...ms, ...(how.end ? { end: how.end } : {}) });
+}
+
+/** The answer is over: what still ran is told as cut short. */
+export function endAll(s: ChatState): ChatState {
+  return s.running.reduce((now, { raw }) => endStep(now, raw, { end: "cut" }), s);
 }
 
 // Thinking ends where the answer or a tool begins.

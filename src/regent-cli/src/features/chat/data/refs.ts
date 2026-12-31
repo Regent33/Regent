@@ -146,3 +146,10 @@ export async function expandRefs(
     problems,
   };
 }
+
+/** The branch a folder is on; empty outside a repository. */
+export const branchOf = (cwd: string): Promise<string> =>
+  git(cwd, ["branch", "--show-current"]).then(
+    (said) => (said === "(nothing)" ? "" : said.trim()),
+    () => "",
+  );

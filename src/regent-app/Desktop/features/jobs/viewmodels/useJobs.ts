@@ -30,8 +30,15 @@ function apply(event: JobEvent): void {
 
 async function refresh(): Promise<void> {
   const listed = await deaconRequest<unknown[]>('job.list', {});
-  if (listed.ok && Array.isArray(listed.value)) apply({ type: 'listed', rows: listed.value });
+  if (!listed.ok || !Array.isArray(listed.value)) return;
+  const { jobs } = store.getState();
+  const now = reduceJobs(jobs, { type: 'listed', rows: listed.value });
+  if (JSON.stringify(now) !== JSON.stringify(jobs)) store.setState({ jobs: now });
 }
+
+/** A call's jobs run in an engine of its own, whose events never come here: their
+ * steps stood still until a restart (owner, 2026-12-31). The ledger has them all. */
+const REFRESH_MS = 2000;
 
 const toldOf = new Set<string>();
 /** On the desktop too, when the window is in the background. */
@@ -75,6 +82,7 @@ function ensureStarted(): void {
     }
   });
   void refresh();
+  setInterval(() => { if (!document.hidden) void refresh(); }, REFRESH_MS);
 }
 
 /** Every live job, in start order. */

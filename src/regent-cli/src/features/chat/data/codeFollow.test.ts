@@ -12,11 +12,14 @@ test("the steps and the code of this chat's coding session are shown, and nobody
         tool: "write_file",
         args_detail: { kind: "write", path, after: "const FEW = 3;\n" },
       });
+    const done = (id: string) => rig.say("tool.complete", { session_id: id, tool: "write_file" });
     rig.say("code.started", { session_id: "other" });
     child("other", "theirs.ts");
     rig.say("tool.start", { tool: "code_task" });
     rig.say("code.started", { session_id: "mine" });
     child("mine", "fold.ts");
+    done("mine");
+    done("other");
     rig.say("code.verify", { session_id: "mine", passed: true, summary: "12 passed" });
     await Bun.sleep(80);
     const seen = rig.look();

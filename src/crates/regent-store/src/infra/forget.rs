@@ -4,6 +4,7 @@ use super::sessions::row_to_stored;
 use crate::domain::entities::StoredMessage;
 use crate::domain::errors::StoreError;
 use crate::infra::db::Store;
+use crate::infra::went_on::older_half;
 use regent_kernel::SessionId;
 use rusqlite::params;
 
@@ -16,7 +17,7 @@ const CODE: &str = "code";
 impl Store {
     /// Notes whose copy the review `review` holds, for the day `chat` is deleted.
     pub fn review_is_of(&self, review: &SessionId, chat: &SessionId) -> Result<(), StoreError> {
-        self.rename_session(review, Some(&title_of(chat)))
+        self.rename_session(review, Some(&title_of(chat.as_str())))
             .map(|_| ())
     }
 
@@ -58,21 +59,23 @@ impl Store {
     }
 
     /// Permanently removes a session and all its history (messages + turns),
-    /// the reviews made of it, what was coded for it and the episode remembered of it. A chat that
-    /// went on from it (compaction) stays. `messages_fts` is cleaned by the
+    /// the reviews made of it, what was coded for it and the episode remembered of it, and the
+    /// same of the older part it goes on from (compaction). What went on from it stays. `messages_fts` is cleaned by the
     /// AFTER DELETE trigger on `messages`. Returns whether the session existed.
     pub fn delete_session(&self, id: &SessionId) -> Result<bool, StoreError> {
         self.with_write(|tx| {
-            let mut gone: Vec<String> = tx
-                .prepare(
-                    "SELECT id FROM sessions WHERE source = ?1 AND title = ?2
-                     UNION SELECT id FROM sessions WHERE source = ?3 AND parent_session_id = ?4",
-                )?
-                .query_map(params![REVIEW, title_of(id), CODE, id.as_str()], |row| {
-                    row.get(0)
-                })?
-                .collect::<Result<_, _>>()?;
-            gone.push(id.to_string());
+            let (mut gone, mut half) = (Vec::<String>::new(), Some(id.to_string()));
+            while let Some(id) = half {
+                half = older_half(tx, &id)?;
+                let its = tx
+                    .prepare(
+                        "SELECT id FROM sessions WHERE source = ?1 AND title = ?2
+                         UNION SELECT id FROM sessions WHERE source = ?3 AND parent_session_id = ?4",
+                    )?
+                    .query_map(params![REVIEW, title_of(&id), CODE, id], |row| row.get(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                gone.splice(0..0, its.into_iter().chain([id]));
+            }
             let mut removed = 0;
             for id in &gone {
                 const EPISODE: &str =
@@ -93,7 +96,7 @@ impl Store {
     }
 }
 
-fn title_of(chat: &SessionId) -> String {
+fn title_of(chat: &str) -> String {
     format!("Review of {chat}")
 }
 

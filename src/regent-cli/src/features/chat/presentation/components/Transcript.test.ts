@@ -7,7 +7,7 @@ test("focus hides Regent's steps, never what was said, asked or went wrong", () 
     { id: 0, kind: "user", text: "hi" },
     { id: 1, kind: "assistant", text: "let me look", final: false },
     { id: 2, kind: "tool", tool: "read_file" },
-    { id: 3, kind: "toolError", tool: "read_file" },
+    { id: 3, kind: "tool", tool: "read_file", end: "failed" },
     { id: 4, kind: "approvalAsk", tool: "terminal", action: "rm x" },
     { id: 5, kind: "assistant", text: "done", final: true },
   ];

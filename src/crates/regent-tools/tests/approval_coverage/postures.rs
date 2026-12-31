@@ -59,6 +59,8 @@ pub(crate) const UNGATED: &[&str] = &[
     // New files only (artifacts/video), reads through the path jail.
     "render_video",
     "edit_video",
+    // Reads a .blend through the jail, in a Blender of its own; writes one picture beside it.
+    "review_3d",
     // Projects in the session's own store (the owner's artifacts/create, a chat
     // platform's artifacts/chat/create); an edit keeps what it replaces.
     "create_project",

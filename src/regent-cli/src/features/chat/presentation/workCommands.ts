@@ -1,10 +1,9 @@
 // Commands that steer a piece of work: `/steer`, `/subgoal`, `/branch`,
-// `/rollback`, `/worktree`, `/context` and `/usage`. Each talks to the engine through the chat's port.
+// `/rollback`, `/worktree` and `/usage`. Each talks to the engine through the chat's port.
 
 import { basename, dirname, join, resolve } from "node:path";
 import { git } from "@features/chat/data/refs.ts";
 import type { TurnChange } from "@features/chat/domain/chatPort.ts";
-import { contextReport } from "@features/chat/domain/contextUse.ts";
 import { preview } from "@features/chat/domain/history.ts";
 import type { ChatCommandContext } from "@features/chat/presentation/chatCommands.ts";
 import { usageReport } from "@features/insights/domain/usageReport.ts";
@@ -62,13 +61,6 @@ export async function rollback(c: ChatCommandContext, arg: string): Promise<void
       "/rollback yes puts them back and deletes the created ones, along with any edits you made " +
       "to them since. What its terminal commands changed isn't covered, only files they deleted by name.",
   );
-}
-
-/** `/context`: how full this chat is, and what fills it. */
-export async function context(c: ChatCommandContext): Promise<void> {
-  const res = await c.port.contextBudget();
-  const { contextTokens, maxContextTokens } = c.state;
-  c.note(contextReport(contextTokens, maxContextTokens, res.ok ? res.value : null));
 }
 
 /** `/usage`: what this chat, today and the last week used, and the price. */

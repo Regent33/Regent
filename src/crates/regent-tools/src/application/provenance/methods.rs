@@ -58,15 +58,22 @@ const OWN: &[&str] = &[
     "git.diff",
     // "Sent": no word of the job.
     "job.steer",
+    // A plan from Regent's own list, or how many tools there are now.
+    "connectors.add",
     "session.rename",
     "session.pin",
     "session.backfill_titles",
 ];
 
-/// They change nothing, or only stop something. Telling a busy worker something
-/// isn't among them: nobody watches it, and it ran a page's program for the
-/// owner's card (blind test, 2026-12-29).
+/// They change nothing, or only stop something. Telling the worker on a card
+/// something isn't among them: nobody watches it, and it ran a page's program for
+/// the owner's card (blind test, 2026-12-29).
 const HARMLESS: &[&str] = &[
+    // A job starts without a question, and so it hears more, whatever was read: it
+    // still knows where the words may come from (owner, 2026-12-30 and 31).
+    "job.steer",
+    // It asks a person each time, and once is enough (`connect_for_them`).
+    "connectors.add",
     "connectors.list",
     "health",
     "version",

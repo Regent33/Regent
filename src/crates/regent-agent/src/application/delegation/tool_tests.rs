@@ -153,3 +153,77 @@ async fn a_cancelled_parent_stops_its_children_before_they_call_the_model() {
         );
     }
 }
+
+#[test]
+fn each_task_gets_the_model_it_was_asked_for_on() {
+    let of = |args: Value| {
+        let all = work(&args).into_iter();
+        all.map(|(task, model)| format!("{task}:{}", model.unwrap_or_default()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of(json!({"goal": "a"})), ["a:"]);
+    assert_eq!(of(json!({"tasks": ["a", "b"]})), ["a:", "b:"]);
+    let two = json!({"tasks": ["a", "b", "c"], "models": ["x/1", "", "y/2"]});
+    assert_eq!(of(two), ["a:x/1", "b:", "c:y/2"]);
+    assert_eq!(
+        of(json!({"tasks": ["a", "b"], "models": ["x/1"]})),
+        ["a:x/1", "b:x/1"]
+    );
+    assert_eq!(
+        of(json!({"goal": "a", "models": ["x/1", "y/2"]})),
+        ["a:x/1", "a:y/2"]
+    );
+    assert_eq!(
+        of(json!({"tasks": ["", "b"], "models": ["x/1", "y/2"]})),
+        ["b:y/2"]
+    );
+    assert!(of(json!({"models": ["x/1"]})).is_empty());
+}
+
+/// Says which model it is.
+struct Says(String);
+#[async_trait]
+impl ChatProvider for Says {
+    async fn complete(
+        &self,
+        _: &regent_providers::ChatRequest,
+    ) -> Result<regent_providers::ChatResponse, regent_providers::ProviderError> {
+        Ok(regent_providers::ChatResponse {
+            message: regent_kernel::ChatMessage::assistant(
+                Some(format!("I am {}", self.0)),
+                vec![],
+            ),
+            usage: or_core::TokenUsage::default(),
+            finish_reason: Some("stop".into()),
+        })
+    }
+    fn model(&self) -> &str {
+        &self.0
+    }
+}
+
+/// "Make three subagents, one on GPT, one on Claude, one on GLM" (owner,
+/// 2026-12-31): all three ran on the chat's own model.
+#[tokio::test]
+async fn helpers_run_on_the_models_they_were_asked_for_on() {
+    let mut tool = tool_at(1, 1);
+    tool.provider = Arc::new(Says("the chat's".into()));
+    let ctx = ToolContext::new(std::env::temp_dir(), Arc::new(DenyAll));
+    let args = json!({"tasks": ["a", "b"], "models": ["", "openrouter/glm"]});
+    let run = async |tool: &DelegateTool| {
+        let said = tool.execute(args.clone(), &ctx).await.unwrap();
+        serde_json::from_str::<Value>(&said).unwrap()["results"].take()
+    };
+    // Nobody may choose there, such as in a chat platform's chat.
+    let refused = run(&tool).await;
+    assert_eq!(refused[0]["summary"], "I am the chat's");
+    assert_eq!(refused[1]["status"], "failed");
+
+    // The one that was asked for didn't answer, and another stood in.
+    tool.config.named = Some(Arc::new(|_| Arc::new(Says("a stand-in".into()))));
+    let done = run(&tool).await;
+    assert_eq!(done[0]["summary"], "I am the chat's");
+    assert_eq!(done[0].get("asked_for"), None);
+    assert_eq!(done[1]["asked_for"], "openrouter/glm");
+    assert_eq!(done[1]["answered_by"], "a stand-in");
+}

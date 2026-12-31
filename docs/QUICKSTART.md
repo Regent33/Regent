@@ -278,6 +278,10 @@ if the service runs online, or **Set up** if it needs a small program on your co
 program runs with your own rights, so check what it is first. A new connector starts switched
 off.
 
+Or ask for it, in the App or in a terminal chat: "connect Evernote for me". Regent shows what he
+would connect and waits for your yes. You can paste a key into the message: Regent takes it out
+before the AI model reads it. [Which connectors there are, and what each can do](CONNECTORS.md).
+
 The terminal has the same actions. In a chat, write `/mcp` where these say `regent mcp`:
 
 ```bash
@@ -300,6 +304,10 @@ Start a new conversation after connecting, so Regent loads the tools.
 - Editing or renaming a connector disconnects it, forgets its sign-in and turns chat apps off.
 - Disconnecting deletes the sign-in on this computer. Also remove Regent's access on the
   service's own website.
+
+For Chrome DevTools and PlayCanvas, install the program first: `npm install -g chrome-devtools-mcp`
+or `npm install -g @playcanvas/editor-mcp-server`. On Windows Regent finds it then. Elsewhere, give
+the path of Node and of the program yourself.
 
 The connector checks say what each service needs.
 

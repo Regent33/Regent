@@ -81,10 +81,21 @@ fn accepts_urls_and_bare_domains_rejects_local_paths_and_schemes() {
     assert_eq!(normalize_url(""), None);
 }
 
+/// "Don%27t": every link with an apostrophe or a space in it was called no
+/// website (the owner's call, 2026-12-31).
+#[test]
+fn a_link_with_written_out_characters_opens() {
+    let link = "https://www.youtube.com/results?search_query=Don%27t+Matter%20live";
+    assert_eq!(normalize_url(link).as_deref(), Some(link));
+    for junk in ["https://x.com/%", "https://x.com/%2", "https://x.com/%zz"] {
+        assert_eq!(normalize_url(junk), None, "{junk}");
+    }
+}
+
 #[test]
 fn rejects_cmd_injection_and_env_expansion_payloads() {
-    // A `"` would break out of the `start "" "<url>"` quoting; `%` expands a
-    // cmd env var; both must be refused even behind an http(s) prefix.
+    // No shell sees an address any more; what only a shell would want still
+    // doesn't pass.
     assert_eq!(normalize_url("https://x.com/\"&calc.exe&\""), None);
     assert_eq!(normalize_url("https://x.com/%USERPROFILE%"), None);
     assert_eq!(normalize_url("https://x.com/a b"), None); // whitespace

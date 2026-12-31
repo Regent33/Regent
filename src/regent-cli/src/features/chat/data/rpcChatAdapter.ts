@@ -3,7 +3,7 @@
 // turn.interrupt, approval.respond.
 import type {
   ChatPort,
-  ContextBudget,
+  Compacted,
   Rewound,
   Staged,
   TurnChange,
@@ -12,6 +12,7 @@ import type {
 import type { QuestionnaireAnswer } from "@features/chat/domain/questionnaire.ts";
 import type { Usage } from "@features/insights/domain/usageReport.ts";
 import type { IRpcClient } from "@shared/kernel/contracts.ts";
+import type { Budget } from "../../../../../shared/contracts/contextShare.ts";
 
 export function createRpcChatAdapter(client: IRpcClient, sessionId: string): ChatPort {
   return {
@@ -59,10 +60,13 @@ export function createRpcChatAdapter(client: IRpcClient, sessionId: string): Cha
         { session_id: sessionId },
         30_000,
       ),
-    contextBudget: () =>
-      client.call<ContextBudget>("context.budget", { session_id: sessionId }, 10_000),
+    contextBudget: () => client.call<Budget>("context.budget", { session_id: sessionId }, 10_000),
+    // The model writes the summary.
+    compact: () => client.call<Compacted>("session.compact", { session_id: sessionId }, 330_000),
     usage: () => client.call<Usage>("usage.get", { session_id: sessionId }, 15_000),
     workIn: (root) => client.call("workspace.set", { session_id: sessionId, root }, 30_000),
+    since: (after, seen) =>
+      client.call("session.history", { session_id: sessionId, after, seen }, 10_000),
     onEvent: (handler) => client.onNotification(handler),
     // Deliberately unscoped by session: a background job outlives the turn that
     // started it, and the deacon delivers its outcome to whichever chat speaks
