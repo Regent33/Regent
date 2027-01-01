@@ -12,6 +12,7 @@ import { t } from '@/shared/i18n/t';
 import { subscribe } from '@/shared/state/deaconBus';
 import { deaconRequest } from '@/shared/infrastructure/rpc/client';
 import { reduceTranscript } from '@/shared/kernel/transcript';
+import { jobEnd } from '../../../../../shared/contracts/jobEnd';
 
 type TranscriptDispatch = React.Dispatch<Parameters<typeof reduceTranscript>[1]>;
 type Ref<T> = { current: T };
@@ -66,8 +67,7 @@ export function useJobNotices(dispatch: TranscriptDispatch, aliveRef: Ref<boolea
         if (announced.has(id)) return;
         announced.add(id);
       }
-      // One whose work nobody could check has an answer all the same.
-      const came = typeof state !== 'string' || state === 'inconclusive' ? 'finished' : state;
+      const came = jobEnd(state);
       dispatch({ type: 'notice', text: s.jobFinished(label, came), tone: toneFor(came) });
     };
 

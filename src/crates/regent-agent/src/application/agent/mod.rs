@@ -16,6 +16,7 @@ mod resume;
 mod rewind;
 mod telemetry;
 mod turn;
+mod unseen;
 
 pub use between_steps::{ProviderRefresh, Said, StepGate};
 pub use head_start::Heard;

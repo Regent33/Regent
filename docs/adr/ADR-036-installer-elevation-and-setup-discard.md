@@ -3,6 +3,9 @@
 Status: accepted · 2026-07-16 · supersedes the per-user-only stance in
 `src/regent-app/Installer/docs/BUILDING.md`
 
+**Since 1 January 2027** Setup isn't installed any more, so it has nothing to discard:
+[ADR-063](ADR-063-the-setup-file-opens-setup.md). That it asks for administrator rights stays.
+
 ## Context
 
 Two defects in Regent Setup, both found by running it rather than reading it:

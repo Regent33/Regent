@@ -19,6 +19,6 @@ fn the_check_is_read_by_its_first_words() {
 #[test]
 fn an_unclear_check_stops() {
     for answer in ["", "I think it is fine", "é", "NO"] {
-        assert!(matches!(verdict(answer), Verdict::Stuck(_)), "{answer}");
+        assert_eq!(verdict(answer), Verdict::Unclear, "{answer}");
     }
 }

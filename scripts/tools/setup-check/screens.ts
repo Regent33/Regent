@@ -3,7 +3,7 @@
 //   bun screens.ts <debugging port> click "Set up Regent" wait "Continue" shot 01.png
 //   wait "words" [seconds]   until they are on the page      gone "words"
 //   click "words"            where "words": its middle, for tools that only have a mouse
-//   type "words"  press Tab  shot <file>    say: all the words on the page
+//   type "words"  replace "words" (all of the field one is in)  press Tab  shot <file>    say: all the words on the page
 //   size 880x620            the window's, for a browser that shows a preview
 const [port, ...todo] = process.argv.slice(2);
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -69,7 +69,10 @@ for (let at = 0; at < todo.length; ) {
     const spot = await middle(more);
     for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await mouse(type, spot);
   } else if (what === "where") console.log(more, JSON.stringify(await middle(more)));
-  else if (what === "type") await ask("Input.insertText", { text: more });
+  else if (what === "replace") {
+    await run("document.activeElement.select()");
+    await ask("Input.insertText", { text: more });
+  } else if (what === "type") await ask("Input.insertText", { text: more });
   else if (what === "press") {
     const number = { Tab: 9, Enter: 13, Escape: 27 }[more];
     const button = { key: more, code: more, windowsVirtualKeyCode: number, ...(more === "Enter" && { text: "\r" }) };

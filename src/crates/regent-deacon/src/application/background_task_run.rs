@@ -3,32 +3,43 @@
 //! `background_task_tool.rs` (file-size rule).
 
 use super::background_task_tool::{DEFAULT_TIMEOUT_SECS, MAX_CONCURRENT_JOBS};
-use crate::application::session_manager::SessionManager;
+use crate::application::session_manager::{Checked, SessionManager};
+use crate::domain::errors::DeaconError;
 use regent_jobs::{Completion, Fact, JobLedger, StopReason};
 use regent_store::domain::job_entities::JobMessage;
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
 
-/// What a finished detached run entitles us to claim.
+/// What a finished run entitles us to claim: the process returned, we can count
+/// what it registered as artifacts, and `checked` says what became of the work.
 ///
-/// Only two of the four facts are observable here. The process returned, and
-/// we can count what it registered as artifacts. Nothing on this path checks
-/// the output, and nothing judges whether the goal was met.
-///
-/// `outcome_achieved` therefore stays `Unknown`, which makes every background
-/// job `Inconclusive` until something actually validates it. An earlier draft
-/// inferred `Yes` from "an artifact exists and the report is non-empty" — but
-/// an artifact can be partial or irrelevant and a report can describe its own
-/// failure, so that was the original defect wearing a new name. The agent's
-/// own account of what it did survives verbatim in `result`; it is a claim the
-/// user can read, not a fact the system asserts.
-pub(super) fn assess(_report: &str, artifacts: usize) -> Completion {
+/// Its report is never evidence. Once "an artifact exists and the report is
+/// non-empty" passed for success, and an artifact can be partial and a report
+/// can describe its own failure. So `Yes` needs both: a separate check that
+/// found all of the task done, and a look at the result after the last change
+/// (ADR-062). Everything less is unverified, and is reported so.
+pub(super) fn assess(artifacts: usize, checked: Checked) -> Completion {
     Completion {
         process_completed: Fact::Yes,
         artifact_produced: if artifacts > 0 { Fact::Yes } else { Fact::No },
-        result_validated: Fact::Unknown,
-        outcome_achieved: Fact::Unknown,
+        result_validated: match checked {
+            Checked {
+                looked: true,
+                met: Some(_),
+            } => Fact::Yes,
+            _ => Fact::Unknown,
+        },
+        outcome_achieved: match checked {
+            Checked {
+                looked: true,
+                met: Some(true),
+            } => Fact::Yes,
+            Checked {
+                met: Some(false), ..
+            } => Fact::No,
+            _ => Fact::Unknown,
+        },
     }
 }
 
@@ -118,7 +129,7 @@ async fn drive(
     let parent = task.parent.clone();
     let text = format!("{}{}", sessions.about_its_card(job_id), task.text);
     let runs_in = std::sync::OnceLock::new();
-    let work = sessions.run_detached_task(&text, workspace, parent, async |session| {
+    let first = sessions.run_detached_task(&text, workspace, parent, async |session| {
         let _ = runs_in.set(session.clone());
         if let Some(from) = task.from {
             sessions.heard(session, from, &task.text).await;
@@ -131,6 +142,17 @@ async fn drive(
             files.record_git_base(root, sandbox).await;
         }
     });
+    let work = async {
+        let report = first.await?;
+        Ok::<_, DeaconError>(match runs_in.get() {
+            Some(session) => {
+                sessions
+                    .check_job(job_id, session, &task.text, report)
+                    .await
+            }
+            None => (report, Checked::default()),
+        })
+    };
     tokio::pin!(work);
     let deadline = tokio::time::sleep(std::time::Duration::from_secs(DEFAULT_TIMEOUT_SECS));
     tokio::pin!(deadline);
@@ -141,7 +163,7 @@ async fn drive(
         tokio::select! {
             outcome = &mut work => {
                 return match outcome {
-                    Ok(report) => {
+                    Ok((report, checked)) => {
                         if let Some(session) = runs_in.get()
                             && !sessions.read_from_outside(session).await
                         {
@@ -149,12 +171,8 @@ async fn drive(
                         }
                         let report = with_unread(report, &ledger.take_messages(job_id));
                         let artifacts = ledger.artifacts(job_id).len();
-                        let mut came = assess(&report, artifacts);
-                        // The one thing it can say about the goal: that it didn't get there.
-                        let stuck = sessions.job_got_stuck(job_id);
-                        if stuck {
-                            came.outcome_achieved = Fact::No;
-                        }
+                        let came = assess(artifacts, checked);
+                        let stuck = came.outcome_achieved == Fact::No;
                         ledger.finish(job_id, attempt, came, Some(&report));
                         if stuck { "stuck" } else { "finished" }
                     }

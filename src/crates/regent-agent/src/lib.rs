@@ -43,4 +43,4 @@ pub use domain::compression::SUMMARY_NOTE;
 pub use domain::config::{AgentConfig, CompressionConfig};
 pub use domain::side_model::SideModel;
 pub use domain::swarm::{MOST_AGENTS, Swarm};
-pub use domain::work_commands::{goal_continue, goal_in, goal_prompt};
+pub use domain::work_commands::{REPORT_ALL, goal_continue, goal_in, goal_prompt, look_again};

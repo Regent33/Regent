@@ -4,6 +4,7 @@
 use super::*;
 // `assess`/`take_slot` moved to the runner module in the file-size split.
 use crate::application::background_task_run::{assess, take_slot, with_unread};
+use crate::application::session_manager::Checked;
 use regent_jobs::{Fact, JobLedger, JobState};
 use regent_store::Store;
 
@@ -48,7 +49,7 @@ fn ledger() -> JobLedger {
 /// the agent narrates success it has no evidence for.
 #[test]
 fn a_run_that_produced_nothing_cannot_claim_success() {
-    let confident = assess("All done! The app is built and working perfectly.", 0);
+    let confident = assess(0, Checked::default());
     assert_eq!(confident.process_completed, Fact::Yes, "it did run");
     assert_eq!(confident.artifact_produced, Fact::No, "but made nothing");
     assert_eq!(
@@ -66,7 +67,7 @@ fn a_run_that_produced_nothing_cannot_claim_success() {
 /// it can describe a failure.
 #[test]
 fn producing_an_artifact_is_not_achieving_the_outcome() {
-    let produced = assess("Deck written to artifacts/deck.pptx", 1);
+    let produced = assess(1, Checked::default());
     assert_eq!(produced.process_completed, Fact::Yes);
     assert_eq!(produced.artifact_produced, Fact::Yes, "something was made");
     assert_eq!(
@@ -86,7 +87,7 @@ fn producing_an_artifact_is_not_achieving_the_outcome() {
 /// while having written a file must not read as success.
 #[test]
 fn a_failure_narrative_beside_an_artifact_is_not_success() {
-    let confused = assess("I could not reach the API, so the deck is incomplete.", 1);
+    let confused = assess(1, Checked::default());
     assert_eq!(confused.verdict(), JobState::Inconclusive);
     assert!(
         confused.caveat().unwrap().contains("unverified"),
@@ -94,17 +95,16 @@ fn a_failure_narrative_beside_an_artifact_is_not_success() {
     );
 }
 
-/// No path through `assess` can reach `Succeeded` today, and that is the
-/// deliberate position: nothing here validates anything. This test exists to
-/// fail loudly the day someone wires a validator in without revisiting it.
+/// One way leads to `Succeeded` (ADR-062): the check found all of the task done,
+/// and something showed the result after the last change. A report never does.
 #[test]
-fn no_unvalidated_run_can_reach_succeeded() {
-    for (report, artifacts) in [("all done!", 0), ("all done!", 3), ("", 0), ("   ", 2)] {
-        assert_ne!(
-            assess(report, artifacts).verdict(),
-            JobState::Succeeded,
-            "unvalidated run claimed success: {report:?} / {artifacts} artifacts"
-        );
+fn only_checked_and_seen_work_can_reach_succeeded() {
+    let state = |looked, met| assess(3, Checked { looked, met }).verdict();
+    assert_eq!(state(true, Some(true)), JobState::Succeeded);
+    assert_eq!(state(false, Some(true)), JobState::Inconclusive);
+    for looked in [true, false] {
+        assert_eq!(state(looked, None), JobState::Inconclusive);
+        assert_eq!(state(looked, Some(false)), JobState::Failed);
     }
 }
 

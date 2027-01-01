@@ -19,6 +19,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 pub struct Gated {
     pub parent: Mutex<VecDeque<ChatResponse>>,
     worker: Mutex<VecDeque<ChatResponse>>,
+    /// What the check of its work says; without a word of the test, nothing clear.
+    checks: Mutex<VecDeque<ChatResponse>>,
     pub seen: Mutex<Vec<Vec<ChatMessage>>>,
     called: Semaphore,
     go: Semaphore,
@@ -27,6 +29,10 @@ pub struct Gated {
 #[async_trait]
 impl ChatProvider for Gated {
     async fn complete(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        if req.system.contains("You check whether a goal has been met") {
+            let said = self.checks.lock().unwrap().pop_front();
+            return Ok(said.unwrap_or_else(|| ScriptedProvider::text_reply("hm")));
+        }
         let task = req.messages.first().and_then(|m| m.content.as_deref());
         let script = if task.is_some_and(|text| text.starts_with("[Background job")) {
             self.seen.lock().unwrap().push(req.messages.clone());
@@ -90,6 +96,7 @@ pub async fn rig(start: ChatResponse, worker: Vec<ChatResponse>, auto: bool) -> 
     let model = Arc::new(Gated {
         parent: Mutex::new(parent),
         worker: Mutex::new(worker.into()),
+        checks: Mutex::default(),
         seen: Mutex::default(),
         called: Semaphore::new(0),
         go: Semaphore::new(0),
@@ -132,6 +139,12 @@ impl Rig {
     /// What the worker answers next, once the test knows it.
     pub fn then(&self, answers: Vec<ChatResponse>) {
         self.model.worker.lock().unwrap().extend(answers);
+    }
+
+    /// What the check says of its work, one time after the other.
+    pub fn will_be_checked(&self, says: &[&str]) {
+        let says = says.iter().map(|text| ScriptedProvider::text_reply(text));
+        self.model.checks.lock().unwrap().extend(says);
     }
 
     pub fn go(&self, steps: usize) {

@@ -63,3 +63,5 @@ export const STEPS: Record<Mode, readonly { label: string; screens: readonly Scr
 };
 
 export const isWindows = navigator.userAgent.includes("Windows");
+/** Where settings, keys, chats and memories are, written so it can be pasted. */
+export const DATA_DIR = isWindows ? "%USERPROFILE%\\.regent" : "~/.regent";

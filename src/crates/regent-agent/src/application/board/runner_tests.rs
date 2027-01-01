@@ -1,11 +1,10 @@
-//! Unit tests for `runner` (extracted for the file-size rule; same
-//! module tree via #[path] — `use super::*` still sees the parent).
+//! Unit tests for `runner` (file-size rule; #[path]).
 
 use super::*;
 use regent_kernel::{ToolDefinition, constitution::with_constitution};
 use regent_providers::{ChatRequest, ChatResponse, ProviderError};
 use regent_store::{NewNote, NoteSource};
-use serde_json::json;
+use serde_json::{Value, json};
 
 struct NoProvider;
 #[async_trait]
@@ -18,8 +17,7 @@ impl ChatProvider for NoProvider {
     }
 }
 
-/// A provider whose `model()` is a fixed tag — lets a test assert *which*
-/// provider `resolve()` picked without calling the model.
+/// Its `model()` is a tag: which provider `resolve()` picked, without calling one.
 struct Tagged(&'static str);
 #[async_trait]
 impl ChatProvider for Tagged {
@@ -34,11 +32,7 @@ impl ChatProvider for Tagged {
 struct Noop;
 #[async_trait]
 impl regent_tools::ToolExecutor for Noop {
-    async fn execute(
-        &self,
-        _a: serde_json::Value,
-        _c: &ToolContext,
-    ) -> Result<String, RegentError> {
+    async fn execute(&self, _: Value, _: &ToolContext) -> Result<String, RegentError> {
         Ok("{}".into())
     }
 }
@@ -52,7 +46,7 @@ fn def(name: &str) -> ToolDefinition {
     }
 }
 
-fn task(assignee: Option<&str>) -> KanbanTaskRow {
+pub(super) fn task(assignee: Option<&str>) -> KanbanTaskRow {
     KanbanTaskRow {
         id: "t1".into(),
         board: "default".into(),
@@ -64,7 +58,7 @@ fn task(assignee: Option<&str>) -> KanbanTaskRow {
     }
 }
 
-fn runner(store: Arc<Store>) -> AgentTaskRunner {
+pub(super) fn runner(store: Arc<Store>) -> AgentTaskRunner {
     let mut catalog = ToolCatalog::new();
     catalog.register(def("search"), Arc::new(Noop)).unwrap();
     catalog.register(def("write_file"), Arc::new(Noop)).unwrap();

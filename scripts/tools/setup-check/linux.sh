@@ -35,7 +35,7 @@ click 145 386; sleep 14; window Regent && ok "new: the App opens" || no "new: th
 drawn "$out/new-5-app.png" && ok "new: the App draws its page" || { pic new-5-app 40; drawn "$out/new-5-app.png" && no "new: the App takes a minute to draw" || no "new: the App stays black"; looks > "$out/new-5-app.txt" 2>&1; }
 says "new: Setup is closed" "^$" pgrep -f regent-installer
 pkill -x Regent; close; pretend; works "$dir/bin" new
-says "new: a new terminal knows regent" "0.2.0" bash -lc "regent --version"
+says "new: a new terminal knows regent" "$version" bash -lc "regent --version"
 check "new: the entry in the menu is right" desktop-file-validate "$HOME/.local/share/applications/regent.desktop"
 
 # 2. Removing it, from the same file.
@@ -55,7 +55,7 @@ install over "124 457"; close
 [ "$before" = "$(sha256sum < "$HOME/.regent/config.yaml")" ] && ok "over: the settings are as they were" || no "over: the settings changed"
 works "$dir/bin" over
 says "over: the old chat is there" "bread\|loaf" "$dir/bin/regent-cli" sessions list
-says "over: a new terminal gets the new one" "0.2.0" bash -lc "regent --version"
+says "over: a new terminal gets the new one" "$version" bash -lc "regent --version"
 
 # 4. A file is missing: Setup once more.
 rm -f "$dir/bin/regent-deacon" "$dir/app/Regent"; install repair "124 457"; close; works "$dir/bin" repair

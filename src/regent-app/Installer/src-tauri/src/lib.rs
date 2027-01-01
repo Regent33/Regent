@@ -18,12 +18,11 @@ mod flow;
 mod install;
 mod ipc;
 mod launch;
-mod setup;
 mod stages;
 mod uninstall;
 mod wire;
 
-// The install/wire/setup stages reach these by their historical crate-root
+// The install and wire stages reach these by their historical crate-root
 // paths; the definitions now live in `ipc`.
 pub(crate) use ipc::{log, InstallOptions};
 
@@ -47,7 +46,10 @@ fn startup() -> flow::Startup {
             let existing = flow::existing_install();
             flow::Startup {
                 mode: flow::Mode::Install,
-                install_dir: existing.clone().unwrap_or_else(flow::default_install_dir),
+                install_dir: existing
+                    .clone()
+                    .or_else(flow::installed_dir)
+                    .unwrap_or_else(flow::default_install_dir),
                 existing_install: existing,
             }
         }
@@ -122,10 +124,12 @@ fn check_location(dir: String) -> Result<(), String> {
 /// (os error 5)" does not tell them what to do about it.
 fn explain(e: &std::io::Error, dir: &str) -> String {
     if e.kind() == std::io::ErrorKind::PermissionDenied {
-        return format!(
-            "{dir} needs administrator rights. Regent installs just for you, \
-             so pick a folder you own — your user profile, for example."
-        );
+        let way = if cfg!(windows) {
+            "Close Setup, open it again and choose Yes when Windows asks, or pick a folder of your own."
+        } else {
+            "Pick a folder of your own, in your home folder for example."
+        };
+        return format!("{dir} needs administrator rights. {way}");
     }
     format!("Can't use {dir}: {e}")
 }

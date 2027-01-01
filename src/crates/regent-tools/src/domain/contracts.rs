@@ -18,6 +18,11 @@ pub trait ToolExecutor: Send + Sync {
     fn shows_own_work(&self, _args: &Value) -> bool {
         false
     }
+
+    /// A connector's tool that changes nothing.
+    fn only_looks(&self) -> bool {
+        false
+    }
 }
 
 pub(crate) use super::approval::NOBODY_TO_ASK;

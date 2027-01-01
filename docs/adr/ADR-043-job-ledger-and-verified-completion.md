@@ -67,6 +67,8 @@ ended, so the job is reported as `Interrupted`, like any running one.
 
 ## Consequences
 
+*Since 31 December 2026 one path does: [ADR-062](ADR-062-a-job-is-compared-with-its-task.md).*
+
 **No path reaches `Succeeded` today.** That is deliberate, and it is the whole
 point of the change: nothing in the system validates a job's output, so
 `result_validated` is `unknown` everywhere and `outcome_achieved` stays

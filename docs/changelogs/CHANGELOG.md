@@ -1,5 +1,33 @@
 # Changelog
 
+## 2027-01-01 — Regent Setup opens at once, and takes the folder you choose
+
+For Windows. The owner chose a folder of their own, and nothing was installed.
+
+- **The download opens Regent Setup itself.** A plain wizard stood in front of it and asked for a folder that was only for
+  Setup. With a folder such as `D:\Program Files`, it left a dead shortcut and no Regent.
+  ([ADR-063](../adr/ADR-063-the-setup-file-opens-setup.md))
+- **Any folder works.** One that needs administrator rights works once you choose Yes when Windows asks. The message says so.
+- **A newer Setup suggests the folder Regent is in,** also when it isn't the usual one.
+- **Dead entries of the old wizard go** the next time Setup opens.
+- **The last page of the uninstaller is tidy.** Its words ran across Regent's hair, and the button sat on his forehead.
+- **The uninstaller says what it is, and where your data stays** in a way that Windows understands: `%USERPROFILE%\.regent`.
+
+## 2026-12-31 — A job checks its work before it says "done"
+
+For 0.2.2. Of the owner's 48 background jobs, 16 ended right after a change that nobody looked at, and nine drawings that
+never began ended with the same word as finished work.
+
+- **A job looks at its result after its last change.** If it doesn't, Regent sends it back once to look. This needs no
+  model: the engine sees it in the job's steps. An agent that works on a card of the Board does the same.
+- **Then its work is compared with what you asked.** A short check reads what the tools really returned. If something is
+  missing, the job goes on with exactly that, twice at most.
+- **"Finished" and "stuck" mean what they say.** A job that couldn't do its task is reported as stuck, its report ends
+  with what is still open, and its card stands under "Stuck". Before, it counted as finished.
+  ([ADR-062](../adr/ADR-062-a-job-is-compared-with-its-task.md))
+- **`/btw` and `/goal` see the newest part of a long chat again.** After a chat had been shortened they read only the old
+  half, so a goal could look unmet for ever.
+
 ## 2026-12-31 — Songs open, "remember this" works, and learning asks nothing
 
 In 0.2.1. From the owner's next call: Regent was stopped once, as built the day before, and still said no.

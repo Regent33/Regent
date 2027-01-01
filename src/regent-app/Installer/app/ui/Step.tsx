@@ -21,7 +21,7 @@ export function Steps({ mode, screen }: { mode: Mode; screen: Screen }) {
         <span aria-hidden className="regent-picture grid size-7.5 place-items-center rounded-lg">
           <GlassShades px={1} sweep="none" float={false} />
         </span>
-        Regent Setup
+        {mode === "uninstall" ? "Remove Regent" : "Regent Setup"}
       </p>
       <ol aria-label="Setup steps" className="mt-3.5 grid gap-0.5">
         {steps.map(({ label }, i) => (

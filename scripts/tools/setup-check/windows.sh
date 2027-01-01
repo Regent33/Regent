@@ -22,13 +22,10 @@ stuck() { # name
   STUCK="$(pic "$1-stuck")" ps 'Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save($env:STUCK); Get-CimInstance Win32_Process | ? { $_.Name -match "regent|webview2|uninstall" } | % { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" } | % { $_.Substring(0,[Math]::Min(300,$_.Length)) }; "still there:"; (Get-ChildItem "$env:LOCALAPPDATA\Programs\Regent" -Recurse -File).FullName; "running from there:"; Get-Process | ? { $_.Path -like "*Programs\Regent*" -or $_.Modules.FileName -like "*Programs\Regent*" } | % { "$($_.Id) $($_.Name)" }' > "$out/$1-stuck.txt" 2>&1
 }
 
-install() { # name for the pictures, what the first button says
-  # Git Bash would hand over /S as S:/, and Setup would wait for a click.
-  MSYS_NO_PATHCONV=1 timeout 180 "$setup" /S || no "$1: Setup did not unpack itself in three minutes"; local start; start=$(find "$local_app" -maxdepth 3 -iname 'regent-installer.exe' | head -1)
-  [ -n "$start" ] || { no "$1: Setup unpacked itself nowhere"; return 1; }
-  "$start" & sleep 3
-  screens wait "Built to serve" 60 shot "$(pic "$1-1-welcome")" click "$2" wait "Free and open source" shot "$(pic "$1-2-license")" \
-    click Continue wait "Where should Regent go" shot "$(pic "$1-3-folder")" click Install \
+install() { # name for the pictures, what the first button says, a folder of his own
+  "$setup" & sleep 3  # the file as people get it: one double-click, and the window is there
+  screens wait "Built to serve" 120 shot "$(pic "$1-1-welcome")" click "$2" wait "Free and open source" shot "$(pic "$1-2-license")" \
+    click Continue wait "Where should Regent go" ${3:+click Folder replace "$3"} shot "$(pic "$1-3-folder")" click Install \
     wait "is ready" 240 shot "$(pic "$1-4-ready")" && ok "$1: Setup goes through" || { no "$1: Setup stopped on the way"; stuck "$1-setup"; }
 }
 remove() { # name
@@ -47,7 +44,7 @@ screens click "Open Regent"; sleep 12
 screens shot "$(pic new-5-app)" say > "$out/new-app-says.txt" && ok "new: the App opens" || no "new: the App doesn't open"
 ps 'Stop-Process -Name Regent,regent-desktop -Force -EA 0'; sleep 3
 pretend; works "$dir/bin" new
-says "new: a new terminal knows regent" "0.2.0" ps '$env:Path=[Environment]::GetEnvironmentVariable("Path","Machine")+";"+[Environment]::GetEnvironmentVariable("Path","User"); regent --version'
+says "new: a new terminal knows regent" "$version" ps '$env:Path=[Environment]::GetEnvironmentVariable("Path","Machine")+";"+[Environment]::GetEnvironmentVariable("Path","User"); regent --version'
 says "new: Regent is in the Start menu" "^True" ps 'Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Regent.lnk"'
 remove new; [ -s "$HOME/.regent/config.yaml" ] && ok "new: what he knows stays" || no "new: ~/.regent is gone too"
 
@@ -60,11 +57,19 @@ install over "Set up Regent"; ps 'Stop-Process -Name regent-installer -Force -EA
 [ "$before" = "$(sha256sum < "$HOME/.regent/config.yaml")" ] && ok "over: the settings are as they were" || no "over: the settings changed"
 works "$dir/bin" over
 says "over: the old chat is there" "bread\|loaf" "$dir/bin/regent-cli.exe" sessions list
-says "over: a new terminal gets the new one" "0.2.0" ps '$env:Path=[Environment]::GetEnvironmentVariable("Path","Machine")+";"+[Environment]::GetEnvironmentVariable("Path","User"); regent --version'
+says "over: a new terminal gets the new one" "$version" ps '$env:Path=[Environment]::GetEnvironmentVariable("Path","Machine")+";"+[Environment]::GetEnvironmentVariable("Path","User"); regent --version'
 
 # 3. A file is missing: Setup once more.
 rm -f "$dir/bin/regent-deacon.exe"
 install repair "Set up Regent"; ps 'Stop-Process -Name regent-installer -Force -EA 0'
 works "$dir/bin" repair
 remove last
+
+# 4. A folder of his own, where only an administrator may write.
+own='C:\Program Files\My Programs\Regent'; dir=$(cygpath -u "$own")
+install own "Set up Regent" "$own"; works "$dir/bin" own
+ps 'Stop-Process -Name regent-installer -Force -EA 0'; sleep 5
+says "own: Setup leaves nothing of itself" "^0" ps '(Get-ChildItem $env:TEMP -Recurse -Filter regent-installer.exe -EA 0 | Measure-Object).Count'
+says "own: Setup isn't under Installed apps" "^False" ps 'Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Regent Setup"'
+remove own
 finish

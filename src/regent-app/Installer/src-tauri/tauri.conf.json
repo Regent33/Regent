@@ -60,9 +60,8 @@
       "digestAlgorithm": "sha256",
       "timestampUrl": "http://timestamp.digicert.com",
       "nsis": {
-        "customLanguageFiles": {
-          "English": "nsis/English.nsh"
-        }
+        "template": "nsis/setup.nsi",
+        "installerIcon": "icons/icon.ico"
       }
     },
     "macOS": {
