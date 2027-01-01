@@ -4,7 +4,7 @@
 
 use super::project_tool;
 use crate::application::Verifier;
-use crate::domain::{VerifyOutcome, detect_build_tool, parse_verify};
+use crate::domain::{BuildTool, VerifyOutcome, detect_build_tool, npm_check, parse_verify};
 use async_trait::async_trait;
 use regent_kernel::RegentError;
 use regent_tools::{TerminalBackend, ToolContext};
@@ -12,6 +12,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// How pytest ends when it found no test to run.
+const NO_TESTS: i32 = 5;
 /// A whole test suite, built from cold.
 const LIMIT: Duration = Duration::from_secs(30 * 60);
 
@@ -58,14 +60,25 @@ impl Verifier for VerifyRunner {
             return Ok(None);
         };
         let (program, args) = tool.verify_command().split_first().expect("a program");
+        let mut args = args.join(" ");
+        if tool == BuildTool::Npm {
+            let manifest = std::fs::read_to_string(workspace.join("package.json"));
+            match npm_check(&manifest.unwrap_or_default()) {
+                Some(check) => args = check.to_owned(),
+                None => return Ok(None),
+            }
+        }
         let output = project_tool::run(
             self.terminal.as_ref(),
             &self.ctx,
-            (*program, &args.join(" ")),
+            (*program, &args),
             workspace,
             LIMIT,
         )
         .await?;
+        if tool == BuildTool::Pytest && output.exit_code == Some(NO_TESTS) {
+            return Ok(None);
+        }
 
         let mut outcome = parse_verify(output.exit_code, &output.stdout, &output.stderr);
         if !outcome.passed && output.sandbox.is_some() {

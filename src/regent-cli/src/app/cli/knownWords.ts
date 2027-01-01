@@ -14,7 +14,7 @@ const WORDS: Record<string, readonly string[]> = {
   cron: ["list", "add", "remove", "pause", "resume", "run", "edit", "autostart"],
   skills: ["list", "view", "create", "opt-out"],
   tools: ["list", "enable", "disable"],
-  jobs: ["list", "show", "diff", "undo", "steer", "pause", "resume", "cancel"],
+  jobs: ["list", "show", "diff", "undo", "steer", "pause", "resume", "cancel", "auto"],
   config: ["show", "list", "set", "unset", "validate"],
   space: ["list", "create", "delete"],
   auth: ["status", "operator", "revoke"],

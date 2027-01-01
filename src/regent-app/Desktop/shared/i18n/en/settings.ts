@@ -218,6 +218,8 @@ export const settings = {
       practiceHint: 'Regent shows each click and key press with his own cursor and does none of them. Files, commands and the web are not covered.',
       jobProgramsLabel: 'Programs in jobs that read the web',
       jobProgramsHint: 'A job that runs alone may start programs also after it read a page, a mail or somebody’s file. On Windows a program can send your files out, so this is off.',
+      jobsGoOnLabel: 'Jobs go on by themselves',
+      jobsGoOnHint: 'A job that was cut off when Regent closed goes on when Regent is open again. At your plan’s limit, or without a connection, it waits and tries again. That uses your plan while you’re away, so this is off.',
       speedLabel: 'Pointer speed',
       speedHint: 'How fast Regent’s own cursor flies to where it points or clicks.',
       speeds: { slow: 'Slow', normal: 'Normal', fast: 'Fast' },

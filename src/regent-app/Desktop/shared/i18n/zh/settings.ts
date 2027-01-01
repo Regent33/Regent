@@ -215,6 +215,8 @@ export const settings = {
       practiceHint: 'Regent 用自己的光标演示每次点击和按键，但不会真的执行。不包括文件、命令和网络。',
       jobProgramsLabel: '读取网页的任务运行程序',
       jobProgramsHint: '允许独自运行的任务在读过网页、邮件或他人文件之后仍可启动程序。在 Windows 上，程序可以把你的文件发送出去，所以默认关闭。',
+      jobsGoOnLabel: '任务自动继续',
+      jobsGoOnHint: '关闭 Regent 时中断的任务，会在 Regent 再次打开后继续。达到套餐上限或没有网络时，它会等待并重试。你不在时也会消耗套餐，所以默认关闭。',
       speedLabel: '指针速度',
       speedHint: 'Regent 的光标移动到目标位置的速度。',
       speeds: { slow: '慢', normal: '正常', fast: '快' },

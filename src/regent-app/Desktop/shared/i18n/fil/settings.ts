@@ -218,6 +218,8 @@ export const settings = {
       practiceHint: 'Ipinapakita ni Regent ang bawat click at pindot gamit ang sarili niyang cursor pero wala siyang ginagawa sa mga ito. Hindi sakop ang mga file, command at web.',
       jobProgramsLabel: 'Mga program sa trabahong nagbabasa ng web',
       jobProgramsHint: 'Puwedeng magpatakbo ng program ang trabahong mag-isang tumatakbo kahit nakabasa na ito ng page, email o file ng iba. Sa Windows, kayang ipadala ng program ang mga file mo sa labas, kaya naka-off ito.',
+      jobsGoOnLabel: 'Kusang nagpapatuloy ang mga trabaho',
+      jobsGoOnHint: 'Ang trabahong naputol nang isara si Regent ay magpapatuloy kapag bukas na ulit siya. Kapag naabot ang limit ng plan mo o nawala ang koneksyon, maghihintay ito at susubok ulit. Nagagamit nito ang plan mo kahit wala ka, kaya naka-off ito.',
       speedLabel: 'Bilis ng pointer',
       speedHint: 'Kung gaano kabilis lumipad ang cursor ni Regent papunta sa itinuturo o kini-click niya.',
       speeds: { slow: 'Mabagal', normal: 'Karaniwan', fast: 'Mabilis' },

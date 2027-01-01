@@ -49,6 +49,27 @@ impl Store {
         })
     }
 
+    /// Background jobs that a closed Regent left behind and that may go on: not
+    /// one the owner stopped, paused or was already told about, nor one whose
+    /// work somebody has begun anew. Oldest first.
+    pub fn cut_off_jobs(&self) -> Result<Vec<JobRow>, StoreError> {
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {COLUMNS} FROM jobs AS j
+                 WHERE state = 'interrupted' AND kind = 'background'
+                   AND session_id IS NOT NULL AND delivered_at IS NULL
+                   AND cancel_requested = 0 AND pause_requested = 0
+                   AND attempts < max_attempts AND deadline_at > ?1
+                   AND NOT EXISTS (SELECT 1 FROM jobs AS o
+                        WHERE o.state IN ('queued', 'running')
+                          AND (o.idempotency_key = j.idempotency_key
+                               OR o.workspace = j.workspace))
+                 ORDER BY created_at, id"
+            ))?;
+            stmt.query_map(params![now_epoch()], row_to_job)?.collect()
+        })
+    }
+
     /// The job running in `session_id`, if that session is a job's worker.
     pub fn job_for_session(&self, session_id: &str) -> Result<Option<String>, StoreError> {
         self.with_read(|conn| {

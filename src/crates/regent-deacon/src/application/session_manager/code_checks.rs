@@ -4,9 +4,23 @@
 use super::SessionManager;
 use super::lifecycle::SessionKind;
 use crate::domain::errors::DeaconError;
+use regent_code::{Checkpoint, GitCheckpoint, VerifyRunner};
 use regent_kernel::SessionId;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
+
+/// `Checkpoint::take_back`, also when the run is stopped meanwhile: halfway, the
+/// work would be out of the folder and nobody told.
+pub(super) async fn take_back(
+    checkpoint: GitCheckpoint,
+    id: String,
+    tests: VerifyRunner,
+    folder: PathBuf,
+) -> (bool, String) {
+    let back = tokio::spawn(async move { checkpoint.take_back(&id, &tests, &folder).await });
+    back.await
+        .unwrap_or_else(|why| (false, format!("Taking the work back failed: {why}")))
+}
 
 impl SessionManager {
     /// What runs the project's tests after a turn: the terminal of the session
@@ -15,14 +29,14 @@ impl SessionManager {
     pub(super) async fn code_verifier(
         &self,
         session_id: &SessionId,
-    ) -> Result<regent_code::VerifyRunner, DeaconError> {
+    ) -> Result<VerifyRunner, DeaconError> {
         let terminal = self
             .terminal_backend(&Arc::new(OnceLock::from(session_id.to_string())))
             .map_err(DeaconError::Core)?;
         let agent = self.agent_of(session_id).await;
         let agent = agent.ok_or_else(|| DeaconError::SessionNotFound(session_id.to_string()))?;
         let ctx = agent.lock().await.context();
-        Ok(regent_code::VerifyRunner::new(terminal, ctx))
+        Ok(VerifyRunner::new(terminal, ctx))
     }
 
     /// One read-only review turn: a `CodePlan`-kind session (write tools

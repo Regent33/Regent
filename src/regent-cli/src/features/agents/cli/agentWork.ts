@@ -1,5 +1,6 @@
 // What an agent is, and having it work: `agents show`, `agents task`, and
 // `agents auto`, whether they take tasks from the board by themselves.
+import { onOff } from "@app/cli/onOff.ts";
 import { out, printError, printJson } from "@app/cli/runtime.ts";
 import { putOnBoard } from "@features/kanban/cli/kanbanCommand.ts";
 import { startCard } from "@features/kanban/cli/runCard.ts";
@@ -70,33 +71,15 @@ export async function taskCommand(client: IRpcClient, args: string[]): Promise<n
 }
 
 /** `agents auto on|off`: whether agents take waiting tasks without a start. */
-export async function autoCommand(client: IRpcClient, args: string[]): Promise<number> {
-  const word = (args[0] ?? "status").toLowerCase();
-  if (args.length > 1 || !["on", "off", "status"].includes(word)) {
-    printError("usage: regent agents auto [on|off|status]");
-    return 1;
-  }
-  if (word !== "status") {
-    const change = { path: "board.enabled", value: word === "on" };
-    const set = await client.call("config.set", change, 30_000);
-    if (!set.ok) {
-      printError(set.error.message);
-      return 1;
-    }
-  }
-  const read = await client.call<{ board?: { enabled?: boolean } }>("config.get", {}, 30_000);
-  if (!read.ok) {
-    printError(read.error.message);
-    return 1;
-  }
-  const on = read.value.board?.enabled === true;
-  out(`Agents take tasks from the board by themselves: ${on ? "on" : "off"}`);
-  out(
-    style.grey(
-      on
-        ? "While Regent runs, they do every waiting task. That uses your model's tokens."
-        : "They do only the tasks you start: regent kanban start <id>",
-    ),
+export const autoCommand = (client: IRpcClient, args: string[]): Promise<number> =>
+  onOff(
+    client,
+    {
+      command: "regent agents auto",
+      path: "board.enabled",
+      title: "Agents take tasks from the board by themselves",
+      on: "While Regent runs, they do every waiting task. That uses your model's tokens.",
+      off: "They do only the tasks you start: regent kanban start <id>",
+    },
+    args,
   );
-  return 0;
-}

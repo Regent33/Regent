@@ -218,6 +218,8 @@ export const settings = {
       practiceHint: 'Regent muestra cada clic y cada tecla con su propio cursor, pero no hace ninguno. Los archivos, los comandos y la web no están incluidos.',
       jobProgramsLabel: 'Programas en tareas que leen la web',
       jobProgramsHint: 'Una tarea que se ejecuta sola puede iniciar programas también después de leer una página, un correo o un archivo de otra persona. En Windows un programa puede enviar tus archivos fuera, por eso está desactivado.',
+      jobsGoOnLabel: 'Las tareas continúan solas',
+      jobsGoOnHint: 'Una tarea que se cortó al cerrar Regent continúa cuando Regent vuelve a estar abierto. Si llega al límite de tu plan o se queda sin conexión, espera y lo intenta de nuevo. Eso gasta tu plan mientras no estás, por eso está desactivado.',
       speedLabel: 'Velocidad del puntero',
       speedHint: 'A qué velocidad va el cursor de Regent hasta donde señala o hace clic.',
       speeds: { slow: 'Lento', normal: 'Normal', fast: 'Rápido' },

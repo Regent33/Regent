@@ -595,7 +595,8 @@ is off by default, because it sends your voice to that provider.
 | You want | Do this |
 |---|---|
 | A slide deck, report, spreadsheet or PDF | Ask for it. Regent makes a real PPTX, DOCX, XLSX or PDF file |
-| A change in your code | `regent code "<task>"`. You see a plan first. If the project's own checks still fail after two repairs, the change is taken back |
+| A change in your code | `regent code "<task>"`. You see a plan first. A big task goes on for hours if it has to. If it broke tests that passed before, and two repairs didn't help, the change is taken back and kept in git |
+| A job that goes on after a restart | Turn on **Jobs go on by themselves** under Settings, Safety, or `regent jobs auto on`. It also waits when your plan's limit is reached. It uses your plan while you are away, so it is off at first |
 | Your notes and links as linked pages | `regent library add <file or link>`. It shows the size and asks first |
 | Something every morning | `regent cron add news --schedule "daily 09:00" --prompt "<text>"` |
 | Someone else to talk to | A profile: it has its own character, picture and notes about you. Make one on the App's **Profiles** page, or with `regent profile create coach`. Chats, memories and keys are shared by all profiles |

@@ -129,3 +129,55 @@ fn a_session_maps_back_to_its_job() {
     );
     assert_eq!(s.job_for_session("sess-other").unwrap(), None);
 }
+
+/// A job that was at work when Regent was closed, and may be taken up again.
+fn cut_off(s: &Store, id: &str, folder: &str, attempts: i64, ends_in: f64) {
+    let ends = Some(now_epoch() + ends_in);
+    s.claim_job(
+        id,
+        "background",
+        id,
+        "do it",
+        id,
+        attempts,
+        ends,
+        None,
+        Some(folder),
+    )
+    .unwrap();
+    s.start_job_attempt(id, Some("sess")).unwrap().unwrap();
+    s.interrupt_abandoned_jobs(-1.0).unwrap();
+}
+
+#[test]
+fn only_a_job_that_was_cut_off_goes_on() {
+    let s = store();
+    let ids = || -> Vec<String> {
+        let jobs = s.cut_off_jobs().unwrap();
+        jobs.into_iter().map(|job| job.id).collect()
+    };
+    cut_off(&s, "goes-on", "D:/a", 3, 60.0);
+    cut_off(&s, "too-often", "D:/b", 1, 60.0);
+    cut_off(&s, "too-late", "D:/c", 3, -60.0);
+    cut_off(&s, "told", "D:/d", 3, 60.0);
+    s.mark_job_delivered("told").unwrap();
+    assert_eq!(ids(), ["goes-on"]);
+
+    // Somebody began anew in its folder; once that is over it could go on.
+    claim(&s, "new", "new", None, Some("D:/a"));
+    assert!(ids().is_empty());
+    s.start_job_attempt("new", None).unwrap();
+    s.finish_job("new", 1, "succeeded", ["yes"; 4], None, None)
+        .unwrap();
+    assert_eq!(ids(), ["goes-on"]);
+
+    // At work again it is nobody else's, and stopped by the owner it stays so.
+    assert_eq!(
+        s.start_job_attempt("goes-on", Some("sess-2")).unwrap(),
+        Some(2)
+    );
+    assert!(ids().is_empty());
+    assert!(s.request_job_cancel("goes-on").unwrap());
+    s.interrupt_abandoned_jobs(-1.0).unwrap();
+    assert!(ids().is_empty());
+}

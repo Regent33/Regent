@@ -75,6 +75,7 @@ mod sessions;
 mod settings_follow;
 mod steps_of_an_old_chat;
 mod superpowers_rig;
+mod take_up;
 mod thinking;
 mod tiering;
 mod turns;

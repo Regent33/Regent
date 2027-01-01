@@ -6,9 +6,11 @@ use super::background_task_tool::{DEFAULT_TIMEOUT_SECS, MAX_CONCURRENT_JOBS};
 use crate::application::session_manager::{Checked, SessionManager};
 use crate::domain::errors::DeaconError;
 use regent_jobs::{Completion, Fact, JobLedger, StopReason};
+use regent_kernel::SessionId;
 use regent_store::domain::job_entities::JobMessage;
 use serde_json::json;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 
 /// What a finished run entitles us to claim: the process returned, we can count
@@ -90,10 +92,36 @@ pub(super) async fn run_to_completion(
     label: String,
     workspace: Option<std::path::PathBuf>,
 ) {
-    let state = drive(&sessions, &ledger, &job_id, attempt, task, workspace).await;
+    // Records the transcript this job runs in the moment it exists, so the
+    // evidence pointer is set even if the job is later interrupted or killed.
+    // In a git repo, a checkpoint before its first turn lets `git diff <base>`
+    // show everything since, terminal writes included (T5.2), taken in the
+    // job session's sandbox (CR3). Not a repo: no-op.
+    let root = workspace.clone();
+    let text = format!("{}{}", sessions.about_its_card(&job_id), task.text);
+    let runs_in = OnceLock::new();
+    let begun = sessions.run_detached_task(&text, workspace, task.parent, async |session| {
+        let _ = runs_in.set(session.clone());
+        if let Some(from) = task.from {
+            sessions.heard(session, from, &task.text).await;
+        }
+        ledger.attach_session(&job_id, &session.to_string());
+        sessions.listen_as_job(session, &job_id).await;
+        if let Some(root) = root.as_deref() {
+            let files = crate::application::job_files::JobFiles::new(&sessions.jobs_dir(), &job_id);
+            let sandbox = sessions.session_sandbox(session).await;
+            files.record_git_base(root, sandbox).await;
+        }
+    });
+    let state = drive(&sessions, &job_id, attempt, &task.text, &runs_in, begun).await;
+    over(&sessions, &job_id, &label, state);
+}
+
+/// What follows once a job has ended, however it began.
+pub(super) fn over(sessions: &SessionManager, job_id: &str, label: &str, state: &str) {
     // A job that was stopped may leave a message nobody will read.
-    ledger.take_messages(&job_id);
-    sessions.job_card_over(&job_id, state != "finished");
+    sessions.jobs().take_messages(job_id);
+    sessions.job_card_over(job_id, state != "finished");
     // The ONE push a background job makes. Until this existed, a finished job
     // reached the user only by riding `wrap_prompt` into their next message —
     // so a job could complete and sit silent indefinitely while the user waited
@@ -112,51 +140,29 @@ pub(super) async fn run_to_completion(
 
 /// Drives the job and records its outcome, returning the terminal state it
 /// reached. Split from the notification above so every exit is announced.
-async fn drive(
+/// `first`: its first turn here, which says in `runs_in` where it runs.
+pub(super) async fn drive(
     sessions: &Arc<SessionManager>,
-    ledger: &Arc<JobLedger>,
     job_id: &str,
     attempt: i64,
-    task: Task,
-    workspace: Option<std::path::PathBuf>,
+    task: &str,
+    runs_in: &OnceLock<SessionId>,
+    first: impl Future<Output = Result<String, DeaconError>>,
 ) -> &'static str {
-    // Records the transcript this job runs in the moment it exists, so the
-    // evidence pointer is set even if the job is later interrupted or killed.
-    // In a git repo, a checkpoint before its first turn lets `git diff <base>`
-    // show everything since, terminal writes included (T5.2), taken in the
-    // job session's sandbox (CR3). Not a repo: no-op.
-    let root = workspace.clone();
-    let parent = task.parent.clone();
-    let text = format!("{}{}", sessions.about_its_card(job_id), task.text);
-    let runs_in = std::sync::OnceLock::new();
-    let first = sessions.run_detached_task(&text, workspace, parent, async |session| {
-        let _ = runs_in.set(session.clone());
-        if let Some(from) = task.from {
-            sessions.heard(session, from, &task.text).await;
-        }
-        ledger.attach_session(job_id, &session.to_string());
-        sessions.listen_as_job(session, job_id).await;
-        if let Some(root) = root.as_deref() {
-            let files = crate::application::job_files::JobFiles::new(&sessions.jobs_dir(), job_id);
-            let sandbox = sessions.session_sandbox(session).await;
-            files.record_git_base(root, sandbox).await;
-        }
-    });
+    let ledger = sessions.jobs();
     let work = async {
         let report = first.await?;
         Ok::<_, DeaconError>(match runs_in.get() {
-            Some(session) => {
-                sessions
-                    .check_job(job_id, session, &task.text, report)
-                    .await
-            }
+            Some(session) => sessions.check_job(job_id, session, task, report).await,
             None => (report, Checked::default()),
         })
     };
     tokio::pin!(work);
-    let deadline = tokio::time::sleep(std::time::Duration::from_secs(DEFAULT_TIMEOUT_SECS));
+    // One that was taken up has what is left of its time.
+    let whole = Duration::from_secs(DEFAULT_TIMEOUT_SECS);
+    let deadline = tokio::time::sleep(ledger.time_left(job_id).unwrap_or(whole));
     tokio::pin!(deadline);
-    let mut poll = tokio::time::interval(std::time::Duration::from_secs(CANCEL_POLL_SECS));
+    let mut poll = tokio::time::interval(Duration::from_secs(CANCEL_POLL_SECS));
     poll.tick().await; // the first tick is immediate; skip it
 
     loop {
@@ -194,7 +200,7 @@ async fn drive(
                     job_id,
                     attempt,
                     StopReason::TimedOut,
-                    "stopped after exceeding its 45-minute deadline; it did not finish",
+                    "stopped after 24 hours; it did not finish",
                 );
                 return "timed_out";
             }

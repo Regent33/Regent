@@ -24,4 +24,5 @@ pub mod pty;
 pub mod regent_tool;
 pub mod session_manager;
 pub mod speech_factory;
+pub mod take_up;
 pub mod vision_route;

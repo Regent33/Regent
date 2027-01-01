@@ -218,6 +218,8 @@ export const settings = {
       practiceHint: 'Regent zeigt jeden Klick und Tastendruck mit seinem eigenen Zeiger und führt keinen aus. Dateien, Befehle und das Web sind nicht dabei.',
       jobProgramsLabel: 'Programme in Aufgaben, die im Web lesen',
       jobProgramsHint: 'Eine Aufgabe, die allein läuft, darf auch dann Programme starten, wenn sie eine Seite, eine Mail oder eine fremde Datei gelesen hat. Unter Windows kann ein Programm deine Dateien verschicken, deshalb ist das aus.',
+      jobsGoOnLabel: 'Aufgaben laufen von selbst weiter',
+      jobsGoOnHint: 'Eine Aufgabe, die beim Schließen von Regent abgebrochen ist, läuft weiter, sobald Regent wieder offen ist. Am Limit deines Abos oder ohne Verbindung wartet sie und versucht es noch einmal. Das verbraucht dein Abo, auch wenn du nicht da bist, deshalb ist das aus.',
       speedLabel: 'Zeigertempo',
       speedHint: 'Wie schnell der Zeiger von Regent dorthin fliegt, wo er zeigt oder klickt.',
       speeds: { slow: 'Langsam', normal: 'Normal', fast: 'Schnell' },
