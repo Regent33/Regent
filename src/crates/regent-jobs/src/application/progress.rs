@@ -86,6 +86,11 @@ impl JobLedger {
         self.store.recent_finished_jobs(limit).unwrap_or_default()
     }
 
+    /// Jobs a closed Regent left behind that may go on (`Store::cut_off_jobs`).
+    pub fn cut_off(&self) -> Vec<JobRow> {
+        self.store.cut_off_jobs().unwrap_or_default()
+    }
+
     /// The job whose worker runs in `session_id`, if any.
     pub fn job_for_session(&self, session_id: &str) -> Option<String> {
         self.store.job_for_session(session_id).ok().flatten()

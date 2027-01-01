@@ -43,3 +43,22 @@ test("the state column says paused only once the worker holds still", () => {
   expect(stateLabel({ ...job, paused: true, cancel_requested: true })).toBe("running (cancelling)");
   expect(stateLabel({ state: "running" })).toBe("running");
 });
+
+test("auto sets the owner's switch, says what holds then, and takes no other word", async () => {
+  const asked: [string, unknown][] = [];
+  const client = {
+    call: async (method: string, params: unknown) => {
+      asked.push([method, params]);
+      return { ok: true, value: { tools: { jobs_go_on: true } } };
+    },
+  } as unknown as IRpcClient;
+  expect(await jobsCommand(client, ["auto", "on"])).toBe(0);
+  expect(asked).toEqual([
+    ["config.set", { path: "tools.jobs_go_on", value: true }],
+    ["config.get", {}],
+  ]);
+  asked.length = 0;
+  expect(await jobsCommand(client, ["auto"])).toBe(0);
+  expect(asked).toEqual([["config.get", {}]]);
+  expect(await jobsCommand(client, ["auto", "maybe"])).toBe(1);
+});

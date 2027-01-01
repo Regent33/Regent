@@ -50,13 +50,16 @@ export function KanbanView() {
       {s.archive.back}
     </Button>
   ) : ids !== undefined ? <PickBar board={board} picked={picked} /> : (
-    <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-      <Button onClick={() => setMaking(true)}>
+    <div className="flex w-full items-center gap-8">
+      <Button className="shrink-0" onClick={() => setMaking(true)}>
         <AddIcon className="size-4" />
         {s.add}
       </Button>
-      <AloneSwitch alone={alone} />
-      <div className="ml-auto flex gap-2">
+      {/* Its line is longer while it is off: it breaks, and the buttons stay where they are. */}
+      <div className="min-w-0 flex-1">
+        <AloneSwitch alone={alone} />
+      </div>
+      <div className="flex shrink-0 gap-2">
         <Button variant="secondary" onClick={() => setArchive(true)}>
           <ArchiveIcon className="size-4" />
           {words.archived}

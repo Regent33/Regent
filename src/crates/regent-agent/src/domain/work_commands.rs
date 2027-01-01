@@ -39,6 +39,23 @@ pub fn goal_continue(goal: &str, missing: &str) -> String {
     )
 }
 
+/// Why a piece of work stopped that isn't done.
+pub const OUT_OF_STEPS: &str = "That turn's steps were used up; you have new ones.";
+pub const NO_ANSWER: &str = "The model couldn't be asked for a while; now it can.";
+pub const CUT_OFF: &str = "Regent was closed in the middle of this and is open again. Your last \
+     step may be half done: look at that first. If the files of a coding task are gone, \
+     `git for-each-ref refs/regent` names where they are kept.";
+
+/// For work that stopped for a reason of its own, and not because it was done.
+#[must_use]
+pub fn carry_on(why: &str) -> String {
+    format!(
+        "{GOAL_CHECK} — Regent wrote this, not the user. {why}]\n\nGo on exactly where you stopped, \
+         and don't repeat what is done. What the files say counts, not what you remember. Keep \
+         the whole task: don't make it smaller to be done sooner. {REPORT_ALL}"
+    )
+}
+
 /// For a job whose last step changed something, and nothing has shown it since.
 #[must_use]
 pub fn look_again(changed: &str) -> String {

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub(in crate::application::session_manager) struct Asking {
     auto: AtomicBool,
     before_final: AtomicBool,
+    jobs_go_on: AtomicBool,
 }
 
 impl Asking {
@@ -13,7 +14,18 @@ impl Asking {
         Self {
             auto: AtomicBool::new(auto),
             before_final: AtomicBool::new(before_final),
+            jobs_go_on: AtomicBool::new(false),
         }
+    }
+
+    /// `tools.jobs_go_on`, told by the loop that takes jobs up (`take_up`): an
+    /// engine without that loop ends with its command, so nothing waits there.
+    pub(in crate::application::session_manager) fn let_jobs_go_on(&self, on: bool) {
+        self.jobs_go_on.store(on, Ordering::Release);
+    }
+
+    pub(in crate::application::session_manager) fn jobs_go_on(&self) -> bool {
+        self.jobs_go_on.load(Ordering::Acquire)
     }
 
     pub(in crate::application::session_manager) fn set(&self, auto: bool, before_final: bool) {

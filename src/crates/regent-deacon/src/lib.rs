@@ -29,6 +29,7 @@ pub use application::pty::pump::{Emit as PtyEmit, OnExit as PtyOnExit};
 pub use application::session_manager::{
     AdminDeps, ScheduledJobs, SessionManager, agent_template_from,
 };
+pub use application::take_up::spawn_take_up;
 pub use application::vision_route::export_vision_route;
 pub use domain::cache_policy::cache_policy_for_source;
 pub use domain::config::{BoardConfig, DeaconConfig, HttpConfig, ProviderKind, ToolsConfig};

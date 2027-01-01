@@ -88,8 +88,9 @@ pub fn host_env() -> Vec<(String, String)> {
     std::env::vars().collect()
 }
 
+/// Patient: the first PowerShell on GitHub's fresh Windows took 32 to 50 seconds.
 pub async fn run(sb: &Restricted, f: &Fixture, cmd: &str) -> CommandOutput {
-    sb.run(cmd, &f.roots.workspace, Duration::from_secs(60))
+    sb.run(cmd, &f.roots.workspace, Duration::from_secs(180))
         .await
         .unwrap()
 }
@@ -99,7 +100,7 @@ pub fn text(bytes: &[u8]) -> String {
 }
 
 /// cmd starts PowerShell in the background, waits for its PID file, exits.
-pub const GRANDCHILD: &str = r#"start "" /b powershell -NoProfile -NonInteractive -Command "Set-Content -Path pid.txt -Value $PID; Start-Sleep 120" & for /L %i in (1,1,60) do @if not exist pid.txt ping -n 2 127.0.0.1 >nul"#;
+pub const GRANDCHILD: &str = r#"start "" /b powershell -NoProfile -NonInteractive -Command "Set-Content -Path pid.txt -Value $PID; Start-Sleep 600" & for /L %i in (1,1,170) do @if not exist pid.txt ping -n 2 127.0.0.1 >nul"#;
 
 /// The grandchild's PID, once `pid.txt` holds one.
 pub fn grandchild_pid(f: &Fixture) -> Option<u32> {

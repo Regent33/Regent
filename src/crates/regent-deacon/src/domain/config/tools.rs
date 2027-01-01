@@ -92,6 +92,10 @@ pub struct ToolsConfig {
     /// without the virtual machine. Live. Default OFF: a page could have a
     /// script send the owner's files out (blind test, 2026-12-28).
     pub jobs_run_programs: bool,
+    /// A background job goes on by itself after Regent was closed, and waits
+    /// when the plan's limit is reached or nobody answers, instead of ending.
+    /// Live. Default OFF: it spends with nobody there (the owner, 2027-01-01).
+    pub jobs_go_on: bool,
     /// How fast Regent's own cursor flies: `slow`, `normal` or `fast`.
     pub pointer_speed: PointerSpeed,
 }
@@ -231,6 +235,7 @@ impl Default for ToolsConfig {
             hidden_apps: Vec::new(),
             practice: false,
             jobs_run_programs: false,
+            jobs_go_on: false,
             pointer_speed: PointerSpeed::Normal,
         }
     }

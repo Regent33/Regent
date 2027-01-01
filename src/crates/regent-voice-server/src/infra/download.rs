@@ -12,21 +12,34 @@ use std::path::{Path, PathBuf};
 const ASR_BASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models";
 const TTS_BASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models";
 
-/// Hears English on this computer (`super::parakeet`), with the checksum of
-/// the archive measured in `tests/hearing.rs`: the release may replace files.
+/// An archive's size and checksum. The release may replace its files.
+type Measured = (u64, &'static str);
+
+/// Hears English on this computer (`super::parakeet`), as measured in
+/// `tests/hearing.rs`. The file of 2026-12-25 has its weights beside the
+/// encoder, and gets the same words wrong as the one before.
 const PARAKEET: &str = "sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming";
-const PARAKEET_SHA256: &str = "99f63605b3a85a54c250c0869670a687b7d6598a47bf2421515e1f839a76e150";
+const PARAKEET_FILE: Measured = (
+    501_143_838,
+    "b27b56caa981ab573c6768ba1fb54a00775b34634ac69d8950059f0b3f790eeb",
+);
 /// The two every computer gets, as measured on 2026-12-28 (Kokoro's is on the
 /// release's page too). Another size of Whisper, which the owner has to name
 /// themselves, is taken as it comes.
-const CHECKED: &[(&str, &str)] = &[
+const CHECKED: &[(&str, Measured)] = &[
     (
         "sherpa-onnx-whisper-small",
-        "486a46afbb7ba798507190ffe02fea2dd726049af212e774537efac6afb210a6",
+        (
+            639_387_718,
+            "486a46afbb7ba798507190ffe02fea2dd726049af212e774537efac6afb210a6",
+        ),
     ),
     (
         "kokoro-en-v0_19",
-        "912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7",
+        (
+            319_625_534,
+            "912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7",
+        ),
     ),
 ];
 /// The archive and its files take 1.2 GB for a moment, 0.7 GB after. A disk
@@ -56,7 +69,7 @@ pub fn ensure_parakeet(base: &Path) -> Result<PathBuf, String> {
         ));
     }
     let url = format!("{ASR_BASE}/{PARAKEET}.tar.bz2");
-    fetch_and_unpack(&url, Some(PARAKEET_SHA256), base, PARAKEET, &|line| {
+    fetch_and_unpack(&url, Some(PARAKEET_FILE), base, PARAKEET, &|line| {
         println!("  {line}");
     })?;
     Ok(dir)
@@ -90,9 +103,9 @@ pub fn ensure_models(base: &Path, whisper_size: &str, progress: &dyn Fn(String))
             continue;
         }
         progress(format!("downloading {dir_name} (one-time)…"));
-        let sha256 = CHECKED.iter().find(|(name, _)| *name == dir_name);
-        let sha256 = sha256.map(|(_, sha256)| *sha256);
-        if let Err(e) = fetch_and_unpack(&url, sha256, base, &dir_name, progress) {
+        let measured = CHECKED.iter().find(|(name, _)| *name == dir_name);
+        let measured = measured.map(|(_, measured)| *measured);
+        if let Err(e) = fetch_and_unpack(&url, measured, base, &dir_name, progress) {
             notes.push(format!("{dir_name} download failed: {e}"));
         } else {
             progress(format!("{dir_name} ready"));
@@ -132,7 +145,7 @@ impl<R: Read> Read for Counting<'_, R> {
 /// that the probe would mistake for an install.
 fn fetch_and_unpack(
     url: &str,
-    sha256: Option<&str>,
+    measured: Option<Measured>,
     base: &Path,
     name: &str,
     progress: &dyn Fn(String),
@@ -147,6 +160,15 @@ fn fetch_and_unpack(
         .map_err(|e| e.to_string())?
         .error_for_status()
         .map_err(|e| e.to_string())?;
+    // Asked before the download: a replaced file was fetched whole with every
+    // start, to be thrown away.
+    if let (Some((want, _)), Some(got)) = (measured, resp.content_length())
+        && want != got
+    {
+        return Err(format!(
+            "its publisher replaced the file ({got} bytes, not {want})"
+        ));
+    }
     let total_mb = resp.content_length().map(|l| l / 1_000_000);
     let mut counted = Counting {
         inner: resp,
@@ -161,7 +183,7 @@ fn fetch_and_unpack(
     let result = (|| {
         let mut file = File::create(&tmp_file).map_err(|e| e.to_string())?;
         std::io::copy(&mut counted, &mut file).map_err(|e| e.to_string())?;
-        if let Some(want) = sha256 {
+        if let Some((_, want)) = measured {
             verify(&tmp_file, want)?;
         }
         progress(format!("unpacking {name}…"));

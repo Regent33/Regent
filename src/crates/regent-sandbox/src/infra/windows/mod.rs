@@ -34,6 +34,8 @@ mod journal;
 #[cfg(windows)]
 mod lockfile;
 #[cfg(windows)]
+mod program_parts;
+#[cfg(windows)]
 mod protect;
 #[cfg(windows)]
 mod restore;

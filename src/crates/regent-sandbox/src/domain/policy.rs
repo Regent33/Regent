@@ -12,7 +12,7 @@
 //! ```
 
 use super::allowlist::Allowlist;
-use super::signins::signins;
+use super::signins::{once_closed, signins};
 use super::tier::OwnerSetting;
 use super::{defaults, open_roots, paths};
 use serde::{Deserialize, Serialize};
@@ -103,7 +103,11 @@ impl Policy {
                 denied.push(h.clone());
             }
         }
+        // One that the owner closes themselves stays closed.
+        let mut once_closed = resolve_all(once_closed(&roots.home));
+        once_closed.retain(|folder| !denied.contains(folder));
         Resolved {
+            once_closed,
             refusal: (writable.iter()).find_map(|w| open_roots::unsafe_root(w, &home, &homes)),
             listable: open_roots::ways_in(&homes, &writable),
             protected,
@@ -122,6 +126,8 @@ impl Policy {
 pub struct Resolved {
     writable: Vec<PathBuf>,
     denied: Vec<PathBuf>,
+    /// Closed by an older Regent, and to be opened again.
+    once_closed: Vec<PathBuf>,
     /// Denied folders whose own listing stays readable ([`open_roots::ways_in`]).
     listable: Vec<PathBuf>,
     /// Not the sandbox's to change, inside the writable roots
@@ -146,6 +152,10 @@ impl Resolved {
 
     pub fn denied_reads(&self) -> &[PathBuf] {
         &self.denied
+    }
+
+    pub fn once_closed(&self) -> &[PathBuf] {
+        &self.once_closed
     }
 
     pub fn protected(&self) -> &[PathBuf] {

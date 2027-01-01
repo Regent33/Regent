@@ -138,6 +138,8 @@ impl Agent {
             retry.job_at_work |= super::promise_check::sets_a_job_to_work(&call.name, &result);
             if turn_support::is_error(&result) {
                 failed.push(call.name.clone());
+            } else if !skipped && !regent_kernel::is_read_only_tool(&call.name) {
+                self.acted += 1;
             }
             let message = ChatMessage::tool_result(&call.id, &call.name, result);
             self.transcript.push(message.clone())?;

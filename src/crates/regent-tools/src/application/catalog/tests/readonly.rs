@@ -61,6 +61,14 @@ fn a_step_changed_something_or_showed_it_or_neither() {
     for look in ["blender__look", "terminal", "vision_analyze", "review_3d"] {
         assert_eq!(step(look, ""), Step::Looked, "{look}");
     }
+    // A film was called done that nobody had watched: only its first picture.
+    let export = |format: &str| catalog.step("export_project", &json!({ "format": format }));
+    assert_eq!(
+        (export("mp4"), export("pdf")),
+        (Step::Changed, Step::Beside)
+    );
+    assert_eq!(step("edit_video", ""), Step::Changed);
+    assert_eq!(step("video_analyze", ""), Step::Looked);
     // A connector that is gone, a note, and a text for people.
     for (name, path) in [("gone__build", ""), ("kanban", ""), ("write_file", "a.TXT")] {
         assert_eq!(step(name, path), Step::Beside, "{name}");

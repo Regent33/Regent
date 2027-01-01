@@ -58,9 +58,12 @@ impl Checkpoint for StubCheckpoint {
     async fn snapshot(&self) -> Result<Option<String>, RegentError> {
         Ok(Some("snap-1".into()))
     }
-    async fn restore(&self, id: &str) -> Result<(), RegentError> {
+    async fn bring_back(&self, _kept: &str) -> Result<(), RegentError> {
+        unreachable!("these tests passed before the work")
+    }
+    async fn restore(&self, id: &str) -> Result<Option<String>, RegentError> {
         self.0.lock().unwrap().push(id.to_owned());
-        Ok(())
+        Ok(Some("regent/kept-1".to_owned()))
     }
 }
 
@@ -72,9 +75,12 @@ impl Checkpoint for FrozenCheckpoint {
     async fn snapshot(&self) -> Result<Option<String>, RegentError> {
         Ok(Some("snap-1".into()))
     }
-    async fn restore(&self, id: &str) -> Result<(), RegentError> {
+    async fn restore(&self, id: &str) -> Result<Option<String>, RegentError> {
         self.0.lock().unwrap().push(id.to_owned());
-        Ok(())
+        Ok(None)
+    }
+    async fn bring_back(&self, _kept: &str) -> Result<(), RegentError> {
+        unreachable!("nothing was kept")
     }
     async fn fingerprint(&self) -> Option<String> {
         Some("unchanged".into())
@@ -99,6 +105,7 @@ fn red(summary: &str) -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: false,
         summary: summary.into(),
+        ..VerifyOutcome::default()
     })
 }
 
@@ -106,6 +113,7 @@ fn green() -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: true,
         summary: "ok. 3 passed".into(),
+        ..VerifyOutcome::default()
     })
 }
 
@@ -161,6 +169,7 @@ async fn red_all_the_way_reverts_after_bounded_attempts() {
             red("2 tests failed"),
             red("2 tests failed"),
             red("1 test failed"),
+            green(), // as it was before the work
         ],
     );
 
@@ -176,7 +185,7 @@ async fn red_all_the_way_reverts_after_bounded_attempts() {
 async fn zero_max_fix_attempts_restores_one_shot_revert() {
     let (h, restored) = harness(
         &["PLAN: edit baz", "Edited baz."],
-        vec![red("1 test failed")],
+        vec![red("1 test failed"), green()],
     );
     let outcome = h.with_max_fix_attempts(0).run("add a baz").await.unwrap();
 
@@ -228,8 +237,5 @@ async fn a_fix_turn_that_changes_nothing_does_not_re_run_the_gate() {
         outcome.fix_attempts, 2,
         "the attempts are still consumed — a stalled model must not spin for free"
     );
-    assert!(
-        outcome.reverted,
-        "still red at the end, so the tree is restored"
-    );
+    assert!(!outcome.reverted, "there was nothing to take back");
 }

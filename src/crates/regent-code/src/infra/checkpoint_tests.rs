@@ -4,7 +4,7 @@ use super::*;
 
 /// Runs a setup git command synchronously; returns false if git is missing
 /// or the command fails (so the test self-skips in a gitless environment).
-fn setup(dir: &std::path::Path, args: &[&str]) -> bool {
+pub(super) fn setup(dir: &std::path::Path, args: &[&str]) -> bool {
     std::process::Command::new("git")
         .args(args)
         .current_dir(dir)

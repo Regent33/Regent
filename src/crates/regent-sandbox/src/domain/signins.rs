@@ -95,18 +95,8 @@ const PLACES: &[&str] = &[
     "AppData/Roaming/Thunderbird",
     "Library/Thunderbird",
     ".local/share/TelegramDesktop",
-    // Browser profiles: cookies, saved logins and session tokens.
-    "AppData/Local/Google/Chrome",
-    "AppData/Local/Google/Chrome Beta",
-    "AppData/Local/Google/Chrome Dev",
-    "AppData/Local/Google/Chrome SxS",
-    "AppData/Local/Chromium",
-    "AppData/Local/Microsoft/Edge",
-    "AppData/Local/Microsoft/Edge Beta",
-    "AppData/Local/Microsoft/Edge Dev",
-    "AppData/Local/Microsoft/Edge SxS",
-    "AppData/Local/BraveSoftware",
-    "AppData/Local/Vivaldi",
+    // Browser profiles: cookies, saved logins and session tokens. Windows' are
+    // in `BROWSERS`.
     "AppData/Roaming/Mozilla/Firefox",
     "AppData/Roaming/Opera Software",
     "Library/Application Support/Google/Chrome",
@@ -134,6 +124,41 @@ const PLACES: &[&str] = &[
     "snap/thunderbird",
 ];
 
+/// Browsers under `AppData/Local` on Windows. Only `User Data` is somebody's:
+/// installed for one person, the program lies beside it, and the browser's own
+/// low-integrity processes have to read that. With the whole folder closed,
+/// Brave crashed at the start (2027-01-01).
+const BROWSERS: &[&str] = &[
+    "Google/Chrome",
+    "Google/Chrome Beta",
+    "Google/Chrome Dev",
+    "Google/Chrome SxS",
+    "Chromium",
+    "Microsoft/Edge",
+    "Microsoft/Edge Beta",
+    "Microsoft/Edge Dev",
+    "Microsoft/Edge SxS",
+    "BraveSoftware/Brave-Browser",
+    "BraveSoftware/Brave-Browser-Beta",
+    "BraveSoftware/Brave-Browser-Dev",
+    "BraveSoftware/Brave-Browser-Nightly",
+    "BraveSoftware/Brave-Browser-Development",
+    "BraveSoftware/Brave-Origin",
+    "BraveSoftware/Brave-Origin-Beta",
+    "BraveSoftware/Brave-Origin-Dev",
+    "BraveSoftware/Brave-Origin-Nightly",
+    "Vivaldi",
+];
+
+/// Folders with a program in them that were closed as a whole until then.
+/// Windows keeps that mark for good, so it has to be taken off.
+pub fn once_closed(home: &Path) -> Vec<PathBuf> {
+    let local = home.join("AppData/Local");
+    let folders = BROWSERS.iter().chain(&["BraveSoftware"]);
+    let telegram = home.join("AppData/Roaming/Telegram Desktop");
+    (folders.map(|folder| local.join(folder)).chain([telegram])).collect()
+}
+
 /// Where Windows, macOS and Linux have a program's own folder.
 const APP_FOLDERS: [&str; 3] = ["AppData/Roaming", "Library/Application Support", ".config"];
 
@@ -148,7 +173,8 @@ const APPS: &[&str] = &[
     "discord",
     "Slack",
     "Signal",
-    "Telegram Desktop",
+    // Its program lies beside that on Windows.
+    "Telegram Desktop/tdata",
     "Bitwarden",
     "1Password",
     "BraveSoftware",
@@ -170,6 +196,8 @@ pub fn signins(home: &Path) -> Vec<PathBuf> {
     let apps = APP_FOLDERS
         .iter()
         .flat_map(|folder| APPS.iter().map(move |app| home.join(folder).join(app)));
+    let local = home.join("AppData/Local");
+    let profiles = BROWSERS.iter().map(|b| local.join(b).join("User Data"));
     let places = PLACES.iter().map(|p| home.join(p));
-    places.chain(apps).filter(here).collect()
+    places.chain(profiles).chain(apps).filter(here).collect()
 }

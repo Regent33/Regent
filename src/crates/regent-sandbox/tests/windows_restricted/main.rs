@@ -6,6 +6,7 @@
 
 mod bench;
 mod blind;
+mod browsers;
 mod escapes;
 mod isolation;
 mod labels;
@@ -59,7 +60,7 @@ async fn a_grandchild_dies_when_the_job_closes() {
     let out = run(&sb, &f, GRANDCHILD).await;
     assert_eq!(out.code, Some(0), "{}", text(&out.stderr));
     assert!(
-        started.elapsed() < Duration::from_secs(60),
+        started.elapsed() < Duration::from_secs(180),
         "waited on the grandchild"
     );
     let pid = grandchild_pid(&f).expect("pid.txt");

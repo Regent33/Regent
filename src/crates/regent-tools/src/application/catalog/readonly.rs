@@ -19,6 +19,15 @@ const READ_ONLY_SCREEN: &[&str] = &["list_windows", "list_tabs", "screenshot", "
 
 /// They change a file and say no more than that they did.
 const CHANGE_FILES: &[&str] = &["write_file", "file_edit", "apply_patch"];
+/// They make a film, and nobody has seen it then.
+const MAKE_FILMS: &[&str] = &[
+    "create_project",
+    "export_project",
+    "render_video",
+    "edit_video",
+];
+/// An export that is no film shows what was looked at before it.
+const STILLS: &[&str] = &["html", "pdf", "png", "poster"];
 /// They show how the work came out. A command does by what it prints.
 const SHOW: &[&str] = &[
     "read_file",
@@ -26,6 +35,7 @@ const SHOW: &[&str] = &[
     "search_files",
     "terminal",
     "vision_analyze",
+    "video_analyze",
     "review_3d",
     "computer_use",
     "control_app",
@@ -73,6 +83,12 @@ impl ToolCatalog {
         match name {
             _ if CHANGE_FILES.contains(&name) => {
                 match path.ends_with(".md") || path.ends_with(".txt") {
+                    true => Step::Beside,
+                    false => Step::Changed,
+                }
+            }
+            _ if MAKE_FILMS.contains(&name) => {
+                match STILLS.contains(&args["format"].as_str().unwrap_or_default()) {
                     true => Step::Beside,
                     false => Step::Changed,
                 }

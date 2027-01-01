@@ -25,6 +25,7 @@
 //! processes' grants and drops; a per-root lock if that ever shows.
 
 use super::journal::{self, Holder, Journal};
+use super::program_parts;
 use super::security::{label_of, set};
 use super::spec::{DENIED_DIR_LABEL, DENIED_FILE_LABEL, LISTABLE_DIR_LABEL, WRITABLE_LABEL};
 use super::sys::{Sid, wide};
@@ -47,11 +48,14 @@ impl Grants {
         writable: &[(&str, &[PathBuf])],
         denied: &[PathBuf],
         listable: &[PathBuf],
+        once_closed: &[PathBuf],
         regent_home: &Path,
     ) -> io::Result<Self> {
         let mut locked = journal::lock(regent_home)?;
         // A held sibling workspace in a labelled home keeps its own label.
         label_denied(denied, listable)?;
+        open_again(once_closed);
+        program_parts::open(denied);
         let mut grants = Self {
             home: regent_home.to_path_buf(),
             holder: Holder::mine(),
@@ -156,6 +160,24 @@ pub(super) fn label_denied(paths: &[PathBuf], listable: &[PathBuf]) -> io::Resul
         }
     }
     Ok(())
+}
+
+/// Takes the denied label off folders an older Regent closed as a whole. Only
+/// after [`label_denied`]: what stays closed in them has a label of its own by
+/// then, which this leaves, so nothing is open in between. One that can't be
+/// changed is no reason to have no sandbox.
+fn open_again(folders: &[PathBuf]) {
+    for p in folders.iter().filter(|p| p.exists()) {
+        let path = wide(p);
+        let opened =
+            label_of(&path).and_then(|label| match label.contains(&DENIED_DIR_LABEL[2..]) {
+                true => set(&path, None, Some("S:")),
+                false => Ok(()),
+            });
+        if let Err(error) = opened {
+            tracing::warn!(%error, folder = %p.display(), "sandbox: a label was not taken off");
+        }
+    }
 }
 
 /// Takes the denied label off every path (the owner's "remove the labels").
