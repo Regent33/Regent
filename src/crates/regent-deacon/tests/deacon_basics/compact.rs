@@ -18,6 +18,14 @@ impl ChatProvider for Talker {
     async fn complete(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
         let asked = format!("{:?}", req.system);
         let short = asked.contains("You compress agent conversation history");
+        if asked.contains("quick side question") {
+            let seen = req.messages[0].content.as_deref().unwrap_or_default();
+            let saw = seen.contains("User: and the newest?");
+            return Ok(ScriptedProvider::text_reply(match saw {
+                true => "saw the newest",
+                false => "saw an old half",
+            }));
+        }
         let said = format!("answer {}", "word ".repeat(300));
         Ok(ScriptedProvider::text_reply(match short {
             true => "they counted to twenty",
@@ -107,4 +115,21 @@ async fn a_chat_is_shortened_when_asked_and_shown_whole_afterwards() {
         rows.windows(2).all(|two| two[0].id < two[1].id),
         "in the order they came"
     );
+}
+
+/// `/btw`, the check of a goal and of a job read the stored chat. Once it was
+/// shortened they read the half that had ended, and never saw the work since.
+#[tokio::test]
+async fn a_side_question_sees_what_was_said_after_it_was_shortened() {
+    let dir = TempDir::new().unwrap();
+    let (sm, _events) = make_session_manager(&dir, Arc::new(Talker));
+    let chat = sm.create_session().await.unwrap();
+    for n in 0..20 {
+        sm.run_turn(&chat, &format!("question {n}")).await.unwrap();
+    }
+    let done = ask(&sm, "session.compact", chat.as_str()).await;
+    assert_eq!(done["result"]["compacted"], true, "{done}");
+    sm.run_turn(&chat, "and the newest?").await.unwrap();
+    let said = sm.aside(&chat, "what came last?").await.unwrap();
+    assert_eq!(said, "saw the newest");
 }

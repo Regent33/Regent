@@ -52,7 +52,7 @@ RUST_ALLOWED = {
     "regent-app/Installer/src-tauri/src/elevate.rs": 1,
     "regent-app/Installer/src-tauri/src/install.rs": 2,
     "regent-app/Installer/src-tauri/src/launch.rs": 2,
-    "regent-app/Installer/src-tauri/src/setup.rs": 1,
+    "regent-app/Installer/src-tauri/src/flow.rs": 1,
     "regent-app/Installer/src-tauri/src/uninstall.rs": 3,
     "regent-app/Installer/src-tauri/src/wire.rs": 1,
     "regent-app/Installer/src-tauri/src/wire/uninstall.rs": 4,

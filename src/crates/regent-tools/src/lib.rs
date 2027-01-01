@@ -12,7 +12,7 @@ pub mod application;
 pub mod domain;
 pub mod infra;
 
-pub use application::catalog::is_read_only;
+pub use application::catalog::{Step, is_read_only};
 pub use application::catalog::{Switches, ToolCatalog};
 pub use application::provenance::file_of_a_stranger;
 pub use application::registry::{core_catalog, core_catalog_from_env};

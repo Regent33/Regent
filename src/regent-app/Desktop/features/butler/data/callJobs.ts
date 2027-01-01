@@ -9,6 +9,7 @@ import { isQuestionnaire } from '@/features/butler/data/turnLine';
 import { notifyIfAway } from '@/shared/infrastructure/notify';
 import { t } from '@/shared/i18n/t';
 import type { Questionnaire } from '@/shared/kernel/questionnaire';
+import { jobEnd } from '../../../../../shared/contracts/jobEnd';
 
 export interface CallJob {
   readonly id: string;
@@ -93,7 +94,7 @@ export function jobAway(job: CallJob): void {
   const s = t().jobs;
   const asks = job.question?.questions[0]?.prompt;
   if (asks !== undefined) return notifyIfAway(s.needsYou, `${job.label}: ${asks.slice(0, 160)}`);
-  notifyIfAway(s.notifyTitle(job.state === 'inconclusive' ? 'finished' : job.state), job.label);
+  notifyIfAway(s.notifyTitle(jobEnd(job.state)), job.label);
 }
 
 const EVERY_MS = 2500;

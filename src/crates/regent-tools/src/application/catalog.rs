@@ -238,7 +238,7 @@ mod readonly;
 mod switches;
 mod tiering;
 
-pub use readonly::is_read_only;
+pub use readonly::{Step, is_read_only};
 pub use switches::Switches;
 
 #[cfg(test)]

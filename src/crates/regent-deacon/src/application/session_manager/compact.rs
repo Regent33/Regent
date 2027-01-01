@@ -103,7 +103,7 @@ impl SessionManager {
         Ok(Opened::Cold(newest))
     }
 
-    fn follow(&self, mut id: SessionId) -> Result<SessionId, DeaconError> {
+    pub(super) fn follow(&self, mut id: SessionId) -> Result<SessionId, DeaconError> {
         for _ in 0..MOST_TIMES {
             match self.store.went_on_as(&id)? {
                 Some(next) => id = next,

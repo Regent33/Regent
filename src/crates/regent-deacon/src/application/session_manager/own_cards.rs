@@ -128,6 +128,17 @@ impl SessionManager {
         self.card_of_job(job, "blocked").is_some()
     }
 
+    /// A check of the work found this still open: the card says why, like one that
+    /// the worker blocks itself.
+    pub(super) fn block_job_card(&self, job: &str, why: &str) {
+        let Some(card) = self.card_of_job(job, "in_progress") else {
+            return;
+        };
+        if let Err(error) = self.store.block_card(&card, Some(why)) {
+            tracing::warn!(%error, job, "a stuck job's card doesn't say why");
+        }
+    }
+
     /// What the job is told about its card: it filed a second one, and that one
     /// alone said what stopped it (live, 2026-12-29).
     pub(crate) fn about_its_card(&self, job: &str) -> String {

@@ -7,11 +7,9 @@
 //!
 //! Done by relaunching ourselves rather than with an embedded
 //! `requestedExecutionLevel=requireAdministrator` manifest. The manifest is the
-//! obvious way and it is the wrong one here: NSIS hands off with
-//! `nsis_tauri_utils::RunAsUser`, a CreateProcess-family call, and those fail
-//! with ERROR_ELEVATION_REQUIRED rather than showing a prompt — the "Run Regent
-//! Setup" checkbox would silently do nothing. `tauri dev` starts the binary the
-//! same way.
+//! obvious way and it is the wrong one here: the Setup file (nsis/setup.nsi) opens
+//! this program with CreateProcess, which fails with ERROR_ELEVATION_REQUIRED
+//! rather than showing a prompt. `tauri dev` starts the binary the same way.
 //!
 //! Refusing the prompt is deliberately not fatal. A per-user install into
 //! %LOCALAPPDATA% never needed administrator, and an installer that cannot run

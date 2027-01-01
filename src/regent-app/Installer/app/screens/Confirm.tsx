@@ -1,4 +1,4 @@
-import { isWindows } from "@/app/state";
+import { DATA_DIR, isWindows } from "@/app/state";
 import { CARD, Folder, Step } from "@/app/ui/Step";
 import { Button } from "@/shared/ui/Button";
 
@@ -17,7 +17,7 @@ export function Confirm({
   return (
     <Step
       title="Remove Regent?"
-      lead="This closes Regent and takes the program off this computer. What it knows about you stays."
+      lead="This closes Regent and takes the program off this computer."
       footer={
         <>
           <Button data-words variant="ghost" onClick={onCancel}>
@@ -34,7 +34,7 @@ export function Confirm({
           <h2 className="text-[15px] font-[620]">What goes</h2>
           <p className="mt-1.5 text-[13px] leading-[1.55] text-text-secondary">
             The app, its engine and the regent command, with{" "}
-            {isWindows ? "their shortcuts, PATH entry and listing in Apps & features" : "their menu and PATH entries"}.
+            {isWindows ? "their shortcuts, PATH entry and place in Installed apps" : "their menu and PATH entries"}.
           </p>
           <p className="mt-3 text-xs leading-relaxed text-text-tertiary">
             <Folder dir={installDir} />
@@ -43,9 +43,11 @@ export function Confirm({
         <div className="rounded-xl bg-jet p-5 text-on-jet">
           <h2 className="text-[15px] font-[620]">What stays</h2>
           <p className="mt-1.5 text-[13px] leading-[1.55] opacity-80">
-            Your settings, keys and memories. Delete the folder yourself if you want them gone.
+            Your settings, keys, chats and memories. Delete the folder yourself if you want them gone.
           </p>
-          <p className="mt-3 text-xs opacity-70 select-text">~/.regent</p>
+          <p className="mt-3 text-xs leading-relaxed opacity-70">
+            <Folder dir={DATA_DIR} />
+          </p>
         </div>
       </div>
     </Step>

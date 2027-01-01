@@ -4,6 +4,7 @@
 // ledger keeps it until a turn carries it, so this ends by itself.
 import type { ChatPort } from "@features/chat/domain/chatPort.ts";
 import { firstSighting } from "@features/chat/domain/jobSightings.ts";
+import { jobEnd } from "../../../../../shared/contracts/jobEnd.ts";
 
 /** Tells `say` about each finished job this chat hasn't heard of. */
 export async function missedJobs(
@@ -17,6 +18,6 @@ export async function missedJobs(
     if (job.state === "queued" || job.state === "running") continue;
     if (typeof job.label !== "string" || job.label === "") continue;
     if (!firstSighting(job.id)) continue;
-    say({ label: job.label, state: job.state ?? "finished", job_id: job.id });
+    say({ label: job.label, state: jobEnd(job.state), job_id: job.id });
   }
 }

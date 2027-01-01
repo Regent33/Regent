@@ -3,7 +3,7 @@
 //! always shows *where* it stopped.
 
 use super::ipc::{log, stage, InstallOptions};
-use super::{install, setup, uninstall, wire};
+use super::{install, uninstall, wire};
 use tauri::AppHandle;
 
 pub(crate) async fn run_stages(app: &AppHandle, options: &InstallOptions) -> Result<(), String> {
@@ -32,12 +32,6 @@ pub(crate) async fn run_stages(app: &AppHandle, options: &InstallOptions) -> Res
         stage(app, "wire", "failed");
     })?;
     stage(app, "wire", "done");
-
-    // Regent is in place, so Setup's own unpacked files are dead weight from
-    // here on. Outside the stages deliberately: this cannot fail an install
-    // that has already succeeded. On a failure we never get here, which is
-    // what we want — the payload stays put for a retry.
-    setup::discard(app, &options.install_dir);
 
     Ok(())
 }

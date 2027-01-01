@@ -27,6 +27,7 @@ mod spoken_point;
 mod turn_support;
 mod ultra;
 mod wrap_up;
+pub(super) use turn_support::is_error;
 
 /// The interrupt flavour of `NO_REPLY`: says WHO stopped it, so the model
 /// reads the next message as a redirect rather than as a retry after a fault.

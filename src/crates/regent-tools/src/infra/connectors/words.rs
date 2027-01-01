@@ -53,3 +53,8 @@ pub(super) fn said(args: &Value) -> String {
         other => format!("{other}\n"),
     }
 }
+/// A question that ran out isn't a no, and the model can say which it was.
+pub(super) fn not_done(answer: &crate::ApprovalDecision) -> String {
+    let why = answer.feedback().unwrap_or("the user said no.");
+    format!("Not done: {why}")
+}

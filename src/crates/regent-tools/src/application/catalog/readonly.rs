@@ -17,6 +17,32 @@ const READ_ONLY: &[&str] = &[
 ];
 const READ_ONLY_SCREEN: &[&str] = &["list_windows", "list_tabs", "screenshot", "look"];
 
+/// They change a file and say no more than that they did.
+const CHANGE_FILES: &[&str] = &["write_file", "file_edit", "apply_patch"];
+/// They show how the work came out. A command does by what it prints.
+const SHOW: &[&str] = &[
+    "read_file",
+    "read_document",
+    "search_files",
+    "terminal",
+    "vision_analyze",
+    "review_3d",
+    "computer_use",
+    "control_app",
+    "web_fetch",
+    "code_task",
+];
+
+/// What a step was to the work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// It changed something, and nobody has seen the result yet.
+    Changed,
+    Looked,
+    /// Notes, cards, a search: neither.
+    Beside,
+}
+
 /// Is `name(args)` a call code may make without the model asking?
 #[must_use]
 pub fn is_read_only(name: &str, args: &Value) -> bool {
@@ -30,6 +56,32 @@ pub fn is_read_only(name: &str, args: &Value) -> bool {
 }
 
 impl ToolCatalog {
+    // ponytail: any look counts, also at another file. Compare what was looked at
+    // with what was changed once a job gets away with that.
+    /// What `name(args)` was to the work. Text for people needs no second look:
+    /// nothing runs in it.
+    #[must_use]
+    pub fn step(&self, name: &str, args: &Value) -> Step {
+        let connector = (self.tools.get(name)).filter(|_| name.contains("__"));
+        if let Some(tool) = connector {
+            return match tool.executor.only_looks() {
+                true => Step::Looked,
+                false => Step::Changed,
+            };
+        }
+        let path = args["path"].as_str().unwrap_or_default().to_lowercase();
+        match name {
+            _ if CHANGE_FILES.contains(&name) => {
+                match path.ends_with(".md") || path.ends_with(".txt") {
+                    true => Step::Beside,
+                    false => Step::Changed,
+                }
+            }
+            _ if SHOW.contains(&name) => Step::Looked,
+            _ => Step::Beside,
+        }
+    }
+
     /// Runs one allowlisted read with every rule `dispatch` applies
     /// (permissions, hooks, secret masking, truncation, injection screening),
     /// but never activates a deferred tool: that would reset the prompt cache.

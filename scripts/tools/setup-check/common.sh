@@ -2,6 +2,7 @@
 # replaces ~/.regent.
 [ -n "${CI:-}" ] || { echo "only on a computer of GitHub's: this replaces ~/.regent" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); bad=0
+version=$(grep -m1 '"version"' "$(git rev-parse --show-toplevel)/src/regent-app/Installer/src-tauri/tauri.conf.json" | cut -d'"' -f4)
 mkdir -p "$out"; bun "$here/../mac-pictures/model.ts" 5315 & model=$!
 trap 'kill $model 2>/dev/null' EXIT
 
@@ -31,7 +32,7 @@ YAML
 }
 # bin folder: the terminal, the engine, the voice and the chats there
 works() {
-  says "$2: says its version" "0.2.0" "$1/regent-cli$exe" --version
+  says "$2: says its version" "$version" "$1/regent-cli$exe" --version
   says "$2: answers a question" "Orion" "$1/regent-cli$exe" ask "What can I see in the sky tonight?"
   # The braces: without them the number was that of the shell around it, the
   # server lived on, and its engine looked like one the App had left behind.

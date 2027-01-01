@@ -7,7 +7,7 @@ fn every_role_reads_as_a_line_and_tool_output_is_cut() {
     let call = ToolCall {
         id: "c1".into(),
         name: "read_file".into(),
-        arguments: "{}".into(),
+        arguments: r#"{"path":"main.rs"}"#.into(),
     };
     let long = "x".repeat(TOOL_CHARS + 50);
     let history = [
@@ -19,7 +19,7 @@ fn every_role_reads_as_a_line_and_tool_output_is_cut() {
     let text = flatten(history.iter());
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "User: what's in main.rs?");
-    assert_eq!(lines[1], "[Regent used read_file]");
+    assert_eq!(lines[1], "[Regent used read_file main.rs]");
     assert_eq!(lines[2].len(), "[read_file returned: ]".len() + TOOL_CHARS);
     assert_eq!(lines[3], "Regent: It starts the server.");
 }

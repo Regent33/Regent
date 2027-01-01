@@ -77,8 +77,9 @@ impl SessionManager {
             &session_id,
             &format!(
                 "[Background job — no user is present to answer questions; work autonomously to \
-                 completion and end with a concise report of what you produced and where it \
-                 lives.]\n\n{task}"
+                 completion. After your last change look at the result as the user will see it, \
+                 and compare it with the task point by point. End with a concise report of what \
+                 you produced, where it lives, and what is still open.]\n\n{task}"
             ),
             None,
         )

@@ -20,7 +20,7 @@ mod roblox_live;
 pub use roblox::studio as roblox_studio;
 mod wire;
 mod words;
-use crate::{ApprovalDecision, ToolCatalog, ToolContext, ToolExecutor};
+use crate::{ToolCatalog, ToolContext, ToolExecutor};
 use async_trait::async_trait;
 pub use catalog::{discover, names, revision};
 pub use model::{Server, Settings, valid_name};
@@ -29,15 +29,9 @@ use regent_kernel::{RegentError, ToolDefinition};
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc, time::Duration};
 use wire::Wire;
-use words::says_much;
+use words::{not_done, says_much};
 
 pub type Current = Arc<dyn Fn() -> Option<Settings> + Send + Sync>;
-
-/// A question that ran out isn't a no, and the model can say which it was.
-fn not_done(answer: &ApprovalDecision) -> String {
-    let why = answer.feedback().unwrap_or("the user said no.");
-    format!("Not done: {why}")
-}
 
 struct Connector {
     home: std::path::PathBuf,
@@ -71,7 +65,7 @@ impl Connector {
     }
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<String, String> {
         self.check(ctx)?;
-        let reads = self.schema.read_only || modelling::only_looks(&self.source, &self.tool);
+        let reads = self.only_looks();
         let paid = paid::by(&self.source, &self.tool, &self.schema.description).filter(|_| !reads);
         let label = format!("{}__{}", self.name, self.tool);
         let detail = || regent_kernel::redact_secrets(&args.to_string());
@@ -183,6 +177,10 @@ impl Connector {
 impl ToolExecutor for Connector {
     fn shows_own_work(&self, args: &Value) -> bool {
         own_app::shows_own_work(&self.name, &self.source, &self.tool, args)
+    }
+
+    fn only_looks(&self) -> bool {
+        self.schema.read_only || modelling::only_looks(&self.source, &self.tool)
     }
 
     async fn execute(&self, args: Value, ctx: &ToolContext) -> Result<String, RegentError> {

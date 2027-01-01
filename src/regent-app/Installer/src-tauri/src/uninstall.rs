@@ -138,7 +138,15 @@ fn remove_tree(target: &Path) -> std::io::Result<()> {
 }
 
 /// What setup puts into its folder. Anything else in there is somebody's own.
-const OURS: [&str; 5] = ["app", "bin", "adapters", "uninstall.exe", "uninstall.sh"];
+/// "Regent Setup": where the wizard around Setup up to 0.2.1 unpacked itself.
+const OURS: [&str; 6] = [
+    "app",
+    "bin",
+    "adapters",
+    "uninstall.exe",
+    "uninstall.sh",
+    "Regent Setup",
+];
 
 pub fn holds_other_files(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|found| {

@@ -4,6 +4,7 @@
 //! so an aside can't steer the turns after it.
 
 use super::SessionManager;
+use super::job_hook::describe;
 use super::titling::strip_think;
 use crate::domain::errors::DeaconError;
 use regent_agent::used;
@@ -13,8 +14,9 @@ use regent_providers::ChatRequest;
 
 /// How much recent history the aside reads, in characters.
 const HISTORY_CHARS: usize = 24_000;
-/// A tool's output is cut to this: the aside needs the gist, not the dump.
-const TOOL_CHARS: usize = 400;
+/// A tool's output is cut to this: the aside needs the gist, not the dump. At 400
+/// a job was sent back for a proof that stood further down (2026-12-31).
+const TOOL_CHARS: usize = 1_200;
 
 const ASIDE_SYSTEM: &str = "You answer a quick side question about a conversation that is still \
 going on. You can't use tools or change anything. Answer in a few sentences from the conversation \
@@ -39,7 +41,8 @@ impl SessionManager {
         ask: &str,
     ) -> Result<String, DeaconError> {
         self.known(session_id).await?;
-        let rows = self.store.get_conversation(session_id)?;
+        // Shortened while it was open, it goes on under another number.
+        let rows = (self.store).get_conversation(&self.follow(session_id.clone())?)?;
         let history = flatten(rows.iter().map(|row| &row.message));
         let ask = format!("<conversation>\n{history}\n</conversation>\n\n{ask}");
         let system = with_constitution(system.to_owned());
@@ -76,7 +79,8 @@ pub(super) fn flatten<'a>(messages: impl Iterator<Item = &'a ChatMessage>) -> St
                     lines.push(format!("Regent: {text}"));
                 }
                 for call in &m.tool_calls {
-                    lines.push(format!("[Regent used {}]", call.name));
+                    let args = serde_json::from_str(&call.arguments).unwrap_or_default();
+                    lines.push(format!("[Regent used {}]", describe(&call.name, &args)));
                 }
             }
             Role::Tool => {

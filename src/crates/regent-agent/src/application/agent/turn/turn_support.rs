@@ -88,7 +88,7 @@ fn acts_on_screen(call: &ToolCall) -> bool {
     !is_read_only(&call.name, &args)
 }
 
-pub(super) fn is_error(result: &str) -> bool {
+pub(in crate::application::agent) fn is_error(result: &str) -> bool {
     has(result, "error")
 }
 

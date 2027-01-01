@@ -5,7 +5,7 @@
 
 use super::background_task_run::{assess, with_unread};
 use super::provider_registry::ProviderRegistry;
-use super::session_manager::{SessionManager, describe};
+use super::session_manager::{Checked, SessionManager, describe};
 use crate::domain::config::DeaconConfig;
 use async_trait::async_trait;
 use regent_agent::{ProviderResolver, TaskRunner};
@@ -119,7 +119,11 @@ impl<R: TaskRunner> TaskRunner for Recorded<R> {
                     // Said too late for it to read: the result says so.
                     let done = done.map(|report| with_unread(report, &jobs.take_messages(id)));
                     open.settled(|| match &done {
-                        Ok(report) => jobs.finish(id, *attempt, assess(report, 0), Some(report)),
+                        Ok(report) => {
+                            // The owner or the card's reviewer looks at it next.
+                            let came = assess(0, Checked::default());
+                            jobs.finish(id, *attempt, came, Some(report))
+                        }
                         Err(error) => jobs.fail(id, *attempt, &error.to_string()),
                     });
                     return done;

@@ -80,6 +80,11 @@ those files the engine wouldn't start on a new computer.
 Your chats, settings and keys are in `~/.regent`. Setup never touches that folder, also when you
 uninstall.
 
+### The file people download on Windows
+
+It installs nothing itself. `src-tauri/nsis/setup.nsi` unpacks Setup into a temporary folder, opens it, and deletes the folder
+once Setup is closed ([ADR-063](../../../../docs/adr/ADR-063-the-setup-file-opens-setup.md)).
+
 ### The administrator question on Windows
 
 Setup asks for administrator rights when it starts, so you can pick any folder, such as
@@ -91,7 +96,7 @@ explains why Setup asks by itself instead of using a Windows manifest.
 
 ## Uninstall
 
-- **Windows.** Use Apps & features. Setup leaves a copy of itself called `uninstall.exe`, and the
+- **Windows.** Use Installed apps. Setup leaves a copy of itself called `uninstall.exe`, and the
   file name tells it to show the uninstall screens.
 - **Linux.** Run Setup again. It finds the installed Regent and offers to remove it, or to install
   over it in the same folder. Without the AppImage, run `uninstall.sh` in the install folder.

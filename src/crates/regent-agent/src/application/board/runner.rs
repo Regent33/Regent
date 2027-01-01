@@ -5,6 +5,7 @@ use super::TaskRunner;
 use crate::application::agent::{Agent, StepGate};
 use crate::application::at_hand::keep_at_hand;
 use crate::domain::config::AgentConfig;
+use crate::domain::work_commands::look_again;
 use async_trait::async_trait;
 use regent_kernel::RegentError;
 use regent_providers::ChatProvider;
@@ -220,7 +221,14 @@ impl TaskRunner for AgentTaskRunner {
         }
         let prompt = hand_over(&agent, task);
         let (before, _) = agent.has_read();
-        let done = agent.run_turn(&prompt).await;
+        let mut done = agent.run_turn(&prompt).await;
+        // Who changed something last looks at it before the card goes on (ADR-062).
+        if done.is_ok()
+            && let Some(changed) = agent.left_unseen()
+            && let Ok(report) = agent.run_turn(&look_again(&changed)).await
+        {
+            done = Ok(report);
+        }
         // More than the card itself: its result may hold a page's words.
         let (after, from) = agent.has_read();
         if let Some(from) = from.filter(|_| after > before) {
@@ -230,6 +238,9 @@ impl TaskRunner for AgentTaskRunner {
     }
 }
 
+#[cfg(test)]
+#[path = "runner_look_tests.rs"]
+mod look_tests;
 #[cfg(test)]
 #[path = "runner_tests.rs"]
 mod tests;
