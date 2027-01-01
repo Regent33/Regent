@@ -1,5 +1,14 @@
 # Changelog
 
+## 2027-01-01 — A coding job knows what it was asked
+
+After 0.2.1. Found in the first real job with the new check.
+
+- **The first try counts.** In a background job the coder got only what the model added, such as "check each option",
+  because the tool said that the user's message goes along, and a job has none. It answered that it needs the specific
+  change. Now the job's own task goes along, with whatever you send it while it works.
+- **One card for one job.** Such a job put a second card on the Board for the same work.
+
 ## 2027-01-01 — Regent Setup opens at once, and takes the folder you choose
 
 For Windows. The owner chose a folder of their own, and nothing was installed.

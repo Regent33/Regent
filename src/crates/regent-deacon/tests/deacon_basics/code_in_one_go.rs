@@ -93,6 +93,42 @@ async fn a_task_stands_on_the_board_while_it_is_worked_on() {
     assert_eq!(card.result.as_deref(), Some("done"), "what the chat said");
 }
 
+/// Nobody writes to a job, and the tool tells the model that the user's message
+/// goes along: the coder got "check each option" and nothing else. "I need the
+/// specific change", it said (a real job, 2026-12-31).
+#[tokio::test]
+async fn what_a_job_was_given_goes_along_and_needs_no_second_card() {
+    let (dir, model) = (TempDir::new().unwrap(), Arc::<Agreeable>::default());
+    let (sm, _rx) = make_session_manager(&dir, Arc::clone(&model) as _);
+    sm.install_admin(regent_deacon::AdminDeps::default());
+    let worker = sm.create_session().await.unwrap();
+    let limits = regent_jobs::JobLimits {
+        max_attempts: 1,
+        timeout_secs: None,
+    };
+    let (jobs, given) = (sm.jobs(), "print the table in table.py");
+    let (job, _) = jobs.claim("background", "table", given, limits).unwrap();
+    jobs.start(&job, None).unwrap();
+    jobs.attach_session(&job, worker.as_str());
+
+    let chat = Arc::new(worker.to_string().into());
+    let tool = CodeTaskTool::new(Arc::downgrade(&sm), chat);
+    let ctx = ToolContext::new(dir.path().to_path_buf(), Arc::new(DenyAll));
+    let part = json!({ "task": "check each option" });
+    tool.execute(part.clone(), &ctx).await.unwrap();
+    // Said while it works: that adds to the task, and doesn't take its place.
+    ctx.outside().owner_said("in Kelvin too");
+    tool.execute(part, &ctx).await.unwrap();
+
+    let asked = model.0.lock().unwrap();
+    let (first, second) = (from_the_user(&asked[0]), from_the_user(&asked[1]));
+    assert!(first.contains(given), "{first}");
+    assert!(first.contains("check each option"), "{first}");
+    assert!(second.contains(given), "{second}");
+    assert!(second.contains("in Kelvin too"), "{second}");
+    assert!(sm.kanban_list(None).unwrap().is_empty(), "it has its own");
+}
+
 async fn hand_over(dir: &TempDir, model: &Arc<Agreeable>) -> Value {
     let (sm, _rx) = make_session_manager(dir, Arc::clone(model) as _);
     sm.install_admin(regent_deacon::AdminDeps::default());
