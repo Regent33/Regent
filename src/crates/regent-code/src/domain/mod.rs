@@ -60,6 +60,28 @@ pub fn detect_build_tool(files: &[String]) -> Option<BuildTool> {
     None
 }
 
+/// What `npm` can check in a project with this `package.json`: its tests, else its
+/// types, else its build. `None`: nothing yet. The `test` that `npm init` writes
+/// only ever fails.
+#[must_use]
+pub fn npm_check(package_json: &str) -> Option<&'static str> {
+    let text = package_json.trim_start_matches('\u{feff}');
+    // One that can't be read is broken, and npm says how.
+    let Ok(manifest) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Some("test");
+    };
+    let real = |name: &str| {
+        let script = manifest["scripts"][name].as_str();
+        script.is_some_and(|script| !script.contains("no test specified"))
+    };
+    let checks = [
+        ("test", "test"),
+        ("typecheck", "run typecheck"),
+        ("build", "run build"),
+    ];
+    (checks.into_iter().find(|(name, _)| real(name))).map(|(_, args)| args)
+}
+
 /// Plan-mode state. Phase 1 is read-only (understand + produce a plan); phase 2
 /// enables the full toolset and executes the approved plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,10 +126,24 @@ pub fn plan_toolset(phase: Phase, full: &[String]) -> Vec<String> {
 }
 
 /// The parsed result of running a verify command.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VerifyOutcome {
     pub passed: bool,
+    /// One line, for people.
     pub summary: String,
+    /// The end of what it printed, for whoever repairs a failure.
+    pub output: String,
+}
+
+/// So many letters of each output are kept for the repair.
+const KEPT: usize = 4_000;
+
+fn end_of(text: &str) -> &str {
+    let text = text.trim();
+    match text.char_indices().rev().nth(KEPT - 1) {
+        Some((at, _)) => &text[at..],
+        None => text,
+    }
 }
 
 /// Reads a finished verify command into a pass/fail outcome. `passed` is exit
@@ -142,7 +178,15 @@ pub fn parse_verify(exit_code: Option<i32>, stdout: &str, stderr: &str) -> Verif
             },
         }
     };
-    VerifyOutcome { passed, summary }
+    let output = match passed {
+        true => String::new(),
+        false => format!("{}\n{}", end_of(stdout), end_of(stderr)),
+    };
+    VerifyOutcome {
+        passed,
+        summary,
+        output: output.trim().to_owned(),
+    }
 }
 
 #[cfg(test)]

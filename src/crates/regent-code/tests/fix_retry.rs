@@ -99,6 +99,7 @@ fn red(summary: &str) -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: false,
         summary: summary.into(),
+        ..VerifyOutcome::default()
     })
 }
 
@@ -106,6 +107,7 @@ fn green() -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: true,
         summary: "ok. 3 passed".into(),
+        ..VerifyOutcome::default()
     })
 }
 

@@ -87,6 +87,7 @@ fn passed(summary: &str) -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: true,
         summary: summary.into(),
+        ..VerifyOutcome::default()
     })
 }
 
@@ -94,6 +95,7 @@ fn failed(summary: &str) -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: false,
         summary: summary.into(),
+        ..VerifyOutcome::default()
     })
 }
 

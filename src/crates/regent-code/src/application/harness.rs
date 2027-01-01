@@ -134,7 +134,7 @@ impl CodeHarness {
             fix_attempts += 1;
             tracing::info!(fix_attempts, "verify red — running a fix turn");
             let before = self.checkpoint.fingerprint().await;
-            report = agent.run_turn(&fix_prompt(&outcome.summary)).await?;
+            report = agent.run_turn(&fix_prompt(outcome)).await?;
             // A fix turn that edited nothing cannot have changed the gate's
             // answer, so re-running it spends the whole build/test lane to be
             // told the same thing. The attempt is still consumed — the loop

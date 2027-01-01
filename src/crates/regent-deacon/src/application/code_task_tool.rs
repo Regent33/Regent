@@ -87,6 +87,15 @@ impl CodeTaskTool {
             last: Mutex::default(),
         }
     }
+
+    /// What this background job was given: nobody writes to it, so its task
+    /// goes along where a chat hands over the user's message.
+    fn given(&self, sessions: &SessionManager) -> Option<String> {
+        let jobs = sessions.jobs();
+        let job = jobs.job_for_session(self.chat.get()?)?;
+        let job = jobs.find(&job).ok().filter(|job| job.state == "running")?;
+        Some(job.task)
+    }
 }
 
 #[async_trait]
@@ -101,15 +110,22 @@ impl ToolExecutor for CodeTaskTool {
                  the user to run the change from their own Regent session.",
             ));
         }
+        let Some(sessions) = self.sessions.upgrade() else {
+            return Ok(tool_error_json("deacon is shutting down"));
+        };
+        let given = self.given(&sessions);
+        let in_a_job = given.is_some();
+        // What was sent to a job while it works adds to its task.
+        let said = match (given, ctx.outside().message()) {
+            (Some(given), Some(said)) => Some(format!("{given}\n\n{said}")),
+            (given, said) => given.or(said),
+        };
         let part = args.get("task").and_then(Value::as_str);
-        let Some(task) = whole_task(ctx.outside().message(), part) else {
+        let Some(task) = whole_task(said.clone(), part) else {
             return Ok(tool_error_json("missing parameter: task"));
         };
         let task = task.as_str();
         let skill = args.get("skill").and_then(Value::as_str);
-        let Some(sessions) = self.sessions.upgrade() else {
-            return Ok(tool_error_json("deacon is shutting down"));
-        };
         let Some(_slot) = InFlight::claim(&ctx.cwd) else {
             return Ok(tool_error_json(
                 "a coding task is at work in this folder; start this one when it is done",
@@ -119,8 +135,8 @@ impl ToolExecutor for CodeTaskTool {
         // session's resolved workspace (its opened folder, else the deacon's
         // cwd — identical to the old behavior for every non-Desktop caller).
         let from = ctx.outside().asked_by(task);
-        if let Some(chat) = self.chat.get() {
-            let said = ctx.outside().message();
+        // A job stands on the board already.
+        if let Some(chat) = self.chat.get().filter(|_| !in_a_job) {
             sessions.work_begun(chat, said.as_deref().unwrap_or(task), from);
         }
         let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner()).take();

@@ -141,6 +141,69 @@ async fn a_child_the_sandbox_refused_is_not_a_verdict() {
     }
 }
 
+/// What `verify` makes of a folder with `file`, and the lines it ran.
+async fn verify_project(
+    (file, text): (&str, &str),
+    answer: fn(&str) -> (i32, &'static str),
+) -> (Option<bool>, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(file), text).unwrap();
+    let terminal = Arc::new(Terminal {
+        lines: Mutex::default(),
+        answer,
+        said: "",
+        sandboxed: false,
+    });
+    let ctx = ToolContext::new(dir.path().to_owned(), Arc::new(DenyAll));
+    let outcome = VerifyRunner::new(terminal.clone(), ctx)
+        .verify(dir.path())
+        .await
+        .unwrap();
+    let lines = terminal.lines.lock().unwrap().clone();
+    (outcome.map(|o| o.passed), lines)
+}
+
+/// A new project has no tests yet. `npm test` and `pytest` end with an error
+/// there; taken for red tests, two repairs found nothing and all the work went.
+#[tokio::test]
+async fn no_tests_yet_is_not_a_verdict() {
+    let red = |line: &str| (i32::from(!line.contains("--version")), "");
+    let npm_init = r#"{"scripts":{"test":"echo \"Error: no test specified\" && exit 1"}}"#;
+    for none in [npm_init, r#"{"name":"site"}"#] {
+        let (verdict, lines) = verify_project(("package.json", none), red).await;
+        assert!(verdict.is_none() && lines.is_empty(), "{none}: {lines:?}");
+    }
+    let none_collected = |line: &str| (if line.contains("--version") { 0 } else { 5 }, "");
+    let python = ("pyproject.toml", "[project]");
+    assert_eq!(verify_project(python, none_collected).await.0, None);
+    // Any other end of pytest is one.
+    assert_eq!(verify_project(python, red).await.0, Some(false));
+}
+
+/// Without tests the types or the build still say whether it holds together.
+#[tokio::test]
+async fn a_project_without_tests_is_checked_by_what_it_has() {
+    for (scripts, line) in [
+        (r#"{"build":"vite build","test":"vitest run"}"#, "npm test"),
+        (
+            r#"{"build":"vite build","typecheck":"tsc"}"#,
+            "npm run typecheck",
+        ),
+        (r#"{"dev":"vite","build":"vite build"}"#, "npm run build"),
+    ] {
+        let manifest = format!(r#"{{"scripts":{scripts}}}"#);
+        let project = ("package.json", manifest.as_str());
+        let (verdict, lines) = verify_project(project, |_| (0, "")).await;
+        assert_eq!((verdict, lines), (Some(true), vec![line.to_owned()]));
+    }
+    // One that can't be read is broken, and npm says how.
+    let (verdict, _) = verify_project(("package.json", "{"), |line| {
+        (i32::from(line == "npm test"), "")
+    })
+    .await;
+    assert_eq!(verdict, Some(false));
+}
+
 /// A page may be behind the tests that the session has just written, and here
 /// they ran without the question (2026-12-29).
 #[tokio::test]
