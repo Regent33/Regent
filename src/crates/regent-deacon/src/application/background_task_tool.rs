@@ -18,10 +18,11 @@ use regent_tools::{ToolContext, ToolExecutor};
 use serde_json::{Value, json};
 use std::sync::{Arc, OnceLock, Weak};
 
-/// A background job that has produced nothing for this long is stopped and
-/// recorded as `TimedOut` — enforced by the deadline arm in
-/// `run_to_completion`, not merely stored on the row.
-pub(super) const DEFAULT_TIMEOUT_SECS: u64 = 45 * 60;
+/// A job ends when its work is done or gets nowhere (`check_job`). This is only
+/// for one that does neither: it is stopped and recorded as `TimedOut` by the
+/// deadline arm in `run_to_completion`. It was 45 minutes, and a big project
+/// takes longer (the owner, 2027-01-01).
+pub(super) const DEFAULT_TIMEOUT_SECS: u64 = 24 * 60 * 60;
 
 /// How many detached jobs may run at once, process-wide (W9's concurrency cap).
 ///

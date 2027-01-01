@@ -73,17 +73,14 @@ impl SessionManager {
         let born = self.create_session_keyed(None, SessionKind::Background, None, workspace);
         let session_id = super::catalogs::STARTED_BY.scope(parent, born).await?;
         on_session(&session_id).await;
-        self.go_on(
-            &session_id,
-            &format!(
-                "[Background job — no user is present to answer questions; work autonomously to \
-                 completion. After your last change look at the result as the user will see it, \
-                 and compare it with the task point by point. End with a concise report of what \
-                 you produced, where it lives, and what is still open.]\n\n{task}"
-            ),
-            None,
-        )
-        .await
+        let asked = format!(
+            "[Background job — no user is present to answer questions; work autonomously to completion. \
+             After your last change look at the result as the user will see it, and compare it \
+             with the task point by point. End with a concise report of what you produced, where \
+             it lives, and what is still open.]\n\n{task}"
+        );
+        self.to_the_end(&session_id, self.go_on(&session_id, &asked, None))
+            .await
     }
 
     pub async fn resume_session(&self, session_id: SessionId) -> Result<SessionId, DeaconError> {

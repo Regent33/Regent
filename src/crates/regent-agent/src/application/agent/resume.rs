@@ -109,6 +109,7 @@ impl Agent {
             turn_api_calls: 0,
             spent: Default::default(),
             last_turn_budget_exhausted: false,
+            acted: 0,
             compression_broken: false,
             last_request_input_tokens: None,
             last_turn_cache_read: None,

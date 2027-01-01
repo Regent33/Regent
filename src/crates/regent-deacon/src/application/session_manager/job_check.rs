@@ -1,15 +1,14 @@
 //! A job is compared with its task before it counts as done (ADR-062). First by
 //! what the engine knows without a model: was anything looked at after the last
 //! change? Then by the check `/goal` has, which reads what the tools returned.
-//! Until that one is satisfied the worker goes on where it was, twice at most.
+//! Until that one is satisfied the worker goes on where it was, unless it gets
+//! nowhere: then it ends, and says what is open.
 
 use super::SessionManager;
-use super::goal::Verdict;
+use super::goal::{GOAL_TURNS, Verdict};
+use super::run::Idle;
 use regent_agent::{REPORT_ALL, goal_continue, look_again};
 use regent_kernel::SessionId;
-
-/// So often one job is sent back: each time is a turn that costs money.
-const SENT_BACK: usize = 2;
 
 /// What is known of a job's work once it has ended.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -32,11 +31,16 @@ impl SessionManager {
         mut report: String,
     ) -> (String, Checked) {
         let mut told_to_look = false;
-        let mut sent_back = 0;
+        let (mut sent_back, mut idle) = (0, Idle::default());
         loop {
-            let unseen = match self.agent_of(session).await {
-                Some(agent) => agent.lock().await.left_unseen(),
-                None => return (report, Checked::default()),
+            let Some(agent) = self.agent_of(session).await else {
+                return (report, Checked::default());
+            };
+            // Still out of steps: `to_the_end` gave it up, so more is no use.
+            let (unseen, stuck) = {
+                let agent = agent.lock().await;
+                let stuck = idle.stuck(agent.acted()) || agent.ran_out_of_steps();
+                (agent.left_unseen(), stuck)
             };
             let looked = unseen.is_none();
             let came = |met| Checked { looked, met };
@@ -44,7 +48,8 @@ impl SessionManager {
             if self.job_got_stuck(job) {
                 return (report, came(Some(false)));
             }
-            let again = sent_back < SENT_BACK;
+            // As many rounds as `/goal` has: each one costs money.
+            let again = sent_back < GOAL_TURNS && !stuck;
             let note = match unseen.filter(|_| again && !told_to_look) {
                 Some(changed) => {
                     told_to_look = true;
@@ -70,7 +75,8 @@ impl SessionManager {
             };
             sent_back += 1;
             tracing::info!(job, sent_back, told_to_look, "a job goes on: not done yet");
-            match self.go_on(session, &note, None).await {
+            let next = self.to_the_end(session, self.go_on(session, &note, None));
+            match next.await {
                 Ok(next) => report = next,
                 Err(error) => {
                     tracing::warn!(%error, job, "a job could not go on after its check");

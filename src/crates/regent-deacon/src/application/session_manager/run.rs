@@ -6,10 +6,34 @@
 
 use super::SessionManager;
 use crate::domain::errors::DeaconError;
+use regent_agent::carry_on;
 use regent_kernel::SessionId;
 use regent_providers::ChatProvider;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
+
+/// So many turns in a row may do nothing but read before the work is stuck.
+const STUCK_AFTER: usize = 3;
+
+/// Whether work gets anywhere, turn after turn.
+#[derive(Default)]
+pub(super) struct Idle {
+    acted: usize,
+    turns: usize,
+}
+
+impl Idle {
+    /// After each turn, with `Agent::acted`: is it stuck?
+    pub(super) fn stuck(&mut self, acted: usize) -> bool {
+        self.turns = if acted > self.acted {
+            0
+        } else {
+            self.turns + 1
+        };
+        self.acted = acted;
+        self.turns >= STUCK_AFTER
+    }
+}
 
 impl SessionManager {
     pub async fn run_turn(
@@ -46,6 +70,30 @@ impl SessionManager {
         // A new user message re-arms the desktop emergency stop (a chord never does).
         regent_tools::infra::computer_use::human::rearm();
         self.go_on(session_id, text, provider_override).await
+    }
+
+    /// A turn ends after so many steps. Work that nobody steers goes on in the
+    /// next one until it ends by itself or gets nowhere: a big project was left
+    /// half done, and its tests were red for that alone (2027-01-01).
+    pub(super) async fn to_the_end(
+        &self,
+        session_id: &SessionId,
+        first: impl Future<Output = Result<String, DeaconError>>,
+    ) -> Result<String, DeaconError> {
+        let mut reply = first.await?;
+        let mut idle = Idle::default();
+        while let Some(agent) = self.agent_of(session_id).await {
+            let (ran_out, acted) = {
+                let agent = agent.lock().await;
+                (agent.ran_out_of_steps(), agent.acted())
+            };
+            if !ran_out || idle.stuck(acted) {
+                break;
+            }
+            tracing::info!(session = %session_id, acted, "out of steps: the work goes on");
+            reply = self.go_on(session_id, &carry_on(), None).await?;
+        }
+        Ok(reply)
     }
 
     /// The same for a turn nobody has just asked for (a scheduled job, work in

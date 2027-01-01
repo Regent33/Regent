@@ -2,7 +2,8 @@
 //! project twice, once for a plan nobody was shown, and each of its sessions
 //! was gone through for things to remember: nine requests for a one-line change.
 
-use crate::helpers::{ScriptedProvider, make_session_manager};
+use crate::helpers::{ScriptedProvider, make_session_manager, make_session_manager_with_tools};
+use crate::worker_rig::tool;
 use async_trait::async_trait;
 use regent_deacon::application::code_task_tool::CodeTaskTool;
 use regent_deacon::application::session_manager::CodeRun;
@@ -91,6 +92,62 @@ async fn a_task_stands_on_the_board_while_it_is_worked_on() {
     let card = &sm.kanban_list(None).unwrap()[0];
     assert_eq!(card.status, "done");
     assert_eq!(card.result.as_deref(), Some("done"), "what the chat said");
+}
+
+/// Nobody writes to a job, and the tool tells the model that the user's message
+/// goes along: the coder got "check each option" and nothing else. "I need the
+/// specific change", it said (a real job, 2026-12-31).
+#[tokio::test]
+async fn what_a_job_was_given_goes_along_and_needs_no_second_card() {
+    let (dir, model) = (TempDir::new().unwrap(), Arc::<Agreeable>::default());
+    let (sm, _rx) = make_session_manager(&dir, Arc::clone(&model) as _);
+    sm.install_admin(regent_deacon::AdminDeps::default());
+    let worker = sm.create_session().await.unwrap();
+    let limits = regent_jobs::JobLimits {
+        max_attempts: 1,
+        timeout_secs: None,
+    };
+    let (jobs, given) = (sm.jobs(), "print the table in table.py");
+    let (job, _) = jobs.claim("background", "table", given, limits).unwrap();
+    jobs.start(&job, None).unwrap();
+    jobs.attach_session(&job, worker.as_str());
+
+    let chat = Arc::new(worker.to_string().into());
+    let tool = CodeTaskTool::new(Arc::downgrade(&sm), chat);
+    let ctx = ToolContext::new(dir.path().to_path_buf(), Arc::new(DenyAll));
+    let part = json!({ "task": "check each option" });
+    tool.execute(part.clone(), &ctx).await.unwrap();
+    // Said while it works: that adds to the task, and doesn't take its place.
+    ctx.outside().owner_said("in Kelvin too");
+    tool.execute(part, &ctx).await.unwrap();
+
+    let asked = model.0.lock().unwrap();
+    let (first, second) = (from_the_user(&asked[0]), from_the_user(&asked[1]));
+    assert!(first.contains(given), "{first}");
+    assert!(first.contains("check each option"), "{first}");
+    assert!(second.contains(given), "{second}");
+    assert!(second.contains("in Kelvin too"), "{second}");
+    assert!(sm.kanban_list(None).unwrap().is_empty(), "it has its own");
+}
+
+/// A big task was left half done after 90 steps, and its red tests took all of
+/// it away (found 2027-01-01).
+#[tokio::test]
+async fn it_goes_on_when_the_steps_of_a_turn_are_used_up() {
+    let dir = TempDir::new().unwrap();
+    let steps = regent_agent::AgentConfig::default().max_iterations;
+    let note = |n| json!({ "path": format!("note{n}.md"), "content": "x" });
+    let mut script: Vec<_> = (0..steps).map(|n| tool("write_file", &note(n))).collect();
+    script.extend(["half of it", "all of it"].map(ScriptedProvider::text_reply));
+    let auto = regent_deacon::ToolsConfig {
+        auto_approve: true,
+        ..Default::default()
+    };
+    let model = ScriptedProvider::with(script);
+    let (sm, _rx) = make_session_manager_with_tools(&dir, model, auto);
+    let here = Some(dir.path().to_path_buf());
+    let done = sm.code_start("a lot", CodeRun::Plan("P"), None, &[], here, None);
+    assert_eq!(done.await.unwrap().report, "all of it");
 }
 
 async fn hand_over(dir: &TempDir, model: &Arc<Agreeable>) -> Value {

@@ -194,7 +194,7 @@ async fn drive(
                     job_id,
                     attempt,
                     StopReason::TimedOut,
-                    "stopped after exceeding its 45-minute deadline; it did not finish",
+                    "stopped after 24 hours; it did not finish",
                 );
                 return "timed_out";
             }

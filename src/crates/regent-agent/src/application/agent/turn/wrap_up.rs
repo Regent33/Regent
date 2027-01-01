@@ -8,6 +8,19 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 impl Agent {
+    /// The last turn ended because its steps were used up, and not its tokens:
+    /// that limit is the owner's.
+    #[must_use]
+    pub fn ran_out_of_steps(&self) -> bool {
+        self.last_turn_budget_exhausted && self.turn_api_calls >= self.config.max_iterations
+    }
+
+    /// Steps so far that worked and did more than read. It only grows.
+    #[must_use]
+    pub fn acted(&self) -> usize {
+        self.acted
+    }
+
     /// Gap L2: budget exhaustion ends the turn with a summary, not a hard
     /// error. One final model call — tool list EMPTY, so it cannot start new
     /// work and cannot recurse into the budget checks — asks for a wrap-up:

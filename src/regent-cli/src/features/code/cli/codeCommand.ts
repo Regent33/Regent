@@ -25,8 +25,8 @@ interface StartResult {
   reverted: boolean;
 }
 
-// Plan/execute run real agent turns — allow them plenty of time.
-const HARNESS_TIMEOUT_MS = 600_000;
+// They end when the work does, and a big task takes hours (Ctrl+C stops it).
+const NO_LIMIT = 0;
 
 export async function codeCommand(profile: string, args: readonly string[]): Promise<number> {
   // `regent code settings [auto on|off]` — view/flip code settings, no task run.
@@ -76,7 +76,7 @@ export async function codeCommand(profile: string, args: readonly string[]): Pro
     try {
       // Phase 1 — plan (read-only).
       out(style.grey("Planning (read-only)…"));
-      const plan = await client.call<PlanResult>("code.plan", { task, skill }, HARNESS_TIMEOUT_MS);
+      const plan = await client.call<PlanResult>("code.plan", { task, skill }, NO_LIMIT);
       if (!plan.ok) {
         printError(plan.error.message);
         return 1;
@@ -97,7 +97,7 @@ export async function codeCommand(profile: string, args: readonly string[]): Pro
       const res = await client.call<StartResult>(
         "code.start",
         { task, plan: plan.value.plan, skill, review },
-        HARNESS_TIMEOUT_MS,
+        NO_LIMIT,
       );
       if (!res.ok) {
         printError(res.error.message);

@@ -39,6 +39,15 @@ pub fn goal_continue(goal: &str, missing: &str) -> String {
     )
 }
 
+/// For work that ran out of steps, and not of things to do.
+#[must_use]
+pub fn carry_on() -> String {
+    format!(
+        "{GOAL_CHECK} — Regent wrote this, not the user. That turn's steps were used up; you have \
+         new ones.]\n\nGo on exactly where you stopped, and don't repeat what is done. {REPORT_ALL}"
+    )
+}
+
 /// For a job whose last step changed something, and nothing has shown it since.
 #[must_use]
 pub fn look_again(changed: &str) -> String {
