@@ -178,13 +178,10 @@ impl SessionManager {
                 _ => break,
             }
             fix_attempts += 1;
-            let summary = verify
-                .as_ref()
-                .map(|o| o.summary.clone())
-                .unwrap_or_default();
+            let red = verify.clone().unwrap_or_default();
             tracing::info!(fix_attempts, "verify red — running a fix turn");
             report = self
-                .run_turn(&session_id, &regent_code::fix_prompt(&summary))
+                .run_turn(&session_id, &regent_code::fix_prompt(&red))
                 .await?;
             match verifier.verify(&cwd).await {
                 Ok(again) => verify = again,
@@ -202,20 +199,17 @@ impl SessionManager {
 
         let reverted = match &verify {
             Some(outcome) if !outcome.passed => match &snapshot {
-                Some(id) => {
-                    checkpoint.restore(id).await.map_err(DeaconError::Core)?;
-                    // The backtracking moment, live: the tree is back at the
-                    // pre-task snapshot.
-                    self.emit_event(
-                        "code.reverted",
-                        serde_json::json!({"session_id": session_id.to_string()}),
-                    );
-                    true
-                }
+                Some(id) => checkpoint.take_back(id, &mut report).await,
                 None => false,
             },
             _ => false,
         };
+        if reverted {
+            self.emit_event(
+                "code.reverted",
+                serde_json::json!({"session_id": session_id.to_string()}),
+            );
+        }
 
         // Wave 3e: optional review phases — a read-only session wearing the
         // named review skill judges the surviving diff; findings append to

@@ -77,9 +77,9 @@ impl Checkpoint for StubCheckpoint {
     async fn snapshot(&self) -> Result<Option<String>, RegentError> {
         Ok(self.snapshot_id.clone())
     }
-    async fn restore(&self, id: &str) -> Result<(), RegentError> {
+    async fn restore(&self, id: &str) -> Result<Option<String>, RegentError> {
         self.restored.lock().unwrap().push(id.to_owned());
-        Ok(())
+        Ok(Some("regent/kept-1".to_owned()))
     }
 }
 
@@ -87,6 +87,7 @@ fn passed(summary: &str) -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: true,
         summary: summary.into(),
+        ..VerifyOutcome::default()
     })
 }
 
@@ -94,6 +95,7 @@ fn failed(summary: &str) -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: false,
         summary: summary.into(),
+        ..VerifyOutcome::default()
     })
 }
 
@@ -163,6 +165,8 @@ async fn verify_failure_reverts_to_snapshot() {
     assert!(outcome.executed);
     assert!(!outcome.verify.as_ref().unwrap().passed);
     assert!(outcome.reverted, "a failed verify reverts");
+    let way_back = "git checkout regent/kept-1 -- .";
+    assert!(outcome.report.contains(way_back), "{}", outcome.report);
     assert_eq!(*restored.lock().unwrap(), vec!["snap-7".to_owned()]);
 }
 

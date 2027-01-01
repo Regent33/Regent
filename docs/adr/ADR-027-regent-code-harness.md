@@ -35,3 +35,8 @@ owns budgets/interrupts/compression) and without destabilizing the live daemon.
   escapes the untracked-diff cleanup (built-in edit tools don't stage).
 - P2 (deferred): auto-routing arbitrary coding chat through the harness, worktree
   isolation, and code-context RAG — built on this proven core, not before it.
+
+## Added 2027-01-01: what is taken back is kept
+`GitCheckpoint::restore` first writes the folder as it is into git, under `refs/regent/kept-<id>`, and returns that name for
+the report (`git checkout regent/kept-<id> -- .`). Not a branch, so `push --all` leaves it. When it can't be kept, nothing
+is taken back. With that, a file the run staged with `git add` is cleaned up as well: the ceiling above is gone.

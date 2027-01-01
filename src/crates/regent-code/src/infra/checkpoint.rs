@@ -8,6 +8,8 @@
 //! call runs inside it, so a filter a sandboxed command planted runs
 //! sandboxed (sandbox critic r2 CR3).
 
+mod keep;
+
 use super::host_git::DIFF_HEAD;
 use crate::application::Checkpoint;
 use async_trait::async_trait;
@@ -165,30 +167,35 @@ impl Checkpoint for GitCheckpoint {
         Ok(Some(base))
     }
 
-    async fn restore(&self, id: &str) -> Result<(), RegentError> {
+    async fn restore(&self, id: &str) -> Result<Option<String>, RegentError> {
         // Only what `snapshot` returns, a hex commit id: it reaches `checkout`
         // (and, sandboxed, a cmd.exe line).
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(ckpt_err(format!("{id:?} is not a checkpoint id")));
         }
-        // Restore tracked files (modified + deleted) to the snapshot state.
-        self.git(&["checkout", id, "--", "."]).await?;
-        // Remove files the execute phase newly created (untracked now, but not
-        // at snapshot); pre-existing untracked work is left untouched.
         let before = self
             .untracked_before
             .lock()
             .expect("checkpoint mutex")
             .clone();
-        for path in self.untracked().await? {
-            if !before.contains(&path) {
-                let full = self.workspace.join(&path);
-                if full.is_file() {
-                    std::fs::remove_file(&full).map_err(|e| ckpt_err(e.to_string()))?;
-                }
+        // A repo inside this one ends with a slash, and is left alone.
+        let by_the_run = |path: &String| !path.ends_with('/') && !before.contains(path);
+        let mut new = self.untracked().await?;
+        new.retain(by_the_run);
+        let kept = self.keep(id, &new).await?;
+        // Restore tracked files (modified + deleted) to the snapshot state.
+        self.git(&["checkout", id, "--", "."]).await?;
+        // Remove files the execute phase newly created (untracked now, but not
+        // at snapshot); pre-existing untracked work is left untouched.
+        let mut new = self.untracked().await?;
+        new.retain(by_the_run);
+        for path in new {
+            let full = self.workspace.join(&path);
+            if full.is_file() {
+                std::fs::remove_file(&full).map_err(|e| ckpt_err(e.to_string()))?;
             }
         }
-        Ok(())
+        Ok(kept)
     }
 }
 

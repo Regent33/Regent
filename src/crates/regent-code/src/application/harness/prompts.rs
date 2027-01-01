@@ -2,6 +2,8 @@
 //! the deacon's code.start frames its turns identically.
 //! Split from `harness.rs` (file-size rule).
 
+use crate::domain::VerifyOutcome;
+
 /// How a new project is laid out, and an old one left as it is.
 const STANDARD: &str = "Architecture standard — the default for NEW projects and new features: monorepo \
     layout, feature-based organization, clean architecture. A feature lives in \
@@ -39,10 +41,14 @@ pub fn plan_prompt(task: &str) -> String {
 /// the SAME execute agent, bounded by `max_fix_attempts`, with the revert
 /// backstop unchanged. Public so the deacon's `code.start` loop frames its fix
 /// turns identically.
-pub fn fix_prompt(summary: &str) -> String {
+pub fn fix_prompt(outcome: &VerifyOutcome) -> String {
+    let output = regent_kernel::redact_secrets(&outcome.output);
     format!(
-        "Verification failed. Output:\n{summary}\nDiagnose the root cause and fix it. Do not \
-         expand scope; do not disable or delete tests to make them pass."
+        "Verification failed: {}\n\n\
+         The end of its output:\n{output}\n\n\
+         Diagnose the root cause and fix it. Do not expand scope; do not disable or delete tests \
+         to make them pass.",
+        outcome.summary
     )
 }
 

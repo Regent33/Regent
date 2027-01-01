@@ -58,9 +58,9 @@ impl Checkpoint for StubCheckpoint {
     async fn snapshot(&self) -> Result<Option<String>, RegentError> {
         Ok(Some("snap-1".into()))
     }
-    async fn restore(&self, id: &str) -> Result<(), RegentError> {
+    async fn restore(&self, id: &str) -> Result<Option<String>, RegentError> {
         self.0.lock().unwrap().push(id.to_owned());
-        Ok(())
+        Ok(Some("regent/kept-1".to_owned()))
     }
 }
 
@@ -72,9 +72,9 @@ impl Checkpoint for FrozenCheckpoint {
     async fn snapshot(&self) -> Result<Option<String>, RegentError> {
         Ok(Some("snap-1".into()))
     }
-    async fn restore(&self, id: &str) -> Result<(), RegentError> {
+    async fn restore(&self, id: &str) -> Result<Option<String>, RegentError> {
         self.0.lock().unwrap().push(id.to_owned());
-        Ok(())
+        Ok(Some("regent/kept-1".to_owned()))
     }
     async fn fingerprint(&self) -> Option<String> {
         Some("unchanged".into())
@@ -99,6 +99,7 @@ fn red(summary: &str) -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: false,
         summary: summary.into(),
+        ..VerifyOutcome::default()
     })
 }
 
@@ -106,6 +107,7 @@ fn green() -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: true,
         summary: "ok. 3 passed".into(),
+        ..VerifyOutcome::default()
     })
 }
 

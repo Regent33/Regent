@@ -21,8 +21,30 @@ pub trait Checkpoint: Send + Sync {
     /// `Ok(None)` = cannot snapshot here (e.g. not a git repo) → revert will
     /// degrade to report-only, surfaced rather than silently skipped.
     async fn snapshot(&self) -> Result<Option<String>, RegentError>;
-    /// Restores the working tree to snapshot `id`.
-    async fn restore(&self, id: &str) -> Result<(), RegentError>;
+    /// Restores the working tree to snapshot `id`. What it held is kept first,
+    /// under the name this returns; `None` when nothing had changed.
+    async fn restore(&self, id: &str) -> Result<Option<String>, RegentError>;
+    /// [`Self::restore`], told in `report`. `true` once the files are as they
+    /// were; when they can't be kept they stay, and the work isn't failed.
+    async fn take_back(&self, id: &str, report: &mut String) -> bool {
+        let (said, back) = match self.restore(id).await {
+            Ok(None) => return true,
+            Ok(Some(kept)) => (
+                format!(
+                    "The tests stayed red, so the files are as they were before this task. The \
+                     work isn't lost: git keeps it as `{kept}`, and `git checkout {kept} -- .` in \
+                     the project folder brings it back."
+                ),
+                true,
+            ),
+            Err(why) => (
+                format!("The tests stayed red. The changes weren't taken back: {why}"),
+                false,
+            ),
+        };
+        report.push_str(&format!("\n\n{said}"));
+        back
+    }
     /// A cheap fingerprint of the working tree, or `None` where one cannot be
     /// taken. Used only to answer "did that fix turn change anything?" — see
     /// the fix loop below. Defaults to `None` so a Checkpoint that cannot

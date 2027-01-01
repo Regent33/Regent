@@ -117,6 +117,22 @@ fn verify_fail_uses_stderr_tail() {
     assert_eq!(out.summary, "error[E0433]: failed to resolve");
 }
 
+/// Cargo names the failing test on stdout and ends stderr with "to rerun pass
+/// --lib": that line alone is what a repair was given to work from.
+#[test]
+fn a_failure_keeps_the_end_of_both_outputs_for_the_repair() {
+    let noise = "ok\n".repeat(5_000);
+    let stdout = format!("{noise}test sums ... FAILED\nassertion failed: 4 == 5\n");
+    let stderr = "error: test failed, to rerun pass `--lib`\n";
+    let out = parse_verify(Some(101), &stdout, stderr);
+    assert_eq!(out.summary, "error: test failed, to rerun pass `--lib`");
+    assert!(out.output.contains("4 == 5") && out.output.contains("to rerun"));
+    assert!(out.output.len() < 9_000, "{}", out.output.len());
+    // Cut between letters, never inside one.
+    let wide = "\u{e9}".repeat(9_000);
+    assert!(parse_verify(Some(1), &wide, "").output.ends_with('\u{e9}'));
+}
+
 #[test]
 fn verify_fail_falls_back_to_stdout_then_exit_code() {
     // Failure with no stderr → stdout tail.

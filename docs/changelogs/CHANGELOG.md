@@ -1,5 +1,22 @@
 # Changelog
 
+## 2027-01-01 — Coding jobs know their task, and keep their work
+
+After 0.2.1. Found in the first real job with the new check.
+
+- **The first try counts.** In a background job the coder got only what the model added, such as "check each option",
+  because the tool said that the user's message goes along, and a job has none. It answered that it needs the specific
+  change. Now the job's own task goes along, with whatever you send it while it works.
+- **One card for one job.** Such a job put a second card on the Board for the same work.
+- **A new project without tests keeps its work.** `npm test` and `pytest` end with an error when there is nothing to test.
+  Regent took that for red tests, tried two repairs, and then took back everything it had made. Now no tests is no
+  failure, and a project that has no tests is checked by its types or its build.
+- **What is taken back is kept.** When the tests are still red after two repairs, the files go back to how they were. The
+  work was deleted with that. Now git keeps all of it first, and the report says how to get it back with one command. It
+  isn't a branch, so a push never takes it along. If it can't be kept, nothing is taken back.
+- **A repair sees what went wrong.** It got one line of the output, often only "to rerun pass `--lib`". Now it gets the end
+  of all that the tests printed.
+
 ## 2027-01-01 — Regent Setup opens at once, and takes the folder you choose
 
 For Windows. The owner chose a folder of their own, and nothing was installed.

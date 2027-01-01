@@ -209,7 +209,7 @@ pub async fn git_commit(
 
 /// `text` in a new file in the system temp folder, deleted on drop. A
 /// sandbox can read it there and never write it.
-fn scratch(text: &str) -> Result<tempfile::TempPath, RegentError> {
+pub(super) fn scratch(text: &str) -> Result<tempfile::TempPath, RegentError> {
     let fail = |e: std::io::Error| git_err(format!("couldn't write a temp file for git: {e}"));
     let mut file = tempfile::NamedTempFile::new().map_err(fail)?;
     std::io::Write::write_all(&mut file, text.as_bytes()).map_err(fail)?;

@@ -134,7 +134,7 @@ impl CodeHarness {
             fix_attempts += 1;
             tracing::info!(fix_attempts, "verify red — running a fix turn");
             let before = self.checkpoint.fingerprint().await;
-            report = agent.run_turn(&fix_prompt(&outcome.summary)).await?;
+            report = agent.run_turn(&fix_prompt(outcome)).await?;
             // A fix turn that edited nothing cannot have changed the gate's
             // answer, so re-running it spends the whole build/test lane to be
             // told the same thing. The attempt is still consumed — the loop
@@ -161,10 +161,7 @@ impl CodeHarness {
 
         let reverted = match &verify {
             Some(outcome) if !outcome.passed => match &snapshot {
-                Some(id) => {
-                    self.checkpoint.restore(id).await?;
-                    true
-                }
+                Some(id) => self.checkpoint.take_back(id, &mut report).await,
                 // Degrade: no snapshot (e.g. not a git repo) → report only,
                 // never silently leave a broken tree pretending it was undone.
                 None => false,
