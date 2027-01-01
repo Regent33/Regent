@@ -126,6 +126,22 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
       - name: Live probes
         run: cargo test -p regent-sandbox --lib --test windows_restricted --no-fail-fast
+      # The machine's own account has every right, so nothing is refused to it.
+      - name: As an ordinary person, in folders like a second drive's
+        run: |
+          $built = cargo test -p regent-sandbox --test windows_restricted --no-run --message-format json | ConvertFrom-Json
+          Copy-Item ($built | Where-Object executable).executable C:\Users\Public\rights.exe
+          $word = ConvertTo-SecureString "Aa1!$(New-Guid)" -AsPlainText -Force
+          New-LocalUser ordinary -Password $word | Add-LocalGroupMember -Group Users
+          $env:REGENT_TEST_FOREIGN = (New-Item -ItemType Directory C:\Users\Public\regent-foreign).FullName
+          icacls $env:REGENT_TEST_FOREIGN /inheritance:r /grant '*S-1-5-11:(OI)(CI)M' '*S-1-5-18:(OI)(CI)F'
+          icacls $env:REGENT_TEST_FOREIGN /setowner '*S-1-5-18'
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory C:\Users\Public\regent-temp).FullName
+          icacls $env:TEMP /grant 'ordinary:(OI)(CI)M'
+          $them = [pscredential]::new('ordinary', $word)
+          $run = Start-Process C:\Users\Public\rights.exe 'rights::' -Credential $them -LoadUserProfile -WorkingDirectory C:\Users\Public -RedirectStandardOutput "$env:RUNNER_TEMP\rights.txt" -RedirectStandardError "$env:RUNNER_TEMP\rights.err" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\rights.txt", "$env:RUNNER_TEMP\rights.err"
+          exit $run.ExitCode
       - name: A real browser starts after the sandbox (run alone)
         run: cargo test -p regent-sandbox --test windows_restricted -- --ignored --exact browsers::a_real_browser_still_starts
 

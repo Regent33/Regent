@@ -4,18 +4,24 @@
 
 use super::spec::OWN_LABEL;
 use super::sys::{Handle, Local, Sid, ace, check, merged_acl, wide, win32};
+use super::token;
+use crate::domain::paths;
+use std::ffi::OsString;
 use std::io;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::sync::OnceLock;
+use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
 use windows_sys::Win32::Security::Authorization::{
     ACCESS_MODE, ConvertSecurityDescriptorToStringSecurityDescriptorW,
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
-    SE_FILE_OBJECT, SetNamedSecurityInfoW,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, GRANT_ACCESS, GetNamedSecurityInfoW,
+    SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
 };
 use windows_sys::Win32::Security::{
     ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorControl, GetSecurityDescriptorSacl,
-    LABEL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, SE_DACL_PROTECTED,
-    SUB_CONTAINERS_AND_OBJECTS_INHERIT, SetKernelObjectSecurity,
+    LABEL_SECURITY_INFORMATION, NO_INHERITANCE, PROTECTED_DACL_SECURITY_INFORMATION,
+    SE_DACL_PROTECTED, SUB_CONTAINERS_AND_OBJECTS_INHERIT, SetKernelObjectSecurity,
     UNPROTECTED_DACL_SECURITY_INFORMATION,
 };
 use windows_sys::Win32::Storage::FileSystem::{
@@ -29,10 +35,55 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess};
 const MODIFY: u32 = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
 
 /// Grants or revokes the SID's inherited Modify ACE (keeping the DACL's
-/// inheritance as it was) and/or sets the label from SDDL, in one call.
+/// inheritance as it was) and/or sets the label from SDDL.
+///
+/// A label takes the right to change the owner. On a second drive people may
+/// only "modify", so no command ran in a project there (2027-01-01). Whoever
+/// owns the folder may give themselves that right, and keeps it: the sandbox
+/// gains nothing from it, in a home folder people have it anyway.
 pub(super) fn set(
     path: &[u16],
     dacl: Option<(&Sid, ACCESS_MODE)>,
+    label: Option<&str>,
+) -> io::Result<()> {
+    let dacl = dacl.map(|(sid, mode)| (sid, MODIFY, mode));
+    match write(path, dacl, label) {
+        Err(e) if label.is_some() && is_denied(&e) => {
+            let me = token::user_sid()?;
+            let mine = Sid::parse(&me)?;
+            let given = write(path, Some((&mine, WRITE_OWNER, GRANT_ACCESS)), None);
+            given.map_err(|e| match is_denied(&e) {
+                true => not_theirs(path, &me),
+                false => e,
+            })?;
+            write(path, dacl, label)
+        }
+        done => done,
+    }
+}
+
+fn plain(path: &[u16]) -> PathBuf {
+    OsString::from_wide(path.strip_suffix(&[0]).unwrap_or(path)).into()
+}
+
+fn is_denied(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32)
+}
+
+fn not_theirs(path: &[u16], me: &str) -> io::Error {
+    let path = paths::normalize(&plain(path).to_string_lossy());
+    io::Error::other(format!(
+        "{path} belongs to another Windows account, often the one from before Windows was \
+         installed again, and this one may not change its rights. This puts it right once and \
+         for all, in a terminal opened as administrator: \
+         icacls \"{path}\" /grant \"*{me}:(OI)(CI)F\""
+    ))
+}
+
+/// [`set`] in one call, with these rights for the SID.
+fn write(
+    path: &[u16],
+    dacl: Option<(&Sid, u32, ACCESS_MODE)>,
     label: Option<&str>,
 ) -> io::Result<()> {
     let mut info = 0;
@@ -45,8 +96,8 @@ pub(super) fn set(
         info |= LABEL_SECURITY_INFORMATION;
     }
     let new_dacl = match dacl {
-        Some((sid, mode)) => {
-            let (acl, inheritance) = changed_dacl(path, sid, mode)?;
+        Some((sid, rights, mode)) => {
+            let (acl, inheritance) = changed_dacl(path, sid, rights, mode)?;
             info |= DACL_SECURITY_INFORMATION | inheritance;
             acl
         }
@@ -68,15 +119,20 @@ pub(super) fn set(
 
 /// The path's DACL with the SID's ACE granted or revoked, and the flag that
 /// keeps its inheritance as it was (without it, inheritance turns back on).
-fn changed_dacl(path: &[u16], sid: &Sid, mode: ACCESS_MODE) -> io::Result<(Local, u32)> {
+fn changed_dacl(
+    path: &[u16],
+    sid: &Sid,
+    rights: u32,
+    mode: ACCESS_MODE,
+) -> io::Result<(Local, u32)> {
     let mut old: *mut ACL = null_mut();
     let sd = descriptor(path, DACL_SECURITY_INFORMATION, &mut old)?;
-    let entry = ace(
-        sid.as_psid(),
-        MODIFY,
-        mode,
-        SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-    );
+    // Windows drops an entry that a file could hand down.
+    let inherit = match plain(path).is_dir() {
+        true => SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        false => NO_INHERITANCE,
+    };
+    let entry = ace(sid.as_psid(), rights, mode, inherit);
     let (mut control, mut revision) = (0u16, 0u32);
     // SAFETY: a valid descriptor.
     check(unsafe { GetSecurityDescriptorControl(sd.0, &mut control, &mut revision) })?;

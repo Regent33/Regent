@@ -16,6 +16,7 @@ mod persistence_r2;
 mod processes;
 mod rea_probe;
 mod reads;
+mod rights;
 mod support;
 mod tools;
 mod ui;

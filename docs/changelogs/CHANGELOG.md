@@ -1,5 +1,24 @@
 # Changelog
 
+## 2027-01-01 — Projects on a second drive, and a lighter App
+
+Found in the first long coding test (Regent wrote it blind: 114 of 117 checks, without running one command).
+
+- **Commands run in projects on other drives.** On Windows a second drive lets you change things, but not mark a folder, and
+  the sandbox marks the folder it works in. So on `D:` no command ran at all: no test, no build. In a folder of your own
+  Regent now gives your account the missing right. Where the folder belongs to another Windows account, often the one from
+  before Windows was installed again, he says so, with the one command that puts it right.
+- **Trying your own server is no download.** A test script that asked `http://127.0.0.1` counted as text from the internet,
+  and from then on every command waited for your yes, in Auto mode too. `curl` to your own computer was free already.
+- **The App has less to do.** Measured on a 165 Hz screen, in milliseconds of work for each second:
+  - A new chat that nobody touches: 463 before, 53 now. The glint on the glasses made the whole page draw itself again and
+    again, also behind Settings and the startup screen.
+  - Another page in Settings: 804 before, 338 now.
+  - The startup screen: 901 before, 698 now. The graphics card draws its dots.
+  - Opening a long chat holds the App up for 63 ms, and not for 263. Its code gets its colours block by block.
+  - The message box measures itself when its words change, and no longer with every word of an answer.
+- The Windows sandbox is tested as an ordinary person too. GitHub's own account has every right, so it never saw this.
+
 ## 2027-01-01 — English is heard by Parakeet again
 
 - **New installs get the faster listener for English.** Its publisher replaced the file on 25 December, and Regent takes only

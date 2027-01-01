@@ -187,7 +187,7 @@ fn fetches(command: &str) -> bool {
         "remote",
     ];
     let words = || command.split(|c: char| !c.is_alphanumeric() && c != '-');
-    command.contains("://")
+    home::names_another(&command)
         || words().any(|word| fetchers.contains(&word) || word == "invoke-webrequest")
         || (words().any(|word| word == "git") && words().any(|word| git_fetches.contains(&word)))
 }
