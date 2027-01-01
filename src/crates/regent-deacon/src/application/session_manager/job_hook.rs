@@ -84,6 +84,9 @@ impl Inner {
     fn job_id(&self, state: &mut State) -> Option<String> {
         if state.job.is_none() {
             state.job = self.jobs.job_for_session(self.session.get()?);
+            // Taken up after Regent was closed, it counts on.
+            let job = state.job.as_deref().map(|id| self.jobs.find(id));
+            state.step = job.and_then(Result::ok).map_or(0, |job| job.step);
         }
         state.job.clone()
     }

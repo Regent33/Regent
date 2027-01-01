@@ -39,6 +39,10 @@ pub fn owner_only_changes(old: &DeaconConfig, new: &DeaconConfig) -> Vec<String>
         old.tools.jobs_run_programs != new.tools.jobs_run_programs,
     );
     flag(
+        "tools.jobs_go_on",
+        old.tools.jobs_go_on != new.tools.jobs_go_on,
+    );
+    flag(
         "tools.hidden_apps",
         old.tools.hidden_apps != new.tools.hidden_apps,
     );

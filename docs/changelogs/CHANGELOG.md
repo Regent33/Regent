@@ -1,5 +1,47 @@
 # Changelog
 
+## 2027-01-01 — Jobs go on by themselves, if you want
+
+After 0.2.1. Off until you switch it on (ADR-065): in the App under **Settings, Safety**, in the terminal with
+`regent jobs auto on`.
+
+- **After Regent was closed,** a job goes on where it was, with the same tools, folder and permissions. Before, you had to
+  start it again from the beginning.
+- **At your plan's limit,** or without a connection, a job waits and asks again. Before, it ended there, whatever it had
+  done until then. Its card says that it waits.
+- Regent can't switch this on himself, because it uses your plan while you are away.
+- The worker is told to keep the whole task, and not to make it smaller to be done sooner.
+
+Found on the way:
+
+- **A film is watched before it counts as done.** In a job, a 3D model or a program had to be looked at after its last
+  change. A film didn't: its first picture was enough. Now a job that renders, cuts or exports a film watches it.
+- **Slides with pictures come out every time.** On some computers a slide with a picture failed with "the browser gave no
+  layout back", because the page didn't wait for the picture.
+
+## 2027-01-01 — Coding jobs know their task, and keep their work
+
+After 0.2.1. Found in the first real job with the new check.
+
+- **The first try counts.** In a background job the coder got only what the model added, such as "check each option",
+  because the tool said that the user's message goes along, and a job has none. It answered that it needs the specific
+  change. Now the job's own task goes along, with whatever you send it while it works.
+- **One card for one job.** Such a job put a second card on the Board for the same work.
+- **A new project without tests keeps its work.** `npm test` and `pytest` end with an error when there is nothing to test.
+  Regent took that for red tests, tried two repairs, and then took back everything it had made. Now no tests is no
+  failure, and a project that has no tests is checked by its types or its build.
+- **Only work that broke the tests is taken back** (ADR-064). When they are still red after two repairs, Regent looks whether
+  they passed before. If they did, the files go back to how they were. If they were red already, or there were none, the
+  work stays, and the report says that they are red. Before, all of it was deleted either way.
+- **What is taken back is kept.** Git keeps all of it first, and the report says how to get it back with one command. It
+  isn't a branch, so a push never takes it along. If it can't be kept, nothing is taken back.
+- **Long work goes on by itself.** A turn ends after 90 steps, and a job or coding task stopped there, half done. Now the
+  next turn starts by itself, until the work is done, or three turns in a row changed nothing. A job may take 24 hours
+  instead of 45 minutes, and is sent back to finish ten times instead of twice. Your token limit still counts.
+- **`regent code` waits as long as the work takes.** It gave up after 10 minutes.
+- **A repair sees what went wrong.** It got one line of the output, often only "to rerun pass `--lib`". Now it gets the end
+  of all that the tests printed.
+
 ## 2027-01-01 — Regent Setup opens at once, and takes the folder you choose
 
 For Windows. The owner chose a folder of their own, and nothing was installed.

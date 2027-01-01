@@ -34,6 +34,11 @@ impl Server {
     pub fn go_away(&self) {
         if let Some(runtime) = self.runtime.lock().unwrap().take() {
             runtime.shutdown_background();
+            // That doesn't wait. Somebody who got through to the server while it
+            // closed doesn't send again: what they sent may have arrived.
+            while std::net::TcpStream::connect(self.address).is_ok() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 

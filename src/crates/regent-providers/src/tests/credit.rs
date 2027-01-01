@@ -146,3 +146,25 @@ async fn a_key_with_money_left_answers_after_all() {
         }
     }
 }
+
+/// Said as an agent's turn says it: the kind of the error is words by then.
+#[test]
+fn only_what_passes_by_itself_is_worth_waiting_for() {
+    let after = |error: ProviderError| ask_again_in(&error.to_string()).map(|wait| wait.as_secs());
+    let refused = |status, body: &str| ProviderError::Api {
+        status,
+        body: body.into(),
+    };
+    let plan = r#"{"error":{"code":"subscription_sharing_usage_limit"}}"#;
+    assert_eq!(after(refused(402, plan)), Some(1_800));
+    assert_eq!(after(ProviderError::Network("reset".into())), Some(120));
+    assert_eq!(after(refused(503, "busy")), Some(120));
+    let limited = ProviderError::RateLimited {
+        retry_after_ms: None,
+    };
+    assert_eq!(after(limited), Some(120));
+    // Money, a wrong key and a broken request stay what they are.
+    assert_eq!(after(refused(402, "no credit")), None);
+    assert_eq!(after(ProviderError::Auth { status: 401 }), None);
+    assert_eq!(after(refused(400, "bad request")), None);
+}

@@ -7,8 +7,13 @@ export type PageRaster = ReturnType<typeof pageRaster>;
 export function pageRaster() {
   const load = async (src: string) => {
     const image = new Image();
-    image.src = src;
-    await image.decode();
+    // Not decode(): the browser's clock doesn't wait for that, so the page could
+    // be over before the picture was there.
+    await new Promise((done, failed) => {
+      image.onload = done;
+      image.onerror = () => failed(new Error("no picture"));
+      image.src = src;
+    });
     return image;
   };
   const canvas = (w: number, h: number, scale: number) => {

@@ -6,7 +6,7 @@ use crate::worker_rig::{a_step, working};
 use serde_json::json;
 use std::time::Duration;
 
-/// The 45-minute limit doesn't run while it waits, and it still counts as
+/// The time limit doesn't run while it waits, and it still counts as
 /// alive for another deacon starting up.
 #[tokio::test]
 async fn a_paused_worker_waits_as_long_as_it_takes_and_goes_on() {

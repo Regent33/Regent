@@ -33,6 +33,7 @@ fn every_command_and_guard_field_is_owner_only() {
     new.tools.hidden_apps = vec!["Signal".to_owned()];
     new.tools.practice = true;
     new.tools.jobs_run_programs = true;
+    new.tools.jobs_go_on = true;
     new.tools.hook_tool_start = "calc.exe".to_owned();
     new.tools.hook_tool_complete = "calc.exe".to_owned();
     new.http.bind = "0.0.0.0:9000".to_owned();
@@ -51,6 +52,7 @@ fn every_command_and_guard_field_is_owner_only() {
         "tools.hidden_apps",
         "tools.practice",
         "tools.jobs_run_programs",
+        "tools.jobs_go_on",
         "tools.hook_tool_start",
         "tools.hook_tool_complete",
         "http",

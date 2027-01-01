@@ -98,6 +98,7 @@ export const OPS_COMMANDS: readonly CommandSpec[] = [
       ["cancel <id>", "ask one to stop at its next check"],
       ["diff <id>", "the files a job changed (file-tool writes; not the terminal)"],
       ["undo <id>", "put a stopped job's files back and delete the ones it created"],
+      ["auto [on|off]", "go on by themselves after a restart, and wait at your plan's limit"],
     ],
     seeAlso: ["cron"],
   },

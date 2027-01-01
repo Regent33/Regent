@@ -1,4 +1,4 @@
-// `regent jobs` and its verbs (show, diff, undo, steer, pause, resume, cancel):
+// `regent jobs` and its verbs (show, diff, undo, steer, pause, resume, cancel, auto):
 // the background-job ledger's control surface (W9).
 //
 // The ledger has recorded jobs durably since W1 and has always been able to
@@ -6,6 +6,7 @@
 // "report back" ran its full 45-minute deadline with no way to stop it, and no
 // way to even list what was running — job state only ever arrived bolted onto
 // the user's next turn.
+import { onOff } from "@app/cli/onOff.ts";
 import { out, printError } from "@app/cli/runtime.ts";
 import { isJobVerb, jobsAsk, stateLabel } from "@features/jobs/cli/jobsAsk.ts";
 import { jobsShow } from "@features/jobs/cli/jobsShow.ts";
@@ -28,10 +29,19 @@ interface JobRow {
   created_at: number;
 }
 
+const GO_ON = {
+  command: "regent jobs auto",
+  path: "tools.jobs_go_on",
+  title: "Jobs go on by themselves",
+  on: "Cut off when Regent was closed, a job goes on when Regent is open again. At your plan's limit, or without a connection, it waits. That uses your plan while you are away.",
+  off: "A job that is cut off waits for you, and one that reaches your plan's limit ends.",
+} as const;
+
 export async function jobsCommand(client: IRpcClient, args: string[]): Promise<number> {
   if (args[0] === "show") return jobsShow(client, args[1]);
   if (args[0] === "diff") return jobsDiff(client, args[1]);
   if (args[0] === "undo") return jobsUndo(client, args[1]);
+  if (args[0] === "auto") return onOff(client, GO_ON, args.slice(1));
   if (isJobVerb(args[0])) return jobsAsk(client, args[0], args[1], args.slice(2));
 
   // `--all` adds the last 20 finished jobs, so one you already heard about

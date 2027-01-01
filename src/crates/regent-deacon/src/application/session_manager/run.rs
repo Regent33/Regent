@@ -4,6 +4,10 @@
 //! the struct's private fields are reachable here because this module is a
 //! descendant of the one defining it. How turns end: `closing.rs`.
 
+mod going_on;
+
+pub(super) use going_on::Idle;
+
 use super::SessionManager;
 use crate::domain::errors::DeaconError;
 use regent_kernel::SessionId;

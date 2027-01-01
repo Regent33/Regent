@@ -31,7 +31,7 @@ pub use infra::openai_compat::{OpenAiCompatChat, OpenAiCompatChatConfig};
 pub use provider_kind::{MAX_KEY_SLOTS, ProviderKind};
 
 mod credit;
-pub use credit::Credit;
+pub use credit::{Credit, ask_again_in};
 mod effort;
 pub use effort::Effort;
 mod fast;
