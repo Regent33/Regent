@@ -36,11 +36,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-/// How long a session's sandbox is kept unused. Sessions live as long as the
-/// deacon, and each native sandbox holds a desktop, a token and its grants.
-/// ponytail: one fixed window; release on a session-close event once
-/// sessions have one.
-pub const IDLE_RELEASE: Duration = Duration::from_secs(30 * 60);
+/// How long a session's sandbox is kept after its last command. On Windows a
+/// program in the folder starts with the sandbox's low rights while it is held,
+/// also when the owner starts it, and then it can't save its settings
+/// (measured 2027-01-01; it was half an hour). Taking the folder again costs
+/// about 0.1 ms a file.
+pub const IDLE_RELEASE: Duration = Duration::from_secs(60);
+/// A virtual machine touches nothing of the owner's and takes longer to start.
+pub const IDLE_RELEASE_VM: Duration = Duration::from_secs(30 * 60);
 
 pub struct SandboxHost {
     home: PathBuf,

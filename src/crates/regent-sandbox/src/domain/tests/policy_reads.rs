@@ -166,3 +166,35 @@ fn the_sign_ins_of_the_programs_people_have_are_unreadable() {
         assert!(p.can_read(&e.roots.home.join(rel)), "closed {rel}");
     }
 }
+
+/// A browser installed for one person has its program beside its profile. With
+/// the whole folder closed, Brave's own low-integrity processes couldn't read
+/// it, and it crashed at the start (2027-01-01).
+#[test]
+fn of_a_browser_only_the_profile_is_closed() {
+    let e = env();
+    let p = Policy::default().resolve(&e.roots);
+    let browsers = [
+        "Google/Chrome",
+        "Google/Chrome Beta",
+        "Google/Chrome Dev",
+        "Google/Chrome SxS",
+        "Chromium",
+        "Microsoft/Edge",
+        "Microsoft/Edge SxS",
+        "BraveSoftware/Brave-Browser",
+        "BraveSoftware/Brave-Browser-Beta",
+        "BraveSoftware/Brave-Browser-Nightly",
+        "BraveSoftware/Brave-Origin",
+        "Vivaldi",
+    ];
+    for browser in browsers {
+        let folder = e.roots.home.join("AppData/Local").join(browser);
+        let logins = folder.join("User Data/Default/Login Data");
+        assert_eq!(p.can_read(&logins), !is_here("AppData/"), "{browser}");
+        assert!(
+            p.can_read(&folder.join("Application/1.0/x.dll")),
+            "{browser}"
+        );
+    }
+}

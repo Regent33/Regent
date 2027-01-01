@@ -228,9 +228,9 @@ async fn an_idle_session_lets_its_sandbox_go() {
     let vm = Arc::new(FakeVm::default());
     let rig = rig(Policy::default(), missing(), Some(Arc::clone(&vm)));
     rig.run("one", false, "ver").await;
-    rig.host.release_idle(Duration::from_secs(3600));
+    rig.host.release_idle(Duration::ZERO, Duration::MAX);
     assert_eq!(vm.stops.load(Ordering::SeqCst), 0, "still fresh");
-    rig.host.release_idle(Duration::ZERO);
+    rig.host.release_idle(Duration::MAX, Duration::ZERO);
     // The drop runs on a blocking thread.
     for _ in 0..100 {
         if vm.stops.load(Ordering::SeqCst) == 1 {

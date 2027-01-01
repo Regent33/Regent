@@ -114,6 +114,19 @@ jobs:
       - name: Overhead budget (run alone)
         run: cargo test -p regent-sandbox --test linux_bwrap -- --ignored --test-threads=1 --nocapture overhead
 
+  # The Windows sandbox tier's live probes. They ran on one computer only until
+  # 2027-01-01, when a sandbox run stopped the owner's browser from starting.
+  sandbox-windows:
+    name: sandbox (windows) — restricted token probes
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - name: Live probes
+        run: cargo test -p regent-sandbox --lib --test windows_restricted --no-fail-fast
+
   # The macOS sandbox tier's live probes (Part H, Task 2): Seatbelt through
   # sandbox-exec, which every Mac has. No Mac runs them anywhere else.
   sandbox-macos:

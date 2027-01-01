@@ -82,7 +82,12 @@ impl NativeTier for Windows {
     }
 
     fn labelled(&self, resolved: &Resolved) -> Option<bool> {
-        let paths = [resolved.denied_reads(), resolved.listable()].concat();
+        let paths = [
+            resolved.denied_reads(),
+            resolved.listable(),
+            resolved.once_closed(),
+        ]
+        .concat();
         Some(super::labels::any_labelled(&paths))
     }
 }

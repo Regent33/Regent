@@ -55,13 +55,17 @@ fn text_response(text: &str) -> ChatResponse {
     }
 }
 
-/// Verifier that always reports the same outcome (or none).
-struct StubVerifier(Option<VerifyOutcome>);
+/// Verifier that reports the first outcome (or none), and after the work was
+/// taken out of the folder again the second.
+struct StubVerifier(Option<VerifyOutcome>, Arc<Mutex<Vec<String>>>, bool);
 
 #[async_trait]
 impl Verifier for StubVerifier {
     async fn verify(&self, _workspace: &Path) -> Result<Option<VerifyOutcome>, RegentError> {
-        Ok(self.0.clone())
+        if self.1.lock().unwrap().is_empty() {
+            return Ok(self.0.clone());
+        }
+        Ok(if self.2 { passed("") } else { failed("") })
     }
 }
 
@@ -77,8 +81,12 @@ impl Checkpoint for StubCheckpoint {
     async fn snapshot(&self) -> Result<Option<String>, RegentError> {
         Ok(self.snapshot_id.clone())
     }
-    async fn restore(&self, id: &str) -> Result<(), RegentError> {
+    async fn restore(&self, id: &str) -> Result<Option<String>, RegentError> {
         self.restored.lock().unwrap().push(id.to_owned());
+        Ok(Some("regent/kept-1".to_owned()))
+    }
+    async fn bring_back(&self, kept: &str) -> Result<(), RegentError> {
+        self.restored.lock().unwrap().push(format!("back: {kept}"));
         Ok(())
     }
 }
@@ -87,6 +95,7 @@ fn passed(summary: &str) -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: true,
         summary: summary.into(),
+        ..VerifyOutcome::default()
     })
 }
 
@@ -94,6 +103,7 @@ fn failed(summary: &str) -> Option<VerifyOutcome> {
     Some(VerifyOutcome {
         passed: false,
         summary: summary.into(),
+        ..VerifyOutcome::default()
     })
 }
 
@@ -104,6 +114,17 @@ fn harness(
     approval: Arc<dyn ApprovalHandler>,
     verify: Option<VerifyOutcome>,
     snapshot_id: Option<String>,
+) -> (CodeHarness, Arc<Mutex<Vec<String>>>) {
+    harness_where(texts, approval, verify, snapshot_id, true)
+}
+
+/// `before`: whether the tests passed before the work.
+fn harness_where(
+    texts: &[&str],
+    approval: Arc<dyn ApprovalHandler>,
+    verify: Option<VerifyOutcome>,
+    snapshot_id: Option<String>,
+    before: bool,
 ) -> (CodeHarness, Arc<Mutex<Vec<String>>>) {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let ctx = ToolContext::new(std::env::temp_dir(), approval);
@@ -119,7 +140,7 @@ fn harness(
         ctx,
         "system",
         AgentConfig::default(),
-        Arc::new(StubVerifier(verify)),
+        Arc::new(StubVerifier(verify, Arc::clone(&restored), before)),
         Arc::new(checkpoint),
     );
     (h, restored)
@@ -163,7 +184,26 @@ async fn verify_failure_reverts_to_snapshot() {
     assert!(outcome.executed);
     assert!(!outcome.verify.as_ref().unwrap().passed);
     assert!(outcome.reverted, "a failed verify reverts");
+    let way_back = "git checkout regent/kept-1 -- .";
+    assert!(outcome.report.contains(way_back), "{}", outcome.report);
     assert_eq!(*restored.lock().unwrap(), vec!["snap-7".to_owned()]);
+}
+
+/// What was red before is not this task's doing, and a new project's first
+/// tests are red for a while (the owner, 2027-01-01).
+#[tokio::test]
+async fn work_that_found_the_tests_red_stays() {
+    let (h, restored) = harness_where(
+        &["PLAN: edit bar", "Edited bar."],
+        Arc::new(AllowAll),
+        failed("2 tests failed"),
+        Some("snap-7".into()),
+        false,
+    );
+    let outcome = h.with_max_fix_attempts(0).run("add a bar").await.unwrap();
+    assert!(!outcome.reverted);
+    assert_eq!(*restored.lock().unwrap(), ["snap-7", "back: regent/kept-1"]);
+    assert!(outcome.report.contains("didn't pass before this task"));
 }
 
 #[tokio::test]

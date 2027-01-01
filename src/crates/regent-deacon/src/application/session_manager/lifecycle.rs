@@ -73,28 +73,28 @@ impl SessionManager {
         let born = self.create_session_keyed(None, SessionKind::Background, None, workspace);
         let session_id = super::catalogs::STARTED_BY.scope(parent, born).await?;
         on_session(&session_id).await;
-        self.go_on(
-            &session_id,
-            &format!(
-                "[Background job — no user is present to answer questions; work autonomously to \
-                 completion. After your last change look at the result as the user will see it, \
-                 and compare it with the task point by point. End with a concise report of what \
-                 you produced, where it lives, and what is still open.]\n\n{task}"
-            ),
-            None,
-        )
-        .await
+        let asked = format!(
+            "[Background job — no user is present to answer questions; work autonomously to completion. \
+             After your last change look at the result as the user will see it, and compare it \
+             with the task point by point. End with a concise report of what you produced, where \
+             it lives, and what is still open.]\n\n{task}"
+        );
+        self.to_the_end(&session_id, self.go_on(&session_id, &asked, None))
+            .await
     }
 
     pub async fn resume_session(&self, session_id: SessionId) -> Result<SessionId, DeaconError> {
-        self.resume_session_keyed(session_id, None).await
+        self.resume_session_keyed(session_id, None, SessionKind::Chat)
+            .await
     }
 
     pub(super) async fn resume_session_keyed(
         &self,
         session_id: SessionId,
         key: Option<&str>,
+        kind: SessionKind,
     ) -> Result<SessionId, DeaconError> {
+        let job = kind == SessionKind::Background;
         // A live entry already owns the authoritative transcript and its
         // per-session turn mutex. Rebuilding here would replace that mutex and
         // let a resumed UI run a second turn concurrently against stale history.
@@ -119,7 +119,7 @@ impl SessionManager {
         let sid_cell: Arc<OnceLock<String>> = Arc::new(OnceLock::new());
         let _ = sid_cell.set(session_id.to_string());
         let approval_pending: Arc<Mutex<Option<ApprovalTx>>> = Arc::new(Mutex::new(None));
-        let approval = self.approval_handler(&sid_cell, &approval_pending, key, false);
+        let approval = self.approval_handler(&sid_cell, &approval_pending, key, job);
         let provider = self.provider_for(key);
         // Resume on the profile the session runs (ADR-038 P1): its stored
         // prompt owns a cache with these tools. Chats from before ADR-057 may
@@ -138,14 +138,17 @@ impl SessionManager {
             .map_err(DeaconError::Store)?
             .map(std::path::PathBuf::from);
         let (mut catalog, review_catalog, mut ledger) = self
-            .make_catalogs_and_prompt(&provider, &sid_cell, key, None, light, SessionKind::Chat)
+            .make_catalogs_and_prompt(&provider, &sid_cell, key, None, light, kind)
             .await?;
         super::session_ctx::register_ask_user_if_askable(
-            SessionKind::Chat,
+            kind,
             key,
             self.chat_approver(key).is_some(),
             &mut catalog,
         )?;
+        if job {
+            self.report_steps(&mut catalog, &sid_cell, workspace.as_deref());
+        }
         self.tell_the_folder(&mut ledger, key, workspace.as_deref());
         ledger.seal(&serde_json::to_string(&catalog.definitions()).unwrap_or_default());
         let system_prompt = ledger.render();
@@ -156,15 +159,12 @@ impl SessionManager {
             Arc::clone(&self.store),
             ctx,
             system_prompt,
-            // Resume is the chat surfaces' entry point (desktop rail, CLI,
-            // keyed platform conversations); the agent's own child sessions are
-            // never resumed, they run once and end.
-            self.agent_config(SessionKind::Chat, key, &sid_cell),
+            self.agent_config(kind, key, &sid_cell),
             session_id.clone(),
         )
         .map_err(DeaconError::Core)?
         .with_delta_sink(self.delta_sink(&sid_cell));
-        let agent = self.with_learning(agent, SessionKind::Chat, key, review_catalog);
+        let agent = self.with_learning(agent, kind, key, review_catalog);
 
         // Resume keeps the STORED prompt when it differs from a fresh render;
         // rebase the baseline onto the bytes the agent will actually send so a
@@ -205,7 +205,8 @@ impl SessionManager {
                 return Ok(sid);
             }
             // Bound but cold → resume it (also validates it still exists).
-            if let Ok(resumed) = self.resume_session_keyed(sid, Some(conversation_key)).await {
+            let again = self.resume_session_keyed(sid, Some(conversation_key), SessionKind::Chat);
+            if let Ok(resumed) = again.await {
                 return Ok(resumed);
             }
             // Stale binding (session purged) → fall through and recreate.

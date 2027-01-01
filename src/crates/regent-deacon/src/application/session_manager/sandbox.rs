@@ -81,11 +81,11 @@ impl SessionManager {
         }
     }
 
-    /// Lets go of the sandboxes of sessions idle past
-    /// [`regent_tools::infra::sandboxed::IDLE_RELEASE`] (the idle sweep).
+    /// Lets go of the sandboxes that nobody uses any more.
     pub fn release_idle_sandboxes(&self) {
+        use regent_tools::infra::sandboxed::{IDLE_RELEASE, IDLE_RELEASE_VM};
         if let Some(host) = self.sandbox.get() {
-            host.release_idle(regent_tools::infra::sandboxed::IDLE_RELEASE);
+            host.release_idle(IDLE_RELEASE, IDLE_RELEASE_VM);
         }
     }
 }

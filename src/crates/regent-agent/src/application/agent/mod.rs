@@ -58,6 +58,8 @@ pub struct Agent {
     /// summary — the turns ledger records `budget_exhausted` even though the
     /// turn returns `Ok`.
     pub(crate) last_turn_budget_exhausted: bool,
+    /// Steps of this session that worked and did more than read (`acted`).
+    pub(crate) acted: usize,
     /// Gap C4 circuit breaker: a compression pass did not get back under the
     /// threshold, so more would only split sessions. Open for the whole session.
     pub(crate) compression_broken: bool,
@@ -144,6 +146,7 @@ impl Agent {
             turn_api_calls: 0,
             spent: Default::default(),
             last_turn_budget_exhausted: false,
+            acted: 0,
             compression_broken: false,
             last_request_input_tokens: None,
             last_turn_cache_read: None,

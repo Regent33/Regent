@@ -87,6 +87,7 @@ impl Restricted {
             &[(&sid_text, &shared), (&own_text, &[tmp.to_path_buf()])],
             policy.denied_reads(),
             &listable,
+            policy.once_closed(),
             home,
         )
         .map_err(unavailable("grant its folders"))?;
@@ -121,7 +122,12 @@ impl Restricted {
     /// Takes the "no read from sandboxes" label off the policy's denied
     /// paths: Settings' button and `regent sandbox unlabel`.
     pub fn unlabel(policy: &Resolved) -> Result<(), SandboxError> {
-        let all: Vec<PathBuf> = [policy.denied_reads(), policy.listable()].concat();
+        let all: Vec<PathBuf> = [
+            policy.denied_reads(),
+            policy.listable(),
+            policy.once_closed(),
+        ]
+        .concat();
         acl::unlabel(&all).map_err(unavailable("remove its labels"))
     }
 }

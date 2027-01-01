@@ -21,6 +21,8 @@ pub struct Gated {
     worker: Mutex<VecDeque<ChatResponse>>,
     /// What the check of its work says; without a word of the test, nothing clear.
     checks: Mutex<VecDeque<ChatResponse>>,
+    /// What the worker's next call is refused with.
+    pub refused: Mutex<Option<ProviderError>>,
     pub seen: Mutex<Vec<Vec<ChatMessage>>>,
     called: Semaphore,
     go: Semaphore,
@@ -38,6 +40,9 @@ impl ChatProvider for Gated {
             self.seen.lock().unwrap().push(req.messages.clone());
             self.called.add_permits(1);
             self.go.acquire().await.unwrap().forget();
+            if let Some(refusal) = self.refused.lock().unwrap().take() {
+                return Err(refusal);
+            }
             &self.worker
         } else {
             &self.parent
@@ -97,6 +102,7 @@ pub async fn rig(start: ChatResponse, worker: Vec<ChatResponse>, auto: bool) -> 
         parent: Mutex::new(parent),
         worker: Mutex::new(worker.into()),
         checks: Mutex::default(),
+        refused: Mutex::default(),
         seen: Mutex::default(),
         called: Semaphore::new(0),
         go: Semaphore::new(0),

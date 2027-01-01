@@ -80,6 +80,19 @@ impl SessionManager {
         }
     }
 
+    /// A background worker's tool calls are its job's progress (T1).
+    pub(super) fn report_steps(
+        &self,
+        catalog: &mut ToolCatalog,
+        sid: &Arc<OnceLock<String>>,
+        workspace: Option<&Path>,
+    ) {
+        let root = tool_ctx::resolve_cwd(&self.cwd, workspace);
+        let (sid, jobs, out) = (Arc::clone(sid), self.jobs(), self.out_tx.clone());
+        let hook = super::job_hook::JobHook::new(sid, jobs, root, self.jobs_dir(), out);
+        catalog.add_hook(Arc::new(hook));
+    }
+
     pub(super) async fn create_session_keyed(
         &self,
         key: Option<&str>,
@@ -156,17 +169,8 @@ impl SessionManager {
                     .map_err(DeaconError::Core)?,
             );
         }
-        // A background worker's tool calls are its job's progress (T1).
         if kind == SessionKind::Background {
-            let root = tool_ctx::resolve_cwd(&self.cwd, workspace.as_deref());
-            let hook = super::job_hook::JobHook::new(
-                Arc::clone(&sid_cell),
-                self.jobs(),
-                root,
-                self.jobs_dir(),
-                self.out_tx.clone(),
-            );
-            catalog.add_hook(Arc::new(hook));
+            self.report_steps(&mut catalog, &sid_cell, workspace.as_deref());
         }
         self.tell_the_folder(&mut ledger, key, workspace.as_deref());
         // Seal AFTER disable/defer/restrict: the baseline must hash the

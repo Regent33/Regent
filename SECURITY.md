@@ -81,6 +81,9 @@ More detail: [where commands run](docs/architecture-design/README.md#where-comma
 - **Only the sign-in files we know are closed.** The list has the common browsers, editors, mail, chat,
   cloud and database programs. Add others under `sandbox.deny_read`. The settings files of Maven,
   Gradle and NuGet stay readable, because builds stop without them: keep passwords out of them.
+- **While a command runs on Windows, programs in the folder it works in start with low rights,** also when
+  you start them: they can't save their settings then. A minute after the last command that is over. Programs
+  anywhere else on your computer are never affected.
 - **On Windows a command can ask for logins that other programs saved there,** such as git's. Regent
   asks you first when he sees one try, but a script can hide it.
 - **An online model sees what you send it,** including parts of files and your screen when you ask

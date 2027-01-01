@@ -25,7 +25,8 @@ When a job gives its report, two questions decide whether it counts as done.
    what the tools returned (6,000 tokens at most) and says MET, NOT MET or STUCK. If something is missing, the worker goes
    on with exactly that.
 
-A job is sent back twice at most, in the same chat, within its 45 minutes. Then its state follows from what is known:
+A job is sent back twice at most, in the same chat, within its 45 minutes (since
+[ADR-064](ADR-064-work-goes-on-until-it-is-done.md): as long as it gets somewhere). Then its state follows from what is known:
 
 | Looked after the last change | The check says | The job ends as |
 | --- | --- | --- |

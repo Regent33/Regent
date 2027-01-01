@@ -99,3 +99,46 @@ async fn without_a_check_it_ends_as_before() {
     assert_eq!((&*told, &*state), ("finished", "inconclusive"));
     assert_eq!(report, "the tower stands");
 }
+
+/// A turn with all its steps used up, each another one, and what it says then.
+fn all_steps(name: &str, args: impl Fn(u32) -> serde_json::Value, says: &str) -> Vec<ChatResponse> {
+    let steps = regent_agent::AgentConfig::default().max_iterations;
+    let mut turn: Vec<_> = (0..steps).map(|n| tool(name, &args(n))).collect();
+    turn.push(ScriptedProvider::text_reply(says));
+    turn
+}
+
+/// A big job ended after 90 steps with "what remains" (found 2027-01-01).
+#[tokio::test]
+async fn one_that_ran_out_of_steps_goes_on_by_itself() {
+    let note = |n| json!({ "path": format!("note{n}.md"), "content": "x" });
+    let mut steps = all_steps("write_file", note, "half of it");
+    let first = steps.len();
+    steps.push(says("all of it"));
+    let mut rig = working(steps).await;
+    rig.will_be_checked(&["MET: every note is there"]);
+    rig.go(first + 1);
+    let (told, state, report) = ended(&mut rig).await;
+    let went_on = rig.last_heard(first).1;
+    assert!(went_on.contains("Go on exactly where"), "{went_on}");
+    assert_eq!((&*told, &*state), ("finished", "succeeded"));
+    assert_eq!(report, "all of it");
+}
+
+/// Three turns of nothing but looking: more of it would only cost.
+#[tokio::test]
+async fn one_that_gets_nowhere_is_not_kept_going() {
+    let mut steps = Vec::new();
+    for turn in 0..3 {
+        let look = |n| json!({ "path": format!("{turn}-{n}.txt") });
+        steps.extend(all_steps("read_file", look, &format!("turn {turn}")));
+    }
+    let calls = steps.len();
+    let mut rig = working(steps).await;
+    rig.will_be_checked(&["NOT MET: the roof"; 9]);
+    rig.go(calls + 1);
+    let (told, _, report) = ended(&mut rig).await;
+    assert_eq!(told, "stuck");
+    assert!(report.starts_with("turn 2"), "{report}");
+    assert_eq!(rig.model.seen.lock().unwrap().len(), calls);
+}

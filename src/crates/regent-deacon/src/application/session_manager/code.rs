@@ -4,6 +4,7 @@
 //! session turn path, so the execute turn streams + approves like any other.
 
 use super::SessionManager;
+use super::code_checks::take_back;
 use super::lifecycle::SessionKind;
 use crate::domain::errors::DeaconError;
 use regent_code::{Checkpoint, Verifier};
@@ -73,7 +74,7 @@ impl SessionManager {
 
     /// `code.start` — snapshot the tree, run the approved plan (the existing
     /// approval/streaming/interrupt path applies), verify
-    /// with the repo's detected lane, and revert to the snapshot on failure.
+    /// with the repo's detected lane, and revert to the snapshot if it broke that.
     /// Outside a git repo the snapshot is `None` and revert degrades to
     /// report-only (the failure is still surfaced, never silently kept).
     /// `review_skills` (Wave 3e) names review skills (`code-reviewer`,
@@ -149,7 +150,8 @@ impl SessionManager {
             };
             self.heard(&session_id, from, words).await;
         }
-        let mut report = self.run_turn(&session_id, &asked).await?;
+        let work = self.run_turn(&session_id, &asked);
+        let mut report = self.to_the_end(&session_id, work).await?;
 
         // Gap H4: a red verify feeds its failure output back into the SAME
         // session for a bounded fix turn (the session's context holds what it
@@ -178,14 +180,11 @@ impl SessionManager {
                 _ => break,
             }
             fix_attempts += 1;
-            let summary = verify
-                .as_ref()
-                .map(|o| o.summary.clone())
-                .unwrap_or_default();
+            let red = verify.clone().unwrap_or_default();
             tracing::info!(fix_attempts, "verify red — running a fix turn");
-            report = self
-                .run_turn(&session_id, &regent_code::fix_prompt(&summary))
-                .await?;
+            let asked = regent_code::fix_prompt(&red);
+            let fix = self.run_turn(&session_id, &asked);
+            report = self.to_the_end(&session_id, fix).await?;
             match verifier.verify(&cwd).await {
                 Ok(again) => verify = again,
                 Err(why) => {
@@ -200,22 +199,19 @@ impl SessionManager {
             report.push_str(&format!("\n\nNot checked: the tests weren't run. {why}"));
         }
 
-        let reverted = match &verify {
-            Some(outcome) if !outcome.passed => match &snapshot {
-                Some(id) => {
-                    checkpoint.restore(id).await.map_err(DeaconError::Core)?;
-                    // The backtracking moment, live: the tree is back at the
-                    // pre-task snapshot.
-                    self.emit_event(
-                        "code.reverted",
-                        serde_json::json!({"session_id": session_id.to_string()}),
-                    );
-                    true
-                }
-                None => false,
-            },
-            _ => false,
-        };
+        let red = verify.as_ref().is_some_and(|outcome| !outcome.passed);
+        let mut reverted = false;
+        if let Some(id) = snapshot.filter(|_| red) {
+            let (back, said) = take_back(checkpoint, id, verifier, cwd.clone()).await;
+            report.push_str(&format!("\n\n{said}"));
+            reverted = back;
+        }
+        if reverted {
+            self.emit_event(
+                "code.reverted",
+                serde_json::json!({"session_id": session_id.to_string()}),
+            );
+        }
 
         // Wave 3e: optional review phases — a read-only session wearing the
         // named review skill judges the surviving diff; findings append to

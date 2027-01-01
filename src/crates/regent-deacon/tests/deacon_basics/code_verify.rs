@@ -4,8 +4,10 @@
 //! Windows, said yes to this project's builds.
 
 use crate::helpers::{ScriptedProvider, make_session_manager};
+use crate::worker_rig::tool;
 use regent_deacon::application::session_manager::{CodeRun, CodeStartResult};
 use regent_kernel::SessionId;
+use regent_providers::ChatResponse;
 use regent_sandbox::Policy;
 use regent_tools::SandboxHost;
 use std::path::Path;
@@ -14,6 +16,18 @@ use tempfile::TempDir;
 
 /// A crate whose one test writes `out`, the way a planted test would.
 fn crate_that_writes(ws: &Path, out: &Path) {
+    let out = out.display().to_string();
+    crate_with(
+        ws,
+        &test_that(&format!("std::fs::write({out:?}, \"x\").unwrap();")),
+    );
+}
+
+fn test_that(does: &str) -> String {
+    format!("#[test]\nfn it_holds() {{\n    {does}\n}}\n")
+}
+
+fn crate_with(ws: &Path, lib: &str) {
     std::fs::create_dir_all(ws.join("src")).unwrap();
     // A name of its own: with one CARGO_TARGET_DIR for all, two crates of one
     // name overwrite each other's tests.
@@ -23,11 +37,7 @@ fn crate_that_writes(ws: &Path, out: &Path) {
         "[package]\nname = \"planted-{own}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\ndoctest = false\n\n[workspace]\n"
     );
     std::fs::write(ws.join("Cargo.toml"), manifest).unwrap();
-    let test = format!(
-        "#[test]\nfn it_writes() {{\n    std::fs::write({:?}, \"x\").unwrap();\n}}\n",
-        out.display().to_string()
-    );
-    std::fs::write(ws.join("src/lib.rs"), test).unwrap();
+    std::fs::write(ws.join("src/lib.rs"), lib).unwrap();
 }
 
 async fn start(dir: &TempDir, home: &str, policy: Policy) -> CodeStartResult {
@@ -36,10 +46,20 @@ async fn start(dir: &TempDir, home: &str, policy: Policy) -> CodeStartResult {
 
 /// `yes` answers whatever the run asks.
 async fn start_and_say(yes: bool, dir: &TempDir, home: &str, policy: Policy) -> CodeStartResult {
+    let script = (0..6).map(|_| ScriptedProvider::text_reply("done"));
+    start_with(script.collect(), yes, dir, home, policy).await
+}
+
+async fn start_with(
+    script: Vec<ChatResponse>,
+    yes: bool,
+    dir: &TempDir,
+    home: &str,
+    policy: Policy,
+) -> CodeStartResult {
     let home = dir.path().join(home);
     std::fs::create_dir_all(home.join(".regent")).unwrap();
-    let script = (0..6).map(|_| ScriptedProvider::text_reply("done"));
-    let (sm, mut rx) = make_session_manager(dir, ScriptedProvider::with(script.collect()));
+    let (sm, mut rx) = make_session_manager(dir, ScriptedProvider::with(script));
     let host = SandboxHost::new(home.clone(), home.join(".regent"), policy);
     sm.install_sandbox(Arc::new(host));
     let person = Arc::clone(&sm);
@@ -110,4 +130,59 @@ async fn without_a_sandbox_nothing_is_run_and_the_report_says_so() {
         "the report hides it: {}",
         result.report
     );
+}
+
+fn git(ws: &Path, args: &[&str]) {
+    let who = ["-c", "user.name=t", "-c", "user.email=t@t.t"];
+    let mut git = std::process::Command::new("git");
+    let done = git.args(who).args(args).current_dir(ws).output().unwrap();
+    let why = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{args:?}: {why}");
+}
+
+/// A project in git whose test does `before`; the run writes `path` and says it
+/// is done, whatever the tests say.
+async fn after_writing(before: &str, path: &str, content: &str) -> (TempDir, CodeStartResult) {
+    let dir = TempDir::new().unwrap();
+    let ws = dir.path().join("ws");
+    crate_with(&ws, &test_that(before));
+    std::fs::write(ws.join(".gitignore"), "target/\nCargo.lock\n").unwrap();
+    git(&ws, &["init", "-q"]);
+    git(&ws, &["add", "-A"]);
+    git(&ws, &["commit", "-q", "-m", "before"]);
+    let args = serde_json::json!({ "path": path, "content": content });
+    let mut script = vec![tool("write_file", &args)];
+    script.extend((0..6).map(|_| ScriptedProvider::text_reply("done")));
+    let off = Policy {
+        enabled: false,
+        ..Policy::default()
+    };
+    let result = start_with(script, true, &dir, "home", off).await;
+    assert!(result.verify.as_ref().is_some_and(|tests| !tests.passed));
+    (dir, result)
+}
+
+#[tokio::test]
+async fn work_that_broke_the_tests_goes_and_can_be_had_back() {
+    let broken = test_that("assert_eq!(1, 2);");
+    let (dir, result) = after_writing("assert_eq!(1, 1);", "src/lib.rs", &broken).await;
+    assert!(result.reverted, "{}", result.report);
+    let now = || std::fs::read_to_string(dir.path().join("ws/src/lib.rs")).unwrap();
+    assert!(now().contains("(1, 1)"));
+    let kept = result
+        .report
+        .split('`')
+        .find(|word| word.starts_with("regent/kept-"));
+    let kept = kept.expect("the report says where it is");
+    git(&dir.path().join("ws"), &["checkout", kept, "--", "."]);
+    assert!(now().contains("(1, 2)"));
+}
+
+/// The tests were red already, and everything a task had made was deleted for it
+/// (found 2027-01-01).
+#[tokio::test]
+async fn work_that_found_the_tests_red_stays() {
+    let (dir, result) = after_writing("assert_eq!(1, 2);", "src/more.rs", "// more\n").await;
+    assert!(!result.reverted, "{}", result.report);
+    assert!(dir.path().join("ws/src/more.rs").exists());
 }

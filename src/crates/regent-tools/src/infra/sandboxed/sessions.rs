@@ -78,10 +78,25 @@ impl SandboxHost {
         lock(&self.slots).remove(key);
     }
 
-    /// Drops the sandboxes of sessions unused for `idle` or longer.
-    pub fn release_idle(&self, idle: Duration) {
-        let fresh = |slot: &Arc<Slot>| lock(&slot.used).is_some_and(|t| t.elapsed() < idle);
-        lock(&self.slots).retain(|_, slot| fresh(slot));
+    /// Drops the sandboxes of sessions unused for that long or longer. One that
+    /// runs a command is in use: the time counts from the command's end.
+    pub fn release_idle(&self, native: Duration, vm: Duration) {
+        let in_use = |slot: &Arc<Slot>| {
+            // Locked, it is being built.
+            let Ok(current) = slot.current.try_lock() else {
+                return true;
+            };
+            let idle = match current.as_ref().map(|s| s.tier()) {
+                Some(Tier::Vm) => vm,
+                _ => native,
+            };
+            let mut used = lock(&slot.used);
+            if current.as_ref().is_some_and(|s| Arc::strong_count(s) > 1) {
+                *used = Some(Instant::now());
+            }
+            used.is_some_and(|t| t.elapsed() < idle)
+        };
+        lock(&self.slots).retain(|_, slot| in_use(slot));
     }
 
     async fn proxy(&self) -> Result<Arc<Proxy>, String> {

@@ -6,6 +6,7 @@
 
 mod bench;
 mod blind;
+mod browsers;
 mod escapes;
 mod isolation;
 mod labels;

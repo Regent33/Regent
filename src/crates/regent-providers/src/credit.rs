@@ -9,6 +9,7 @@ use crate::domain::errors::ProviderError;
 use crate::effort::{Effort, OPENROUTER, host};
 use crate::infra::{openai_compat::openrouter_discovery_base, window_discovery};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 /// Why a request was refused over money.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +42,20 @@ impl Credit {
             Self::Empty
         }
     }
+}
+
+/// When to ask again after this refusal, if waiting helps: a plan's limit starts
+/// over (it doesn't say when), and a lost connection or a busy host comes back.
+#[must_use]
+pub fn ask_again_in(refusal: &str) -> Option<Duration> {
+    let text = refusal.to_lowercase();
+    let passes = ["network error", "rate limited", "(http 5"];
+    let minutes = match Credit::of(refusal) {
+        Credit::PlanLimit => 30,
+        _ if passes.iter().any(|words| text.contains(words)) => 2,
+        _ => return None,
+    };
+    Some(Duration::from_secs(minutes * 60))
 }
 
 /// The longest answer asked for when nobody said: about 100 pages. A model

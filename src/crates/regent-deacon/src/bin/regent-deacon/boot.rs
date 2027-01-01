@@ -100,16 +100,18 @@ pub(crate) async fn spawn_services(
     // Autonomous task execution + its token spend is never enabled silently.
     // `regent status` and the like start an engine for one command.
     let one_command = std::env::var_os("REGENT_ONE_COMMAND").is_some() && !keepalive_requested();
+    let takes = match one_command {
+        true => regent_deacon::Takes::ItsOwn,
+        false => regent_deacon::Takes::Due,
+    };
     regent_deacon::spawn_board_dispatcher(
         Arc::clone(store),
         Arc::clone(sessions),
         std::env::current_dir()?,
         live.config(),
-        match one_command {
-            true => regent_deacon::Takes::ItsOwn,
-            false => regent_deacon::Takes::Due,
-        },
+        takes,
     );
+    regent_deacon::spawn_take_up(Arc::clone(sessions), live.config(), takes);
 
     // ── HTTP listener (opt-in REST ingress; off by default) ──────────────────
     if cfg.http.enabled

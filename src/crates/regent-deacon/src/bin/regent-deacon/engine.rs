@@ -135,10 +135,17 @@ pub(crate) async fn build(
     })
 }
 
-/// Learns from conversations people walked away from, and lets their sandboxes
-/// go. Without it the reviewer's batch gate (8 new messages) meant a short chat
+/// Learns from conversations people walked away from, and lets sandboxes go.
+/// Without it the reviewer's batch gate (8 new messages) meant a short chat
 /// was never learned from unless the whole process happened to shut down.
 pub(crate) fn look_after_idle_chats(sessions: &Arc<SessionManager>) {
+    let working = Arc::clone(sessions);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+            working.release_idle_sandboxes();
+        }
+    });
     let sessions = Arc::clone(sessions);
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(120));
@@ -147,7 +154,6 @@ pub(crate) fn look_after_idle_chats(sessions: &Arc<SessionManager>) {
         loop {
             tick.tick().await;
             sessions.sweep_idle_reviews().await;
-            sessions.release_idle_sandboxes();
         }
     });
 }

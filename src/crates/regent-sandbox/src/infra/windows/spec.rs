@@ -74,6 +74,8 @@ const LOOPBACK: &str = "localhost,127.0.0.1,::1";
 pub const WRITABLE_LABEL: &str = "S:(ML;OICI;NW;;;LW)";
 pub const DENIED_DIR_LABEL: &str = "S:(ML;OICI;NWNR;;;ME)";
 pub const DENIED_FILE_LABEL: &str = "S:(ML;;NWNR;;;ME)";
+/// What every folder is without a label. Said aloud it holds inside a closed one.
+pub const PROGRAM_DIR_LABEL: &str = "S:(ML;OICI;NW;;;ME)";
 /// A Regent home, or a folder on the way into a session's area in one:
 /// inherit-only, so what is in it can't be read but the folder lists.
 pub const LISTABLE_DIR_LABEL: &str = "S:(ML;OICIIO;NWNR;;;ME)";

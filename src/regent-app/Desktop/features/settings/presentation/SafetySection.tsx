@@ -65,6 +65,14 @@ export function SafetySection() {
           />
           <ConfigField
             cfg={cfg}
+            path="tools.jobs_go_on"
+            label={s.jobsGoOnLabel}
+            description={s.jobsGoOnHint}
+            applyLabel={s.apply}
+            control={{ kind: 'toggle' }}
+          />
+          <ConfigField
+            cfg={cfg}
             path="tools.practice"
             label={s.practiceLabel}
             description={s.practiceHint}
