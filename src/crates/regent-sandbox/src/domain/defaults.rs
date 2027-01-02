@@ -27,6 +27,7 @@ pub const PROTECTED_IN_WRITABLE: &[&str] = &[
     "CLAUDE.md",
     "CLAUDE.local.md",
     "GEMINI.md",
+    "REGENT.md",
     ".mcp.json",
     ".cursor",
     ".cursorrules",

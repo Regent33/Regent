@@ -45,7 +45,7 @@ fn init_prompt(focus: &str) -> String {
          1. READ first, change nothing: the top-level listing, the README, the \
          build and test config (package.json, Cargo.toml, pyproject.toml, \
          Makefile, go.mod, CI workflows), and any AGENTS.md, CLAUDE.md, \
-         .cursorrules or CONTRIBUTING already there.\n\
+         REGENT.md, .cursorrules or CONTRIBUTING already there.\n\
          2. WRITE AGENTS.md, under 80 lines, with only the sections you found \
          real facts for: what the project is (two lines); build, test, lint and \
          run, as exact commands copied from the config, never guessed; the \
@@ -54,7 +54,10 @@ fn init_prompt(focus: &str) -> String {
          3. Nothing you didn't read in a file. No secrets, tokens, usernames or \
          paths from this machine. If AGENTS.md exists, update it: keep what is \
          still true and fix what isn't.\n\
-         4. Reply with the path and one line on what each section covers.{focus}"
+         4. What is meant for Regent alone and not for other agents goes into \
+         REGENT.md, and only if the user asked for such a thing: it is read \
+         after AGENTS.md and has the last word.\n\
+         5. Reply with the path and one line on what each section covers.{focus}"
     )
 }
 

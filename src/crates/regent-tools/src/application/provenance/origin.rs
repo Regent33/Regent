@@ -35,6 +35,7 @@ const OWN: &[&str] = &[
     "ls",
     "glob",
     "search_files",
+    "code_map",
     "terminal",
     "ask_user",
     "background_task",
@@ -198,7 +199,7 @@ fn fetches(command: &str) -> bool {
 pub(super) fn marked(tool: &str, from: &str, result: String) -> String {
     let file = matches!(
         tool,
-        "read_file" | "ls" | "glob" | "search_files" | "terminal"
+        "read_file" | "ls" | "glob" | "search_files" | "code_map" | "terminal"
     ) && matches!(from, FILE | ATTACHED);
     match result.strip_prefix('{') {
         Some(rest) if file && rest.starts_with('"') && !result.starts_with(MARK) => {

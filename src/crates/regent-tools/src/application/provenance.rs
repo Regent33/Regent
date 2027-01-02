@@ -7,6 +7,7 @@
 
 use super::screening;
 use crate::domain::entities::ToolContext;
+use crate::infra::memory_tools::in_its_project;
 use regent_kernel::tool_error_json;
 use serde_json::Value;
 
@@ -165,7 +166,11 @@ fn hold(tool: &str, args: &Value, from: &str, ctx: &ToolContext) -> String {
         .outside()
         .waiting_list()
         .ok_or_else(|| "there is no waiting list here".to_owned())
-        .and_then(|list| list.hold(tool, args, from));
+        .and_then(|list| match tool {
+            // Approved later, it still has to know which project it was about.
+            "memory" => list.hold(tool, &in_its_project(args.clone(), ctx), from),
+            _ => list.hold(tool, args, from),
+        });
     match held {
         Ok(()) => serde_json::json!({
             "success": true,

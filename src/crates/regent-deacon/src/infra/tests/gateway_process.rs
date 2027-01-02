@@ -23,6 +23,15 @@ fn a_held_lock_means_it_runs_and_a_free_one_that_it_ended() {
     );
 
     drop(claim);
+    // A program that another test starts just now has the lock too, until it
+    // is on its way (a slow Mac, 2027-01-02).
+    let free = || status(home).report.state != State::Running;
+    let _ = (0..100).any(|_| {
+        free() || {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            false
+        }
+    });
     let now = status(home);
     assert_eq!((now.report.state, now.pid), (State::Failed, None));
     assert_eq!(now.report.trouble.unwrap().code, "ended");

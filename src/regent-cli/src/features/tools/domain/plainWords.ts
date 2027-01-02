@@ -27,6 +27,7 @@ export const PLAIN: Readonly<Record<string, string>> = {
   apply_patch: "changes several files at once",
   file_edit: "changes a part of a file",
   glob: "finds files by their name",
+  code_map: "shows what the code declares and who uses it",
   ls: "lists a folder",
   read_document: "reads PDF, Word, PowerPoint and Excel files",
   read_file: "reads a text file",

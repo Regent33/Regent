@@ -647,5 +647,7 @@ refuse settings they don't know.
 - `regent help` lists every command, and `regent <command> --help` explains one
 - [Every command on one page](reference/commands.md)
 - [Every environment variable](reference/env-vars.md)
+- Rules, commands and notes for your project
+- Regent at work on GitHub
 - [Working from the terminal and in scripts](reference/cli-guide.md)
 - [How Regent stands up to known attacks](reference/security-attacks.md)

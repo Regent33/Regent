@@ -122,7 +122,7 @@ impl Entry {
 }
 
 /// `C:\x` as `\\?\C:\x`, so a deep path still opens.
-fn verbatim(p: &Path) -> PathBuf {
+pub(super) fn verbatim(p: &Path) -> PathBuf {
     let s = p.as_os_str().to_string_lossy();
     match s.strip_prefix(r"\\") {
         _ if s.starts_with(r"\\?\") => p.to_path_buf(),

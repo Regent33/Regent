@@ -25,7 +25,9 @@ fn is_running(started: &mut Option<Child>) -> bool {
 
 /// Launch the voice server if a binary can be found. Returns the path used, so
 /// the UI can show what it started. The caller probes /health first.
-#[tauri::command]
+/// `async`, like everything here that starts a program: on the window's thread it
+/// would wait for the engine's own start, seconds under a virus scanner.
+#[tauri::command(async)]
 pub fn voice_spawn(language: Option<String>, prewarm: Option<bool>) -> Result<String, String> {
     let (bin, cwd) = find_voice_server().ok_or_else(|| {
         "regent-voice-server binary not found (set REGENT_VOICE_SERVER_PATH or build it \
@@ -102,7 +104,7 @@ pub(crate) fn end_own() {
 /// Replace an incompatible server left alive by an older app/binary. Butler
 /// deliberately reuses a compatible process, but a protocol mismatch must not
 /// keep old VAD/ASR behavior running forever across app upgrades.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn voice_restart(language: Option<String>, prewarm: Option<bool>) -> Result<String, String> {
     stop();
     voice_spawn(language, prewarm)
@@ -188,7 +190,7 @@ fn voice_log(home: &Path) -> (Stdio, Stdio) {
 /// audio (music in another window) unless the user preference is "Do
 /// nothing" (3). Set it once, per user, before the call opens the mic —
 /// reversible in Sound settings → Communications. No-op off Windows.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn call_ducking_off() -> Result<(), String> {
     #[cfg(windows)]
     {

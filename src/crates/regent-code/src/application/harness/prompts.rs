@@ -112,10 +112,13 @@ pub fn check_prompt(task: &str) -> String {
          input; the last row and the farthest cell; names with spaces and other letters; two at \
          once; one that never finishes; stopped hard while it saves, and started again over what \
          that left behind.\n\
-         - A page people use: open it with `try_page`, every control, by keyboard too, past its \
-         edges, in a narrow window, in the dark; typing where much hangs on it, and how long the \
+         - A page people use: open it with `try_page`, every control, by keyboard too (and what \
+         a key leaves in the field it opens), past its \
+         edges, in a narrow window, in the dark; where the cursor is after each step, what each \
+         refusal says, a double click; typing where much hangs on it, and how long the \
          page takes.\n\
-         - Read the code as the one who takes it over: one thing done in two places, parts that \
+         - Read the code as the one who takes it over: one thing done in two places, a rule the \
+         tests check that the program doesn't use, parts that \
          guess each other's names, leftovers nobody calls, work repeated for every item, a README \
          that promises what isn't there, a test that would pass with the thing broken.\n\
          - Only what you saw or can show counts. No taste, and no wishes beyond the task.\n\n\

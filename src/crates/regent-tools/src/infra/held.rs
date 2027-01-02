@@ -5,7 +5,7 @@
 //! the owner's alone (`regent-deacon/src/domain/admin_policy.rs`).
 
 use crate::domain::outside::WaitingList;
-use regent_graph::{GraphMemory, Kept, MemoryTarget, Provenance};
+use regent_graph::{GraphMemory, Kept, Provenance};
 use regent_skills::SkillLibrary;
 use regent_store::{PendingWriteRow, Store, now_epoch};
 use serde_json::Value;
@@ -136,7 +136,8 @@ pub fn run_held(
 ) -> Result<Kept, String> {
     let args: Value = serde_json::from_str(&row.content).map_err(|e| e.to_string())?;
     if row.name == "memory" && args["action"] == "add" {
-        let target = MemoryTarget::parse(args["target"].as_str().unwrap_or("memory"));
+        let target = args["target"].as_str().unwrap_or("memory");
+        let target = super::memory_tools::shelf_of(target, &args);
         let content = args["content"].as_str().unwrap_or_default();
         return target
             .and_then(|target| graph.keep_entry(target, content))

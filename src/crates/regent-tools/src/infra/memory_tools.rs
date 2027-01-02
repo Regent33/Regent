@@ -9,7 +9,7 @@ use crate::application::catalog::ToolCatalog;
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
 use async_trait::async_trait;
-use regent_graph::{AddOutcome, GraphError, GraphMemory, MemoryTarget, Provenance};
+use regent_graph::{AddOutcome, GraphError, GraphMemory, MemoryTarget, Provenance, Shelf};
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use regent_store::Store;
 use serde_json::{Value, json};
@@ -81,7 +81,8 @@ fn memory_definition() -> ToolDefinition {
     ToolDefinition {
         name: "memory".into(),
         description: "Save durable facts across sessions. Targets: 'memory' (environment, \
-                      conventions, lessons) and 'user' (identity, preferences). Actions: add, \
+                      conventions, lessons), 'user' (identity, preferences) and 'project' (this \
+                      folder's code: what the next session here would have to find out again). Actions: add, \
                       replace, remove — every call carries `content`: the entry text for add \
                       and replace, the unique text of the entry to drop for remove; replace \
                       also names the entry it changes in `old_text`. Example: memory(action='add', \
@@ -93,7 +94,7 @@ fn memory_definition() -> ToolDefinition {
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["add", "replace", "remove"]},
-                "target": {"type": "string", "enum": ["memory", "user"]},
+                "target": {"type": "string", "enum": ["memory", "user", "project"]},
                 "content": {"type": "string", "description": "Entry text (add/replace), or the unique text of the entry to remove."},
                 "old_text": {"type": "string", "description": "replace only: unique substring of the entry to change."}
             },
@@ -101,6 +102,15 @@ fn memory_definition() -> ToolDefinition {
         }),
         toolset: "memory".into(),
     }
+}
+
+/// Writes the session's own project into a call about it, whatever the model
+/// put there. It stays in the call when that waits for a yes.
+pub(crate) fn in_its_project(mut args: Value, ctx: &ToolContext) -> Value {
+    if let Some(all) = args.as_object_mut() {
+        all.insert("folder".into(), super::project::name_of(&ctx.cwd).into());
+    }
+    args
 }
 
 struct MemoryTool {
@@ -125,6 +135,7 @@ impl ToolExecutor for ReviewMemoryTool {
         // own `memory add` does. It used to pass `false` here: an outside
         // sender reached long-term memory through the reviewer, unapproved.
         let external = ctx.is_untrusted();
+        let args = in_its_project(args, ctx);
         tokio::task::spawn_blocking(move || Ok(run_memory_action(&graph, &args, external)))
             .await
             .map_err(|e| RegentError::Tool {
@@ -145,6 +156,7 @@ impl ToolExecutor for MemoryTool {
         // it as "external" made every ordinary session's `memory add` queue
         // instead of save (see docs/adr/ADR-042).
         let external = ctx.is_untrusted();
+        let args = in_its_project(args, ctx);
         // Graph calls are blocking SQLite underneath.
         tokio::task::spawn_blocking(move || Ok(run_memory_action(&graph, &args, external)))
             .await
@@ -209,7 +221,7 @@ use session_list::{SessionListTool, session_list_definition};
 use session_tools::{SessionSearchTool, session_search_definition};
 
 use super::text_arg::text_arg;
-pub(crate) use actions::run_memory_action;
+pub(crate) use actions::{run_memory_action, shelf_of};
 
 mod actions;
 mod session_list;

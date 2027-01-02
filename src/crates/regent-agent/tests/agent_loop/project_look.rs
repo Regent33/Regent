@@ -32,17 +32,52 @@ async fn a_new_session_reads_the_folders_agents_md_once() {
     assert!(!agent.look_at_the_project().await);
 }
 
+/// A session in one part of a repository goes by the rules above it too, and
+/// `REGENT.md` comes last: the last word counts.
+#[tokio::test]
+async fn a_part_of_a_repository_goes_by_all_its_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let part = root.join("app");
+    for folder in [root.join(".git"), part.join(".regent")] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(root.join("CLAUDE.md"), "tabs, not spaces").unwrap();
+    std::fs::write(root.join("secret.txt"), "x").unwrap();
+    std::fs::write(part.join(".regent/REGENT.md"), "answer in rhymes").unwrap();
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let jailed = ToolContext::new_sandboxed(part.clone(), part, Arc::new(regent_tools::DenyAll));
+    let mut agent = agent_with(&store, jailed.clone());
+    assert!(agent.look_at_the_project().await);
+    agent.run_turn("hi").await.unwrap();
+    let rows = store.get_conversation(agent.session_id()).unwrap();
+    let read = |n: usize| rows[n].message.content.clone().unwrap_or_default();
+    assert!(read(2).contains("tabs, not spaces"), "{}", read(2));
+    assert!(read(4).contains("answer in rhymes"), "{}", read(4));
+    // That opened the one file, not the folder above.
+    let above = root.join("secret.txt");
+    assert!(jailed.resolve(&above.to_string_lossy()).is_err());
+}
+
 /// With the tools as they are, in a chat.
 fn real(store: &Arc<Store>, dir: &std::path::Path) -> Agent {
     real_for("cli", store, dir)
 }
 
 fn real_for(source: &str, store: &Arc<Store>, dir: &std::path::Path) -> Agent {
+    agent_from(source, store, in_folder(dir))
+}
+
+fn agent_with(store: &Arc<Store>, context: ToolContext) -> Agent {
+    agent_from("cli", store, context)
+}
+
+fn agent_from(source: &str, store: &Arc<Store>, context: ToolContext) -> Agent {
     Agent::new(
         ScriptedProvider::scripted(vec![text_response("ok")]),
         Arc::new(regent_tools::core_catalog()),
         Arc::clone(store),
-        in_folder(dir),
+        context,
         "system",
         AgentConfig {
             source: source.into(),

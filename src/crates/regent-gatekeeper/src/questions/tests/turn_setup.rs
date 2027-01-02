@@ -162,6 +162,6 @@ fn the_superpowers_question_is_asked_and_the_set_is_version_three() {
         // This text is what the model is asked and what labels are fitted
         // against: no holes in it (version 2 had a run of nine spaces).
         assert!(!instructions.contains("  "), "{instructions:?}");
-        assert!(set.version.starts_with("turn_setup@4"), "{}", set.version);
+        assert!(set.version.starts_with("turn_setup@5"), "{}", set.version);
     }
 }

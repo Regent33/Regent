@@ -15,6 +15,7 @@ mod nested;
 mod persistence;
 mod persistence_r2;
 mod processes;
+mod programs;
 mod rea_probe;
 mod reads;
 mod rights;

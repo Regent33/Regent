@@ -7,6 +7,7 @@ export const toolNames = {
   file_edit: 'Edit',
   apply_patch: 'Edit',
   glob: 'Find files',
+  code_map: 'Map of the code',
   search_files: 'Search files',
   ls: 'Look in a folder',
   web_search: 'Web search',

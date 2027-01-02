@@ -6,6 +6,7 @@ use super::acl::{self, Grants};
 use super::apart::Of;
 use super::desktop::Desktop;
 use super::job::Job;
+use super::programs::{A_SERVER, Programs, Work};
 use super::spec::{
     BUILDS, JobLimits, LOCAL, PYTHON, PYTHON_FIRST, ROAMING, command_line, env_block, fresh_seed,
     sandbox_env, synthetic_sid, tool_cache,
@@ -41,6 +42,8 @@ pub struct Restricted {
     desktop: Desktop,
     /// The owner's SID and this sandbox's own, for its jobserver.
     names: (String, String),
+    /// Those in the folders it may write to, which keep their rights.
+    programs: Vec<Arc<Programs>>,
     /// Revoked on drop, after the token is gone.
     _grants: Grants,
 }
@@ -109,6 +112,8 @@ impl Restricted {
             home,
         )
         .map_err(unavailable("grant its folders"))?;
+        let yours = policy.writable().iter().filter(|w| *w != tmp);
+        let programs = yours.filter_map(|folder| Programs::of(folder)).collect();
         // One that can't be closed is no reason to have no sandbox.
         if let Err(error) = apart::close_low(policy.low()) {
             tracing::warn!(%error, "sandbox: LocalLow stays open to commands");
@@ -131,6 +136,7 @@ impl Restricted {
             listable,
             desktop: Desktop::new(&user, &own_text).map_err(unavailable("make its desktop"))?,
             names: (user, own_text),
+            programs,
             _grants: grants,
         })
     }
@@ -185,6 +191,7 @@ impl Wrap for Restricted {
         // cmd.exe refuses a `\\?\` working directory.
         let cwd = PathBuf::from(paths::normalize(&cwd.to_string_lossy()));
         let line = command_line(&self.cmd_exe, cmd);
+        let work = Work::begins(&self.programs);
         // Declared first so it drops last: the tree is dead before the restore.
         let (protect, notice) = protect::begin(&self.regent_home, &self.workspace, &self.protected)
             .map_err(SandboxError::Refused)?;
@@ -200,8 +207,15 @@ impl Wrap for Restricted {
             desktop,
         )?;
         let _guard = KillOnDrop(job.clone());
-        let mut out = tokio::task::spawn_blocking(move || spawn::wait(child, &job, timeout))
-            .await
+        let mut end = tokio::task::spawn_blocking(move || spawn::wait(child, &job, timeout));
+        let out = tokio::select! {
+            out = &mut end => out,
+            () = tokio::time::sleep(A_SERVER) => {
+                drop(work);
+                end.await
+            }
+        };
+        let mut out = out
             .map_err(|e| SandboxError::Channel(format!("the wait thread failed: {e}")))?
             .map_err(SandboxError::from)?;
         out.stderr

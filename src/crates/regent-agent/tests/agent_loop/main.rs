@@ -9,6 +9,7 @@ mod commands;
 mod constitution;
 mod context_notes;
 mod context_notes_moves;
+mod day_limit;
 mod early_steps;
 mod early_tools;
 mod goes_on;

@@ -17,7 +17,9 @@ pub use application::evals;
 pub use application::orchestrators::{GraphMemory, MemoryEdge, MemoryGraph, MemoryNode};
 pub use application::retrieve::ShadowRecall;
 pub use application::staging::ENTRY_KIND;
-pub use domain::entities::{AddOutcome, Kept, MemoryTarget, Provenance, Recalled};
+pub use domain::entities::{
+    AddOutcome, Kept, MemoryTarget, PROJECT_KIND, Provenance, Recalled, Shelf,
+};
 pub use domain::errors::GraphError;
 pub use domain::policy;
 

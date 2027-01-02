@@ -153,6 +153,7 @@ async fn words_that_went_on_leave_nothing_of_the_earlier_answer() {
 async fn the_same_words_ask_again_when_anything_else_changed() {
     let mut c = call(vec![says("Early."), says("With the note.")], false);
     assert!(c.agent.head_start("Hello there", nobody()).await);
+    tokio::task::yield_now().await;
     let notes = c.agent.context_notes();
     notes.push_once("k", regent_agent::ContextNotes::NEXT, "It is late.".into());
     let reply = c.agent.run_turn("Hello there").await;

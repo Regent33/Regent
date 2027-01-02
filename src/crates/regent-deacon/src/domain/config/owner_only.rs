@@ -108,6 +108,10 @@ pub fn owner_only_changes(old: &DeaconConfig, new: &DeaconConfig) -> Vec<String>
         "limits.max_turn_tokens",
         old.limits.max_turn_tokens != new.limits.max_turn_tokens,
     );
+    flag(
+        "limits.dollars_a_day",
+        old.limits.dollars_a_day != new.limits.dollars_a_day,
+    );
     // Where state is sent, on what key, and whether consent was given.
     flag("gatekeeper", old.gatekeeper != new.gatekeeper);
     // Where commands run: the agent may not unsandbox or widen itself.

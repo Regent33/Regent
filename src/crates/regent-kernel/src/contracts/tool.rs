@@ -24,6 +24,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "read_file",
     "glob",
     "search_files",
+    "code_map",
     "ls",
     "web_search",
     "web_fetch",

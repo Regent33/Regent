@@ -17,9 +17,13 @@ says "this computer still works without them" "^5" ps '$PSVersionTable.PSVersion
 # WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: a program with administrator rights
 # ignores it since WebView2 150 (MicrosoftEdge/WebView2Feedback#5640).
 ps '[Microsoft.Win32.Registry]::SetValue("HKEY_LOCAL_MACHINE\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments","*","--remote-debugging-port=9222")'
-# What a person would see, and what runs, when a window can't be looked into.
+# What a person would see.
+screen() { # name of the picture
+  PICTURE="$(pic "$1")" ps 'Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save($env:PICTURE)'
+}
+# The same, and what runs, when a window can't be looked into.
 stuck() { # name
-  STUCK="$(pic "$1-stuck")" ps 'Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save($env:STUCK); Get-CimInstance Win32_Process | ? { $_.Name -match "regent|webview2|uninstall" } | % { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" } | % { $_.Substring(0,[Math]::Min(300,$_.Length)) }; "still there:"; (Get-ChildItem "$env:LOCALAPPDATA\Programs\Regent" -Recurse -File).FullName; "running from there:"; Get-Process | ? { $_.Path -like "*Programs\Regent*" -or $_.Modules.FileName -like "*Programs\Regent*" } | % { "$($_.Id) $($_.Name)" }' > "$out/$1-stuck.txt" 2>&1
+  screen "$1-stuck"; ps 'Get-CimInstance Win32_Process | ? { $_.Name -match "regent|webview2|uninstall" } | % { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" } | % { $_.Substring(0,[Math]::Min(300,$_.Length)) }; "still there:"; (Get-ChildItem "$env:LOCALAPPDATA\Programs\Regent" -Recurse -File).FullName; "running from there:"; Get-Process | ? { $_.Path -like "*Programs\Regent*" -or $_.Modules.FileName -like "*Programs\Regent*" } | % { "$($_.Id) $($_.Name)" }' > "$out/$1-stuck.txt" 2>&1
 }
 
 install() { # name for the pictures, what the first button says, a folder of his own
@@ -49,7 +53,8 @@ named "$theirs/regent-voice-server.exe"
 # 1. A computer that never had Regent.
 install new "Set up Regent"
 screens click "Open Regent"; sleep 12
-screens shot "$(pic new-5-app)" say > "$out/new-app-says.txt" && ok "new: the App opens" || no "new: the App doesn't open"
+says "new: the App opens, and his window answers" "^True" ps '$a=@(Get-Process Regent -EA 0 | ? { $_.MainWindowHandle -ne 0 }); [string]($a.Count -eq 1 -and $a[0].Responding)'
+screen new-5-app
 ps 'Stop-Process -Name Regent,regent-desktop -Force -EA 0'; sleep 3
 pretend; works "$dir/bin" new
 says "new: a new terminal knows regent" "$version" ps '$env:Path=[Environment]::GetEnvironmentVariable("Path","Machine")+";"+[Environment]::GetEnvironmentVariable("Path","User"); regent --version'

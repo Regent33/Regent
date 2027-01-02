@@ -43,3 +43,21 @@ fn the_engine_leaves_as_soon_as_its_last_customer_does() {
         "one question is no reason to download a model"
     );
 }
+
+/// Setup asks this as administrator: a home made then would belong to them.
+#[test]
+fn the_version_is_told_without_touching_the_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let told = std::process::Command::new(env!("CARGO_BIN_EXE_regent-deacon"))
+        .arg("--version")
+        .env("REGENT_HOME", &home)
+        .output()
+        .unwrap();
+    let said = String::from_utf8(told.stdout).unwrap();
+    assert_eq!(
+        said.trim(),
+        concat!("regent-deacon ", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(told.status.success() && !home.exists());
+}

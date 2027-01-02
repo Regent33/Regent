@@ -39,13 +39,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-/// How long a session's sandbox is kept after its last command. On Windows a
-/// program in the folder starts with the sandbox's low rights while it is held,
-/// also when the owner starts it, and then it can't save its settings
-/// (measured 2027-01-01; it was half an hour). Taking the folder again costs
-/// about 0.1 ms a file. Elsewhere nothing of the owner's is held, and with the
-/// sandbox its home goes: every package was fetched again.
-pub const IDLE_RELEASE: Duration = Duration::from_secs(if cfg!(windows) { 60 } else { 30 * 60 });
+/// How long a session's sandbox is kept after its last command. Taking the
+/// folder again costs up to a millisecond a file on Windows, under a virus
+/// scanner: 40 s in a project of 40,000 files. For a day it was let go after a
+/// minute, because programs in it ran with low rights; they don't any more
+/// (ADR-071). With the sandbox its home goes: every package was fetched again.
+pub const IDLE_RELEASE: Duration = Duration::from_secs(30 * 60);
 /// A virtual machine touches nothing of the owner's and takes longer to start.
 pub const IDLE_RELEASE_VM: Duration = Duration::from_secs(30 * 60);
 

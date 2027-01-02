@@ -62,12 +62,59 @@ fn detect_precedence_and_basename() {
     assert_eq!(detect_build_tool(&owned(&["NotCargo.toml"])), None);
 }
 
+/// The line a folder with these files is checked with.
+fn line(files: &[&str], manifest: &'static str) -> Option<String> {
+    let lane = lane_for(&owned(files), &|_| manifest.to_owned());
+    lane.map(|lane| format!("{} {}", lane.program, lane.args).trim().to_owned())
+}
+
 #[test]
-fn verify_commands() {
-    assert_eq!(BuildTool::Cargo.verify_command(), &["cargo", "test"]);
-    assert_eq!(BuildTool::Npm.verify_command(), &["npm", "test"]);
-    assert_eq!(BuildTool::Make.verify_command(), &["make", "test"]);
-    assert_eq!(BuildTool::Pytest.verify_command(), &["pytest"]);
+fn every_kind_of_project_is_checked_its_own_way() {
+    let tests = r#"{"scripts":{"test":"x"}}"#;
+    for (files, command) in [
+        (&["Cargo.toml"][..], "cargo test"),
+        (&["package.json"], "npm test"),
+        (&["package.json", "pnpm-lock.yaml"], "pnpm run test"),
+        (&["package.json", "yarn.lock"], "yarn run test"),
+        (&["package.json", "bun.lock"], "bun run test"),
+        (&["deno.json"], "deno test"),
+        (&["go.mod", "go.sum"], "go test ./..."),
+        (&["pyproject.toml"], "pytest"),
+        (&["pyproject.toml", "uv.lock"], "uv run pytest"),
+        (&["Shop.sln", "README.md"], "dotnet test"),
+        (&["pom.xml"], "mvn -q test"),
+        (&["build.gradle.kts"], "gradle test"),
+        (&["mix.exs"], "mix test"),
+        (&["pubspec.yaml"], "dart test"),
+        (&["composer.json"], "composer test"),
+        (&["Gemfile", ".rspec", "Rakefile"], "bundle exec rspec"),
+        (&["Makefile"], "make test"),
+    ] {
+        assert_eq!(line(files, tests).as_deref(), Some(command), "{files:?}");
+    }
+    let gradle = line(&["build.gradle", "gradlew"], "").unwrap();
+    assert!(
+        gradle.contains("gradlew") && gradle.ends_with(" test"),
+        "{gradle}"
+    );
+    let flutter = "dependencies:\n  flutter:\n    sdk: flutter\n";
+    assert_eq!(line(&["pubspec.yaml"], flutter).unwrap(), "flutter test");
+}
+
+/// A `package.json` that only holds a formatter stood in front of the tests.
+#[test]
+fn what_has_nothing_to_check_makes_room_for_what_has() {
+    let no_scripts = r#"{"devDependencies":{"prettier":"3"}}"#;
+    assert_eq!(
+        line(&["package.json", "go.mod"], no_scripts).unwrap(),
+        "go test ./..."
+    );
+    assert_eq!(
+        line(&["package.json", "pyproject.toml"], no_scripts).unwrap(),
+        "pytest"
+    );
+    assert_eq!(line(&["package.json"], no_scripts), None);
+    assert_eq!(line(&["composer.json"], no_scripts), None);
 }
 
 #[test]

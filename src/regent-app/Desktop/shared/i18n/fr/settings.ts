@@ -1,5 +1,6 @@
 import { appearance } from './appearance';
 import { about } from './about';
+import { advanced } from './advanced';
 import { agentSettings } from './agentSettings';
 import { apiKeys } from './apiKeys';
 import { mcp } from './mcp';
@@ -162,22 +163,7 @@ export const settings = {
       remove: 'Retirer',
       keyLabel: 'Clé',
     },
-    advanced: {
-      title: 'Avancé',
-      apply: 'Appliquer',
-      noLimit: 'Sans limite',
-      description: 'Regent fonctionne bien sans rien changer ici.',
-      keepLabel: 'Ce qu’il garde en tête d’une discussion',
-      keepHint: 'En tokens : 1 000 tokens font environ 750 mots anglais. Plus coûte plus à chaque message.',
-      sumLabel: 'Quand résumer les anciens messages',
-      sumHint: 'À quel point ce doit être rempli. 0,85 veut dire 85 pour cent.',
-      spareLabel: 'Messages récents jamais résumés',
-      spareHint: 'Il garde toujours ceux-là mot pour mot.',
-      mostLabel: 'Ce qu’un message peut consommer au plus',
-      mostHint: 'En tokens, outils et agents compris. Laissez vide pour ne pas fixer de limite.',
-      tickLabel: 'À quelle fréquence il regarde si une tâche est due',
-      tickHint: 'En secondes.',
-    },
+    advanced,
     chat: {
       title: 'Discussion',
       description: 'Ce que fait un message pendant que Regent travaille, si vous voyez sa réflexion, et vos anciennes discussions d’autres applis.',

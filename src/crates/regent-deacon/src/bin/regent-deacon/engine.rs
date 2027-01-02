@@ -90,6 +90,7 @@ pub(crate) async fn build(
     sessions.set_side_models(&cfg.model);
     sessions.set_gateway_model(cfg.gateway.own_model());
     sessions.set_thinking(&cfg);
+    sessions.set_limits(&cfg);
 
     // Admin context for the in-process `regent` tool: the agent runs its own
     // commands through this same dispatcher surface (no second deacon, no store

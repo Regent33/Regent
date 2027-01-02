@@ -42,7 +42,11 @@ mod lockfile;
 #[cfg(windows)]
 mod own_rights;
 #[cfg(windows)]
+mod program_files;
+#[cfg(windows)]
 mod program_parts;
+#[cfg(windows)]
+mod programs;
 #[cfg(windows)]
 mod protect;
 #[cfg(windows)]
@@ -89,6 +93,8 @@ mod vm_socket;
 mod vm_vhd;
 #[cfg(windows)]
 mod walk;
+#[cfg(windows)]
+mod watch;
 
 #[cfg(windows)]
 pub use restricted::Restricted;
