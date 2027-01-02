@@ -1,5 +1,6 @@
 import { appearance } from './appearance';
 import { about } from './about';
+import { advanced } from './advanced';
 import { agentSettings } from './agentSettings';
 import { apiKeys } from './apiKeys';
 import { mcp } from './mcp';
@@ -162,22 +163,7 @@ export const settings = {
       remove: 'Убрать',
       keyLabel: 'Ключ',
     },
-    advanced: {
-      title: 'Дополнительно',
-      apply: 'Применить',
-      noLimit: 'Без предела',
-      description: 'Regent хорошо работает и без изменений здесь.',
-      keepLabel: 'Сколько из чата он держит в уме',
-      keepHint: 'В токенах: 1000 токенов это примерно 750 английских слов. Чем больше, тем дороже каждое сообщение.',
-      sumLabel: 'Когда сжимать старые сообщения',
-      sumHint: 'Насколько всё должно заполниться. 0,85 значит 85 процентов.',
-      spareLabel: 'Последние сообщения, которые не сжимаются',
-      spareHint: 'Столько он всегда помнит дословно.',
-      mostLabel: 'Сколько может потратить одно сообщение',
-      mostHint: 'В токенах, вместе с инструментами и агентами. Оставьте пустым, если предела нет.',
-      tickLabel: 'Как часто он проверяет, не пора ли запускать задачи',
-      tickHint: 'В секундах.',
-    },
+    advanced,
     chat: {
       title: 'Чат',
       description: 'Что делает сообщение, пока Regent работает, видно ли, что он думает, и ваши старые чаты из других приложений.',

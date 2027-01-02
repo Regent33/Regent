@@ -63,7 +63,7 @@ fn learn_and_init_still_rewrite() {
     assert!(prompt.starts_with(
         "Write this project's AGENTS.md: the notes a coding agent reads before working here."
     ));
-    assert!(prompt.ends_with("4. Reply with the path and one line on what each section covers."));
+    assert!(prompt.ends_with("5. Reply with the path and one line on what each section covers."));
     let focused = rewrite("  /init  mostly the API crate").unwrap();
     assert!(
         focused.ends_with("The user adds: mostly the API crate"),

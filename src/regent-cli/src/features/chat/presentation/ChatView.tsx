@@ -18,6 +18,7 @@ import { useChat } from "@features/chat/presentation/useChat.ts";
 import { useContextPanel } from "@features/chat/presentation/useContextPanel.tsx";
 import { useExitKey } from "@features/chat/presentation/useExitKey.ts";
 import { useKeep } from "@features/chat/presentation/useKeep.tsx";
+import { callsOwn, useOwnCommands } from "@features/chat/presentation/useOwnCommands.ts";
 import { type Setting, useSetting } from "@features/chat/presentation/useSetting.ts";
 import { useWaiting } from "@features/chat/presentation/useWaiting.ts";
 import { useLiveJobs } from "@features/jobs/presentation/useLiveJobs.ts";
@@ -46,7 +47,7 @@ interface ChatViewProps {
   /** The last chats, offered in the welcome of a new one. */
   readonly recent: readonly GoOn[];
   readonly branch: string;
-  /** What to say on top when another chat in this window said welcome already. */
+  /** What to say on top when a chat in this window said welcome already. */
   readonly again?: string;
   readonly onResume: (sessionId: string) => void;
   /** With what still waited to be sent here. */
@@ -98,11 +99,8 @@ export function ChatView({
     if (cwd !== startedIn) void branchOf(cwd).then(setBranch);
   }, [cwd, startedIn]);
   const keep = useKeep(client, sessionId, state.phase === "idle" && !asked, note);
-
   const approval = state.phase === "approving" ? state.approval : null;
-
-  // Only ONE useInput may be live. A question's card has the keyboard; "Something
-  // else" (or a `text` question) hands it to the input, by question id.
+  // Only ONE useInput may be live: the card's, or the input's for "Something else".
   const [typingFor, setTypingFor] = useState<string | null>(null);
   const cardHasKeyboard =
     pendingQuestion !== null &&
@@ -111,15 +109,13 @@ export function ChatView({
 
   const handleSubmit = (text: string) => {
     const trimmed = text.trim();
-    // Slash commands and `regent …` typed in chat run as commands, never sent
-    // to the model. `/<cmd>` and `regent <cmd>` route to the same handler.
+    // `/<cmd>` and `regent <cmd>` are commands, never sent to the model.
     if (trimmed.startsWith("/")) return command(trimmed.slice(1));
     const regent = /^regent\s+(.+)/i.exec(trimmed);
     if (regent) return command(regent[1] ?? "");
     if (pendingQuestion) return answerQuestion({ kind: "text", text: trimmed });
     if (approval) {
-      // Words that are neither yes nor no travel along: why not, or the answer
-      // to a question that came as text.
+      // Words that are neither yes nor no travel along.
       const yes = affirmative(trimmed);
       return respond(yes === true, yes === undefined ? trimmed : undefined);
     }
@@ -132,19 +128,22 @@ export function ChatView({
     deliver(trimmed);
   };
 
+  const own = useOwnCommands(client, sessionId, state.entries.length);
   const command = (line: string) =>
-    /^\s*(?:regent\s+)?mcp(?:\s|$)/i.test(line)
-      ? mcp.run(line, state.phase === "idle" && !pendingQuestion)
-      : runCommand(line, {
-          ...chat,
-          ...{ port, cwd, home, look, exit, deliver, queue, moveTo, setLook },
-          resume: resume.run,
-          context,
-          startNew: () => {
-            if (state.phase !== "idle") stop();
-            onNew(waiting.takeAll());
-          },
-        });
+    callsOwn(line, own)
+      ? deliver(`/${line}`)
+      : /^\s*(?:regent\s+)?mcp(?:\s|$)/i.test(line)
+        ? mcp.run(line, state.phase === "idle" && !pendingQuestion)
+        : runCommand(line, {
+            ...chat,
+            ...{ port, cwd, home, look, exit, deliver, queue, moveTo, setLook },
+            resume: resume.run,
+            context,
+            startNew: () => {
+              if (state.phase !== "idle") stop();
+              onNew(waiting.takeAll());
+            },
+          });
 
   const refs = useCallback((typed: string) => refChoices(typed, cwd, home), [cwd, home]);
   const leaving = useExitKey(exit);
@@ -240,6 +239,7 @@ export function ChatView({
           takeBack={waiting.takeBack}
           onSubmit={handleSubmit}
           refs={refs}
+          own={own}
           onStop={state.phase === "idle" || stopping ? undefined : stop}
           onLeave={leaving.press}
         />

@@ -33,6 +33,7 @@ mod live_turn;
 mod memory_queries;
 mod outside;
 mod own_cards;
+mod own_commands;
 mod prefetch;
 mod profile_estimate;
 mod prompt_lines;
@@ -82,8 +83,7 @@ pub(super) fn now_epoch() -> u64 {
     regent_store::now_epoch() as u64
 }
 
-/// How long a session must sit untouched before its tail is learned from: a
-/// pause mid-conversation isn't the end, walking away is.
+/// How long a chat must sit untouched before its tail is learned from.
 pub(super) const IDLE_REVIEW_AFTER_SECS: u64 = 10 * 60;
 
 pub struct SessionManager {

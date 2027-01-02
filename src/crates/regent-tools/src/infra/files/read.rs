@@ -3,6 +3,7 @@
 use super::under;
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
+use crate::infra::project::rules_on_the_way;
 use crate::infra::search::Here;
 use async_trait::async_trait;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
@@ -89,6 +90,9 @@ impl ToolExecutor for ReadFileTool {
                 end + 1
             )
             .into();
+        }
+        if let Some(rules) = rules_on_the_way(&resolved, ctx) {
+            about["rules"] = rules.into();
         }
         Ok(under(&about, &content))
     }

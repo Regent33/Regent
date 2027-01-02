@@ -132,8 +132,7 @@ pub struct MomGroupConfig {
     pub max_proposers: usize,
 }
 
-/// Spend/rate limits (W2.4). Currently just a per-turn token ceiling; the
-/// inbound rate limiter (Layer A) will slot in here later.
+/// Spend limits (W2.4): for one message, and for a day.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LimitsConfig {
@@ -141,6 +140,10 @@ pub struct LimitsConfig {
     /// the turn's model calls). Absent/`null` (default) = no ceiling. Bounds the
     /// cost of a single message; maps to `AgentConfig::max_turn_tokens`.
     pub max_turn_tokens: Option<u32>,
+    /// What everything Regent does in a day may cost, in dollars. Absent/`null`
+    /// (default) = no limit. Only what a provider tells the price of counts, as
+    /// OpenRouter does.
+    pub dollars_a_day: Option<f64>,
 }
 
 /// The constitutional values layer (character + hard boundaries, shipped in

@@ -77,6 +77,19 @@ jobs:
       - name: Test
         run: cargo test -p regent-gatekeeper -p regent-tools --no-fail-fast
 
+  # Most people run Regent on Windows, and its engine was only tried on Linux.
+  rust-windows-engine:
+    name: rust (windows) — engine
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - name: Test
+        run: cargo test -p regent-store -p regent-graph -p regent-code -p regent-agent -p regent-deacon --no-fail-fast
+
   # The Linux sandbox tier's live probes (Part H, Task 3), ignored elsewhere
   # because they need bubblewrap. Ubuntu 24.04's AppArmor keeps unprivileged
   # user namespaces from bwrap until told otherwise. They run twice: with

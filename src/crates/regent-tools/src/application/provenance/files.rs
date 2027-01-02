@@ -25,10 +25,13 @@ pub(super) fn by_file(
     let here = path("cwd").unwrap_or_else(|| ctx.cwd.clone());
     match tool {
         "read_file" => stored(&path("path")?),
-        "ls" | "glob" | "search_files" => {
+        "ls" | "glob" | "search_files" | "code_map" => {
             let start = path("path").unwrap_or_else(|| ctx.cwd.clone());
             // A list has names only, and theirs are looked up in a search.
-            let names = if tool == "search_files" { LOOKED_UP } else { 0 };
+            let names = match tool {
+                "search_files" | "code_map" => LOOKED_UP,
+                _ => 0,
+            };
             stored(&start).or_else(|| shown(result, &ctx.cwd, names))
         }
         "terminal" => {

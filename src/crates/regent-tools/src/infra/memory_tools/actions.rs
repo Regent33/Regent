@@ -27,12 +27,13 @@ pub(crate) fn run_memory_action(graph: &GraphMemory, args: &Value, external: boo
     // A missing target and a missing payload are named together, so one
     // retry fixes both (`{"action":"add"}` used to name only the target).
     let payload = missing_payload(action, content, old_text);
-    let target = match (target.map(MemoryTarget::parse), payload) {
+    let target = match (target.map(|target| shelf_of(target, args)), payload) {
         (Some(Ok(target)), None) => target,
         (Some(Ok(_)), Some(payload)) => return tool_error_json(payload),
         (Some(Err(error)), _) => return tool_error_json(error.to_string()),
         (None, payload) => {
-            let no_target = format!("this {action} call had no `target`: use 'memory' or 'user'");
+            let no_target =
+                format!("this {action} call had no `target`: use 'memory', 'user' or 'project'");
             return tool_error_json(match payload {
                 Some(payload) => format!("{no_target}; and {payload}"),
                 None => format!("{no_target} and call again"),
@@ -44,10 +45,14 @@ pub(crate) fn run_memory_action(graph: &GraphMemory, args: &Value, external: boo
         // External sessions may only PROPOSE additions (staged for the owner
         // to approve via `memory.pending`/`memory.approve`); edits to what is
         // already trusted memory are refused outright.
+        let staged = target.kind();
         return match (action, content) {
+            (_, _) if staged == regent_graph::PROJECT_KIND => {
+                tool_error_json("the notes of a project are kept by its owner's own sessions")
+            }
             ("add", Some(content)) => match graph.stage_write(
                 regent_graph::ENTRY_KIND,
-                target.kind(),
+                staged,
                 content,
                 Provenance::AgentInferred,
                 None,
@@ -71,10 +76,19 @@ pub(crate) fn run_memory_action(graph: &GraphMemory, args: &Value, external: boo
     perform(graph, target, action, content, old_text)
 }
 
+/// Where the call wants its entry. Which project is never the model's to say:
+/// the tool writes it into `folder` (`in_its_project`).
+pub(crate) fn shelf_of<'a>(target: &str, args: &'a Value) -> Result<Shelf<'a>, GraphError> {
+    match (target, args["folder"].as_str()) {
+        (regent_graph::PROJECT_KIND, Some(folder)) => Ok(Shelf::of_project(folder)),
+        _ => MemoryTarget::parse(target).map(Shelf::from),
+    }
+}
+
 /// The write a complete local call asks for, as the tool's reply.
 fn perform(
     graph: &GraphMemory,
-    target: MemoryTarget,
+    target: Shelf<'_>,
     action: &str,
     content: Option<&str>,
     old_text: Option<&str>,
@@ -154,7 +168,7 @@ fn missing_payload(action: &str, content: Option<&str>, old_text: Option<&str>) 
 /// a call carrying both tries `old_text` when `content` matches nothing.
 fn remove(
     graph: &GraphMemory,
-    target: MemoryTarget,
+    target: Shelf<'_>,
     content: Option<&str>,
     old_text: Option<&str>,
 ) -> Result<String, GraphError> {

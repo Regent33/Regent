@@ -1,5 +1,33 @@
 # Changelog
 
+## 2027-01-02 — Regent knows your project
+
+- **Rules from the top down** (ADR-069). `AGENTS.md` or `CLAUDE.md` of the whole repository and of each part, and `REGENT.md` or
+  `.regent/REGENT.md` for Regent alone. Before, he read only what lay in the folder he was started in.
+- **Your project's own commands.** `.regent/commands/deploy.md` is `/deploy` in the App and the terminal, and a skill in
+  `.regent/skills` is one too. Those in `.claude` and `.agents` work as well. How.
+- **A map of the code** (ADR-070). `code_map` shows what a project declares, who uses it, how two parts hang together and how far a
+  change goes, always as the files are at that moment. All of Regent, 4,565 files, fits into about 1,100 tokens.
+- **Notes for each project.** What the next session has to know, 2,000 letters at most, only in that project. `/memory` shows them.
+- **He finds the tests by himself** in 15 kinds of projects, also where one repository holds several.
+- **A day can have a price limit:** Settings, Advanced, or `regent config set limits.dollars_a_day 5`. It covers everything,
+  agents and jobs too. It counts what the provider says a call costs; OpenRouter says it, some others don't.
+- **Regent works on GitHub:** `uses: Regent33/Regent@main` in a workflow. Write `@regent` under an issue, get a pull request.
+  How, and how to stay safe.
+- **A build that the Windows sandbox stops is recognized with `2>&1` too.** Regent then asks you whether it may run outside; before, it
+  counted as a failed test. The engine's tests run on Windows at GitHub from now on, and that is how it came out.
+- **What he builds for people got its own rules:** what the program works out is shown where you look for it, messages say what to do,
+  the cursor is where the next step is. They come from the blind comparison, where Claude Code was better at that.
+
+## 2027-01-02 — The App's first start no longer says "Not responding"
+
+- **The window answers from the first moment.** At start the page asks for the voice, and that call ran on the window's own
+  thread. Windows programs start one at a time within a program, and the engine was starting just then, held by the virus
+  scanner that looks at every new program once. So the window stood still for 13 to 14 seconds after each install or update
+  (measured 4 times out of 4 with McAfee). Now: 0, three times out of three. The same went for the start of every call.
+- **Setup lets the scanner look ahead of time.** When it is done it runs the engine, the App and the terminal program once, in
+  the background, with `--version`. Without that the first `regent` in a terminal took 27 seconds here, and the second 0.03.
+
 ## 2027-01-02 — Setup on Windows works for everybody
 
 - **McAfee stopped Setup, and now there is nothing to stop.** It took the script that put the files in place for an attack. Setup

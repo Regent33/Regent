@@ -6,6 +6,7 @@ export const toolAbout = {
   file_edit: 'Ändert eine Stelle in einer Datei.',
   apply_patch: 'Ändert mehrere Dateien auf einmal.',
   glob: 'Findet Dateien nach ihrem Namen.',
+  code_map: 'Zeigt, was der Code enthält, wo es steht und wer es benutzt.',
   search_files: 'Findet Wörter in Dateien.',
   ls: 'Zeigt, was in einem Ordner liegt.',
   web_search: 'Sucht im Web und nennt die Quellen.',

@@ -2,7 +2,7 @@
 //! ingestion, linking, episode capture, and TTL purge. Bounded-store and
 //! retrieval use cases extend this type from their own modules.
 
-use crate::domain::entities::{MemoryTarget, Provenance};
+use crate::domain::entities::{PROJECT_KIND, Provenance, Shelf};
 use crate::domain::errors::GraphError;
 use crate::domain::policy;
 use regent_kernel::EmbeddingProvider;
@@ -12,6 +12,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 pub use super::views::{MemoryEdge, MemoryGraph, MemoryNode};
 
 /// Default TTL re-applied on `unpin` (90 days), making the node purge-eligible again.
+/// What one project's notes may take in a prompt, some 600 tokens.
+pub const PROJECT_BYTES: usize = 2_000;
 const DEFAULT_NODE_TTL_SECS: f64 = 90.0 * 24.0 * 3600.0;
 
 pub struct GraphMemory {
@@ -82,10 +84,11 @@ impl GraphMemory {
             .clone()
     }
 
-    pub(crate) fn budget(&self, target: MemoryTarget) -> usize {
-        match target {
-            MemoryTarget::Memory => self.memory_budget,
-            MemoryTarget::User => self.user_budget,
+    pub(crate) fn budget(&self, shelf: Shelf<'_>) -> usize {
+        match shelf.kind {
+            PROJECT_KIND => PROJECT_BYTES,
+            "user" => self.user_budget,
+            _ => self.memory_budget,
         }
     }
 
@@ -125,7 +128,7 @@ impl GraphMemory {
             Ok(node.id)
         } else {
             // Idempotent ingestion: hand back the existing node's id.
-            self.find_by_hash(&node.content_hash)
+            self.find_by_hash(kind, &node.content_hash)
         }
     }
 
@@ -192,29 +195,12 @@ impl GraphMemory {
         }
     }
 
-    fn find_by_hash(&self, hash: &str) -> Result<String, GraphError> {
-        // Hash collisions across kinds are prevented by hashing kind+name+content.
-        for kind in [
-            "memory",
-            "user",
-            "entity",
-            "fact",
-            "episode",
-            "intent",
-            "constitution",
-        ] {
-            if let Some(node) = self
-                .store
-                .nodes_by_kind(kind)?
-                .into_iter()
-                .find(|n| n.content_hash == hash)
-            {
-                return Ok(node.id);
-            }
-        }
-        Err(GraphError::Rejected(
-            "duplicate node vanished during lookup".into(),
-        ))
+    fn find_by_hash(&self, kind: &str, hash: &str) -> Result<String, GraphError> {
+        let same = self.store.nodes_by_kind(kind)?.into_iter();
+        let found = same.map(|n| (n.content_hash, n.id)).find(|n| n.0 == hash);
+        found
+            .map(|(_, id)| id)
+            .ok_or_else(|| GraphError::Rejected("duplicate node vanished during lookup".into()))
     }
 }
 

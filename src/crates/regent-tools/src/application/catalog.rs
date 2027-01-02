@@ -231,7 +231,7 @@ impl ToolCatalog {
 const PERMISSION_RULE: &str = "a permission rule requires approval";
 
 /// Tools whose result is a file's own text, shown unmasked (see `dispatch`).
-const SHOWS_FILE_CONTENTS: &[&str] = &["read_file", "search_files"];
+const SHOWS_FILE_CONTENTS: &[&str] = &["read_file", "search_files", "code_map"];
 
 mod own_apps;
 mod readonly;

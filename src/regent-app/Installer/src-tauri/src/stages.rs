@@ -42,6 +42,8 @@ pub(crate) async fn run_stages(app: &AppHandle, options: &InstallOptions) -> Res
         crate::place::moved(app, &old, Path::new(&options.install_dir));
     }
     stage(app, "wire", "done");
+    #[cfg(windows)]
+    crate::running::once(Path::new(&options.install_dir));
 
     Ok(())
 }

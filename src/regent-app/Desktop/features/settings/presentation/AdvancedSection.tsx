@@ -16,6 +16,7 @@ export function AdvancedSection() {
     ['context.trigger_fraction', s.sumLabel, s.sumHint, { kind: 'number', min: 0.1, max: 1, step: 0.05 }],
     ['context.protect_last_n', s.spareLabel, s.spareHint, { kind: 'number', min: 0, step: 1 }],
     ['limits.max_turn_tokens', s.mostLabel, s.mostHint, { kind: 'number', min: 1, step: 1000, none: s.noLimit }],
+    ['limits.dollars_a_day', s.dayLabel, s.dayHint, { kind: 'number', min: 0, step: 1, none: s.noLimit }],
     ['cron.tick_interval_secs', s.tickLabel, s.tickHint, { kind: 'number', min: 1, step: 1 }],
   ];
 

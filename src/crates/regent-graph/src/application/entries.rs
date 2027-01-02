@@ -4,7 +4,7 @@
 //! replace/remove, exact duplicates are a friendly no-op.
 
 use crate::application::orchestrators::GraphMemory;
-use crate::domain::entities::{AddOutcome, Kept, MemoryTarget, Provenance};
+use crate::domain::entities::{AddOutcome, Kept, MemoryTarget, PROJECT_KIND, Provenance, Shelf};
 use crate::domain::errors::GraphError;
 use crate::domain::policy;
 
@@ -27,8 +27,13 @@ impl BlockMetrics {
 }
 
 impl GraphMemory {
-    pub fn add_entry(&self, target: MemoryTarget, content: &str) -> Result<AddOutcome, GraphError> {
-        policy::validate_entry(target.kind(), content)?;
+    pub fn add_entry<'a>(
+        &self,
+        shelf: impl Into<Shelf<'a>>,
+        content: &str,
+    ) -> Result<AddOutcome, GraphError> {
+        let target = shelf.into();
+        policy::validate_entry(target.kind, content)?;
         let entries = self.entry_nodes(target)?;
         if entries.iter().any(|(_, text)| text == content) {
             return Ok(AddOutcome::Duplicate);
@@ -45,8 +50,8 @@ impl GraphMemory {
             });
         }
         self.add_node(
-            target.kind(),
-            "",
+            target.kind,
+            target.name,
             content,
             Provenance::AgentInferred,
             None,
@@ -58,7 +63,12 @@ impl GraphMemory {
     /// Keeps what the owner said yes to, however full the entries are: those
     /// are in every prompt and have little room. What doesn't fit is kept as a
     /// fact, which is found when it's needed.
-    pub fn keep_entry(&self, target: MemoryTarget, content: &str) -> Result<Kept, GraphError> {
+    pub fn keep_entry<'a>(
+        &self,
+        shelf: impl Into<Shelf<'a>>,
+        content: &str,
+    ) -> Result<Kept, GraphError> {
+        let target = shelf.into();
         match self.add_entry(target, content) {
             Err(GraphError::BudgetExceeded { .. }) => {
                 let name: String = content
@@ -82,13 +92,14 @@ impl GraphMemory {
         }
     }
 
-    pub fn replace_entry(
+    pub fn replace_entry<'a>(
         &self,
-        target: MemoryTarget,
+        shelf: impl Into<Shelf<'a>>,
         old_text: &str,
         content: &str,
     ) -> Result<(), GraphError> {
-        policy::validate_entry(target.kind(), content)?;
+        let target = shelf.into();
+        policy::validate_entry(target.kind, content)?;
         let entries = self.entry_nodes(target)?;
         let (node_id, old_content) = match_one(&entries, old_text)?;
         // `replace` is bound by the budget too: a longer entry can overflow.
@@ -111,27 +122,33 @@ impl GraphMemory {
                 entries: entries.into_iter().map(|(_, text)| text).collect(),
             });
         }
-        let hash = policy::content_hash(target.kind(), "", content);
+        let hash = policy::content_hash(target.kind, target.name, content);
         self.store.update_node_content(&node_id, content, &hash)?;
         Ok(())
     }
 
-    pub fn remove_entry(&self, target: MemoryTarget, old_text: &str) -> Result<(), GraphError> {
+    pub fn remove_entry<'a>(
+        &self,
+        shelf: impl Into<Shelf<'a>>,
+        old_text: &str,
+    ) -> Result<(), GraphError> {
+        let target = shelf.into();
         let entries = self.entry_nodes(target)?;
         let (node_id, _) = match_one(&entries, old_text)?;
         self.store.delete_node(&node_id)?;
         Ok(())
     }
 
-    pub fn entries(&self, target: MemoryTarget) -> Result<Vec<String>, GraphError> {
+    pub fn entries<'a>(&self, shelf: impl Into<Shelf<'a>>) -> Result<Vec<String>, GraphError> {
         Ok(self
-            .entry_nodes(target)?
+            .entry_nodes(shelf.into())?
             .into_iter()
             .map(|(_, text)| text)
             .collect())
     }
 
-    pub fn usage(&self, target: MemoryTarget) -> Result<(usize, usize), GraphError> {
+    pub fn usage<'a>(&self, shelf: impl Into<Shelf<'a>>) -> Result<(usize, usize), GraphError> {
+        let target = shelf.into();
         let used = self
             .entry_nodes(target)?
             .iter()
@@ -153,7 +170,7 @@ impl GraphMemory {
                 let (used, limit) = self.usage(target)?;
                 Ok(BlockMetrics {
                     target,
-                    entries: self.entry_nodes(target)?.len(),
+                    entries: self.entry_nodes(target.into())?.len(),
                     chars: used,
                     limit,
                 })
@@ -170,7 +187,22 @@ impl GraphMemory {
         Ok(format!("{memory}\n\n{user}"))
     }
 
-    fn render_store(&self, target: MemoryTarget, title: &str) -> Result<String, GraphError> {
+    /// What a session in `folder` is given besides: the notes of that project, and
+    /// nothing where there are none. Another project's are never in a prompt.
+    pub fn render_project_notes(&self, folder: &str) -> Result<String, GraphError> {
+        let shelf = Shelf::of_project(folder);
+        if self.entries(shelf)?.is_empty() {
+            return Ok(String::new());
+        }
+        self.render_store(shelf, "THIS PROJECT (what you learned here before)")
+    }
+
+    fn render_store<'a>(
+        &self,
+        shelf: impl Into<Shelf<'a>>,
+        title: &str,
+    ) -> Result<String, GraphError> {
+        let target = shelf.into();
         let entries = self.entries(target)?;
         let (used, limit) = self.usage(target)?;
         let percent = (used * 100).checked_div(limit).unwrap_or(0);
@@ -186,11 +218,12 @@ impl GraphMemory {
     }
 
     /// Entry rows for a target, insertion-ordered, as (node_id, content).
-    fn entry_nodes(&self, target: MemoryTarget) -> Result<Vec<(String, String)>, GraphError> {
+    fn entry_nodes(&self, target: Shelf<'_>) -> Result<Vec<(String, String)>, GraphError> {
         Ok(self
             .store
-            .nodes_by_kind(target.kind())?
+            .nodes_by_kind(target.kind)?
             .into_iter()
+            .filter(|node| target.kind != PROJECT_KIND || node.name == target.name)
             .map(|node| (node.id, node.content))
             .collect())
     }

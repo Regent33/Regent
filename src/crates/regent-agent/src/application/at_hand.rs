@@ -5,13 +5,14 @@
 use regent_tools::ToolCatalog;
 
 /// What most work begins with. `load_tools` brings each of the others.
-const AT_HAND: [&str; 10] = [
+const AT_HAND: [&str; 11] = [
     "read_file",
     "write_file",
     "file_edit",
     "apply_patch",
     "glob",
     "search_files",
+    "code_map",
     "ls",
     "terminal",
     "web_search",

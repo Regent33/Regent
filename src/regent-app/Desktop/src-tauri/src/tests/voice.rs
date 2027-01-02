@@ -74,3 +74,16 @@ fn closing_the_app_ends_the_server_it_started() {
     // Its end of the pipe is closed only once the program is gone.
     std::io::Read::read_to_end(&mut said, &mut Vec::new()).unwrap();
 }
+
+/// A plain command runs on the window's own thread. Programs start one at a
+/// time within a process, so this one waited there for the engine, which the
+/// virus scanner held for seven seconds on a first start: "Not responding".
+#[test]
+fn what_starts_a_program_never_holds_the_window() {
+    let on_the_window: Vec<&str> = include_str!("../voice.rs")
+        .split("#[tauri::command]\n")
+        .skip(1)
+        .filter_map(|rest| rest.split('(').next())
+        .collect();
+    assert_eq!(on_the_window, ["pub fn voice_call_token"]);
+}

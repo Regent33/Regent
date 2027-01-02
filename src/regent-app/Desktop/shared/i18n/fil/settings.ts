@@ -1,5 +1,6 @@
 import { appearance } from './appearance';
 import { about } from './about';
+import { advanced } from './advanced';
 import { agentSettings } from './agentSettings';
 import { apiKeys } from './apiKeys';
 import { mcp } from './mcp';
@@ -162,22 +163,7 @@ export const settings = {
       remove: 'Alisin',
       keyLabel: 'Key',
     },
-    advanced: {
-      title: 'Advanced',
-      apply: 'I-apply',
-      noLimit: 'Walang limit',
-      description: 'Maayos ang takbo ni Regent kahit walang baguhin dito.',
-      keepLabel: 'Gaano karami sa isang chat ang natatandaan niya',
-      keepHint: 'Sa token: ang 1,000 token ay mga 750 salitang Ingles. Mas marami, mas mahal ang bawat mensahe.',
-      sumLabel: 'Kailan ibubuod ang mga lumang mensahe',
-      sumHint: 'Gaano ito kapuno bago iyon. Ang 0.85 ay 85 porsiyento.',
-      spareLabel: 'Pinakabagong mensahe na hindi ibinubuod',
-      spareHint: 'Laging nasa kanya ang mga ito nang salita por salita.',
-      mostLabel: 'Pinakamarami na puwedeng gamitin ng isang mensahe',
-      mostHint: 'Sa token, kasama ang mga tool at agent. Iwanang walang laman kung walang limit.',
-      tickLabel: 'Gaano kadalas siya tumitingin ng job na dapat nang patakbuhin',
-      tickHint: 'Sa segundo.',
-    },
+    advanced,
     chat: {
       title: 'Chat',
       description: 'Ano ang ginagawa ng mensahe habang nagtatrabaho si Regent, kung nakikita mo ang iniisip niya, at ang mga lumang chat mula sa ibang app.',

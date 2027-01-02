@@ -24,6 +24,7 @@ export function useSlashMenu(
   value: string,
   setValue: (next: string) => void,
   focus: () => void,
+  sessionId?: string,
 ): SlashMenuController {
   const [dismissedValue, setDismissedValue] = useState<string | undefined>(undefined);
   const [selected, setSelected] = useState(0);
@@ -31,7 +32,7 @@ export function useSlashMenu(
   const slashMatch = SLASH_MATCH.exec(value);
   const open = slashMatch !== null && value !== dismissedValue;
   const query = (slashMatch?.[1] ?? '').toLowerCase();
-  const commands = useSlashCommands(slashMatch !== null);
+  const commands = useSlashCommands(slashMatch !== null, sessionId);
   // No cap here — the full `commands.list` catalog (~30 entries) is small
   // enough to render in one go; SlashMenu's own max-h + overflow-y-auto
   // handles the scrolling, so truncating here would just hide commands.

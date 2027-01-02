@@ -123,8 +123,10 @@ async fn a_scheduled_job_has_the_tools_of_a_chat_and_a_mark_of_its_own() {
     let has = |name: &str| tools.iter().any(|t| t == name);
     // What a job lacked, and what it must not have: a job of its own whose
     // result nobody would hear, and a question for nobody.
-    // His own mouse and keyboard are there on Windows only, so far.
-    let hands = if cfg!(windows) {
+    // His own mouse and keyboard are there on Windows only, so far, and where
+    // they are switched on, as the App and the terminal do.
+    let switched_on = std::env::var("REGENT_COMPUTER_USE").is_ok_and(|on| on == "1");
+    let hands = if cfg!(windows) && switched_on {
         "computer_use"
     } else {
         "open_url"

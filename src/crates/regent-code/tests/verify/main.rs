@@ -10,6 +10,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod parts;
+
 /// A terminal that answers from a script: the exit code and stderr of a line.
 struct Terminal {
     lines: Mutex<Vec<String>>,

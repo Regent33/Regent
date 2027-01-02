@@ -3,6 +3,7 @@
 
 mod approval;
 mod asking;
+mod folder;
 mod tool_ctx;
 mod unattended;
 
@@ -10,7 +11,6 @@ use super::SessionManager;
 use super::hooks::ApprovalTx;
 use super::lifecycle::SessionKind;
 use crate::domain::errors::DeaconError;
-use crate::domain::ledger::{Ledger, Segment};
 #[cfg(test)]
 use approval::{ConfigGatedApprover, env_auto_approver};
 pub(super) use asking::Asking;
@@ -65,21 +65,6 @@ pub(super) fn register_ask_user_if_askable(
 }
 
 impl SessionManager {
-    /// Which folder the session works in, as the last words of its instructions.
-    /// Whose computer it is not has no business knowing its folders.
-    pub(super) fn tell_the_folder(
-        &self,
-        ledger: &mut Ledger,
-        key: Option<&str>,
-        workspace: Option<&Path>,
-    ) {
-        if key.is_none() {
-            let folder = tool_ctx::resolve_cwd(&self.cwd, workspace);
-            let line = super::prompt_lines::folder_line(&folder);
-            ledger.push(Segment::tier0("folder_line", line));
-        }
-    }
-
     /// A background worker's tool calls are its job's progress (T1).
     pub(super) fn report_steps(
         &self,

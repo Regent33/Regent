@@ -37,18 +37,22 @@ const SHELL: &[char] = &[
 #[must_use]
 pub fn stopped(out: &CommandOutput) -> Option<&'static str> {
     // `Error: spawn EPERM`, `Error: spawnSync C:\...\node.exe EPERM`.
-    let refused = |text: &String| {
-        (text.lines()).any(|line| line.contains("spawn") && line.contains(" EPERM"))
+    let refused = |line: &str| line.contains("spawn") && line.contains(" EPERM");
+    // With `2>&1` all of it is in the first.
+    let said = |what: &dyn Fn(&str) -> bool| {
+        [&out.stdout, &out.stderr]
+            .iter()
+            .any(|text| text.lines().any(what))
     };
     if out.sandbox.is_none() || out.exit_code == Some(0) {
         None
-    } else if out.stderr.contains("failed to create jobserver") {
+    } else if said(&|line| line.contains("failed to create jobserver")) {
         Some("Cargo can't start inside the sandbox on this computer")
-    } else if out.stderr.contains("SEC_E_NO_CREDENTIALS") {
+    } else if said(&|line| line.contains("SEC_E_NO_CREDENTIALS")) {
         Some(
             "Windows gives a program in the sandbox no encrypted connection, so cargo can't download",
         )
-    } else if refused(&out.stdout) || refused(&out.stderr) {
+    } else if said(&refused) {
         Some("one program can't start another and read it inside the sandbox on this computer")
     } else {
         None

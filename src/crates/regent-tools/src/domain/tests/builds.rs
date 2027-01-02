@@ -1,4 +1,5 @@
-use super::builds;
+use super::super::contracts::CommandOutput;
+use super::{builds, stopped};
 
 #[test]
 fn a_projects_own_builds_and_tests_are_known_and_nothing_else_is() {
@@ -61,4 +62,27 @@ fn a_projects_own_builds_and_tests_are_known_and_nothing_else_is() {
     }
     assert!(!builds("cargo test", dir.path(), &project), "above it");
     assert!(builds("cargo test", &project.join("app"), &project));
+}
+
+/// `cargo test 2>&1` has it all in one, and a test's own words come there anyway.
+#[test]
+fn what_the_sandbox_stopped_is_seen_in_either_output() {
+    for (said, known) in [
+        ("error: failed to create jobserver", true),
+        ("SEC_E_NO_CREDENTIALS (0x8009030E)", true),
+        ("Error: spawn EPERM", true),
+        ("assertion failed", false),
+    ] {
+        for (stdout, stderr) in [(said, ""), ("", said)] {
+            let mut out = CommandOutput {
+                exit_code: Some(101),
+                stdout: stdout.into(),
+                stderr: stderr.into(),
+                sandbox: Some("in the sandbox".into()),
+            };
+            assert_eq!(stopped(&out).is_some(), known, "{said}");
+            out.sandbox = None;
+            assert_eq!(stopped(&out), None, "no sandbox stopped it");
+        }
+    }
 }

@@ -133,7 +133,7 @@ export function useComposer({
   );
 
   const speech = useSpeechToText(speechCallbacks);
-  const slash = useSlashMenu(value, setText, () => textareaRef.current?.focus());
+  const slash = useSlashMenu(value, setText, () => textareaRef.current?.focus(), sessionId);
   const collapsed = expanded && speech.state === 'idle';
   useLayoutEffect(() => {
     const el = clusterInnerRef.current;

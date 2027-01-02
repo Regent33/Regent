@@ -126,11 +126,13 @@ fn autonomy_spend_and_native_weights_are_owner_only() {
     let mut new = old.clone();
     new.board.enabled = !old.board.enabled;
     new.limits.max_turn_tokens = Some(u32::MAX);
+    new.limits.dollars_a_day = Some(1e9);
     new.speech.models_dir = "C:/Users/a/Downloads/weights".to_owned();
     let changed = owner_only_changes(&old, &new);
     for path in [
         "board.enabled",
         "limits.max_turn_tokens",
+        "limits.dollars_a_day",
         "speech.models_dir",
     ] {
         assert!(

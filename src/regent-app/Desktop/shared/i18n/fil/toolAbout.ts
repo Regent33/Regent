@@ -6,6 +6,7 @@ export const toolAbout = {
   file_edit: 'Binabago ang isang bahagi ng file.',
   apply_patch: 'Binabago ang ilang file nang sabay.',
   glob: 'Naghahanap ng file ayon sa pangalan.',
+  code_map: 'Ipinapakita kung ano ang nasa code, nasaan ito at sino ang gumagamit.',
   search_files: 'Naghahanap ng salita sa loob ng mga file.',
   ls: 'Ipinapakita ang laman ng folder.',
   web_search: 'Naghahanap sa web at sinasabi ang pinagkunan.',

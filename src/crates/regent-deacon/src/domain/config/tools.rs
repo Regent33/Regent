@@ -189,6 +189,8 @@ impl Default for ToolsConfig {
                 "edit_video",
                 // Looks at a saved Blender file; the connector's tool names it.
                 "review_3d",
+                // At hand in a coding task, one call away in a chat.
+                "code_map",
                 // Uses a web page of the project; the coding rules name it.
                 "try_page",
                 "setup_ffmpeg",

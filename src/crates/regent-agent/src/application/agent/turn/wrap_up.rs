@@ -15,6 +15,21 @@ impl Agent {
         self.last_turn_budget_exhausted && self.turn_api_calls >= self.config.max_iterations
     }
 
+    /// What the owner wants to pay in a day (`limits.dollars_a_day`) is used up.
+    /// A turn that has begun may say where it stands; no new one begins.
+    pub(super) fn day_is_used_up(&self) -> Result<bool, RegentError> {
+        let used_up = self.store.day_used_up();
+        let used_up = used_up.map_err(|e| RegentError::Store(e.to_string()))?;
+        match used_up {
+            Some((spent, limit)) if self.turn_api_calls == 0 => Err(RegentError::Input(format!(
+                "Today's limit of ${limit:.2} is used up (${spent:.2} so far). Regent goes on \
+                 tomorrow, or when you raise the limit: Settings, Advanced, or `regent config \
+                 set limits.dollars_a_day`."
+            ))),
+            used_up => Ok(used_up.is_some()),
+        }
+    }
+
     /// Steps so far that worked and did more than read. It only grows.
     #[must_use]
     pub fn acted(&self) -> usize {

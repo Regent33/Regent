@@ -5,6 +5,7 @@
 use crate::domain::errors::StoreError;
 use crate::infra::db::Store;
 use rusqlite::{Row, Transaction, params};
+use std::sync::atomic::Ordering::Relaxed;
 
 /// One answer of a model, as its provider counted it.
 #[derive(Debug, Clone, Copy, Default)]
@@ -129,6 +130,34 @@ impl Store {
             })?;
             rows.collect()
         })
+    }
+
+    /// What all of a day may cost in dollars; `None`: as much as it takes. Kept
+    /// here because every call is counted here: those of the agents and of jobs
+    /// too, and what another window of Regent asked.
+    pub fn limit_the_day(&self, dollars: Option<f64>) {
+        let nanos = dollars.map_or(i64::MAX, |dollars| (dollars * 1e9) as i64);
+        self.day_limit.store(nanos, Relaxed);
+    }
+
+    /// What today has cost and may cost, in dollars, once it is used up. Only
+    /// calls whose provider tells the price count.
+    pub fn day_used_up(&self) -> Result<Option<(f64, f64)>, StoreError> {
+        let limit = self.day_limit.load(Relaxed);
+        if limit == i64::MAX {
+            return Ok(None);
+        }
+        let spent: i64 = self.with_read(|conn| {
+            conn.query_row(
+                "SELECT COALESCE(SUM(cost_nanos), 0) FROM usage_days
+                 WHERE day = date('now', 'localtime')",
+                [],
+                |r| r.get(0),
+            )
+        })?;
+        // With a limit of 0 what is free still goes.
+        let used_up = spent > 0 && spent >= limit;
+        Ok(used_up.then_some((spent as f64 / 1e9, limit as f64 / 1e9)))
     }
 
     /// Read and written in a chat since it began. More than `usage` knows of
