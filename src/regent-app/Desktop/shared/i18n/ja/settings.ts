@@ -1,5 +1,6 @@
 import { appearance } from './appearance';
 import { about } from './about';
+import { advanced } from './advanced';
 import { agentSettings } from './agentSettings';
 import { apiKeys } from './apiKeys';
 import { mcp } from './mcp';
@@ -160,22 +161,7 @@ export const settings = {
       remove: '削除',
       keyLabel: 'キー',
     },
-    advanced: {
-      title: '詳細',
-      apply: '適用',
-      noLimit: '無制限',
-      description: 'ここを変えなくても Regent はうまく動きます。',
-      keepLabel: 'チャットをどれだけ覚えておくか',
-      keepHint: 'トークン単位です。1,000 トークンは英語で約 750 語。多いほど、メッセージごとの費用が増えます。',
-      sumLabel: '古いメッセージを要約するタイミング',
-      sumHint: 'どこまで埋まったら要約するか。0.85 は 85 パーセントです。',
-      spareLabel: '要約しない最近のメッセージ数',
-      spareHint: 'この数だけは、いつも元の言葉のまま持っています。',
-      mostLabel: '1 件のメッセージで使える上限',
-      mostHint: 'トークン単位で、ツールとエージェントの分も含みます。空欄なら無制限です。',
-      tickLabel: '実行する予定があるかを確認する間隔',
-      tickHint: '秒単位です。',
-    },
+    advanced,
     chat: {
       title: 'チャット',
       description: 'Regent の作業中に送ったメッセージの扱い、考えの表示、ほかのアプリの古いチャット。',

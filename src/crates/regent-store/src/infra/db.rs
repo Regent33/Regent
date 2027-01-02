@@ -7,6 +7,7 @@ use rand::RngExt;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicI64;
 use std::time::Duration;
 
 // Write-contention policy: short busy timeout, jittered
@@ -23,6 +24,8 @@ pub struct Store {
     // their own read-only connection instead of queueing on the write mutex.
     // ponytail: one read conn, not a pool — add a pool if reads contend with each other
     read_conn: Option<Mutex<Connection>>,
+    /// What a day may cost (`limit_the_day`), in billionths of a dollar.
+    pub(crate) day_limit: AtomicI64,
 }
 
 impl Store {
@@ -57,6 +60,7 @@ impl Store {
         let store = Self {
             conn: Mutex::new(conn),
             read_conn: None,
+            day_limit: AtomicI64::new(i64::MAX),
         };
         // SQLite doesn't wait by itself where another program does the same.
         store.patiently(|conn| {

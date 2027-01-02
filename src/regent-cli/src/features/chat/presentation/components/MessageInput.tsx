@@ -1,4 +1,4 @@
-import { matchSlash } from "@app/config/commands.ts";
+import { matchSlash, type SlashCommand } from "@app/config/commands.ts";
 import type { RefChoice } from "@features/chat/data/refChoices.ts";
 import {
   applyKey,
@@ -35,13 +35,14 @@ interface MessageInputProps {
   readonly isActive: boolean;
   /** Words that come back into the box, before what stands there. */
   readonly putBack?: { readonly text: string } | undefined;
-  /** The newest message that still waits to be sent, taken out of the queue. */
+  /** The newest message that still waits, taken out of the queue. */
   readonly takeBack?: () => string | undefined;
-  /** Enter always submits; the orchestrator routes by phase (send / queue while
-   *  busy / answer an approval). */
+  /** Enter always submits; the orchestrator routes by phase. */
   readonly onSubmit: (text: string) => void;
   /** What can follow an `@` that is being typed. */
   readonly refs: (typed: string) => readonly RefChoice[];
+  /** The project's own commands. */
+  readonly own?: readonly SlashCommand[];
   /** Stops the answer that runs; undefined when none does. */
   readonly onStop: (() => void) | undefined;
   /** Ctrl-C with nothing to stop and nothing in the box, or Ctrl-D in an empty one. */
@@ -49,7 +50,7 @@ interface MessageInputProps {
 }
 
 export function MessageInput(props: MessageInputProps) {
-  const { placeholder, isActive, putBack, takeBack, onSubmit, onStop, onLeave, refs } = props;
+  const { placeholder, isActive, putBack, takeBack, onSubmit, onStop, onLeave, refs, own } = props;
   const [state, setState] = useState<Composer>(EMPTY);
   const { value, pos } = state;
   const { columns } = useTerminalSize();
@@ -110,18 +111,16 @@ export function MessageInput(props: MessageInputProps) {
     setState(at(text, text.length));
   };
 
-  // The picker: commands for a bare `/prefix` (no space yet), files for an `@`
-  // before the cursor. It shows while there are matches and Esc hasn't dismissed
-  // it. `selected` is clamped so a narrowing filter can't strand it.
+  // The picker: commands for a bare `/prefix`, files for an `@` before the cursor.
+  // `selected` is clamped so a narrowing filter can't strand it.
   const [sel, setSel] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const slash = matchSlash(value);
+  const slash = matchSlash(value, own);
   const ref = slash ? undefined : refAt(value, pos);
   const typed = ref?.typed;
   const files = useMemo(() => (typed === undefined ? [] : refs(typed)), [typed, refs]);
   const matches = slash?.map((c) => ({ ...c, name: `/${c.name}` })) ?? files;
-  // Reset selection + un-dismiss when the typed command text changes — React's
-  // "adjust state during render" pattern (no effect, resets before paint).
+  // Reset when the typed command changes: React's "adjust state during render".
   const query = slash ? value : ref ? `@${ref.typed}` : "";
   const [prevQuery, setPrevQuery] = useState(query);
   if (query !== prevQuery) {
@@ -159,8 +158,7 @@ export function MessageInput(props: MessageInputProps) {
         if (pick && enter) return submit(pick.name);
       }
       if (key.escape && onStop) return onStop();
-      // `?` on an empty line asks what the keys are, rather than typing a `?`
-      // nobody wants — the bindings were documented in a source comment only.
+      // `?` on an empty line asks what the keys are; nobody wants to type one.
       if (input === "?" && value === "") return setShowKeys(true);
 
       const next = applyKey(state, input, key);

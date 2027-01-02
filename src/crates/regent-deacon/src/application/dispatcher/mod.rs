@@ -11,6 +11,7 @@ mod board_routes;
 mod call_listen_ops;
 pub(super) mod call_voice_ops;
 mod code_ops;
+mod command_list;
 mod compact_ops;
 mod config_follow;
 pub mod config_ops;
@@ -58,7 +59,7 @@ mod voice_ops;
 mod voice_set_ops;
 mod voice_weights_ops;
 mod workspace_ops;
-use crate::domain::entities::{RpcRequest, ok_response};
+use crate::domain::entities::RpcRequest;
 pub(crate) use sandbox_ops::keep_build_folder;
 pub use wiring::{ConfigReload, Dispatcher};
 
@@ -89,7 +90,7 @@ impl Dispatcher {
             "picture.list" => self.picture_list(req),
             "picture.set" => self.picture_set(req).await,
             m if m.starts_with("kanban.") || m.starts_with("agents.") => self.board_request(req),
-            "commands.list" => self.send(ok_response(req.id, model_ops::commands_list())),
+            "commands.list" => self.commands_list(req).await,
             "skills.list" => self.skills_list(req),
             "skills.view" => self.skills_view(req),
             "skills.create" => self.skills_create(req),

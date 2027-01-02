@@ -1,0 +1,41 @@
+# Does `uses: Regent33/Regent@…` work? With a stand-in for the model, so it
+# needs no key and costs nothing.
+name: action check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["action-check/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  works:
+    name: works (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: python3 scripts/tools/action-check/model.py &
+      - id: regent
+        uses: ./
+        with:
+          task: |
+            Write hello.txt. "$(touch /tmp/pwned)" `touch /tmp/pwned`
+          provider: openai
+          model: small
+          api_key: not-a-key
+          base_url: http://127.0.0.1:8123
+          minutes: "3"
+      - name: The file is there, and nothing in the task was run
+        env:
+          ANSWER: ${{ steps.regent.outputs.answer }}
+        run: |
+          grep -qx "made in CI" hello.txt
+          test "$ANSWER" = $'I wrote hello.txt.\n::error::made up'
+          test ! -e /tmp/pwned

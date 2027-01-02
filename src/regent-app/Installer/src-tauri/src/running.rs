@@ -6,15 +6,15 @@
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use windows::core::{Owned, PWSTR};
+use windows::core::{Owned, HSTRING, PWSTR};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
-    PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    CreateProcessW, OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, PROCESS_ACCESS_RIGHTS, PROCESS_INFORMATION, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW,
 };
 
 /// What a person has open.
@@ -59,6 +59,50 @@ pub(crate) fn end(dir: &Path, all_of_it: bool) {
         sleep(Duration::from_millis(500));
     }
     his().for_each(|p| stop(&p, dir));
+}
+
+/// Runs the programs people wait for once, in the background. A virus scanner
+/// looks at a program when it first runs: McAfee took 16 seconds for the engine
+/// and 27 for the one in the terminal, with a person in front of it.
+pub(crate) fn once(dir: &Path) {
+    for program in [
+        r"bin\regent-deacon.exe",
+        r"bin\regent-cli.exe",
+        r"app\Regent.exe",
+    ] {
+        let program = dir.join(program);
+        std::thread::spawn(move || say_version(&program));
+    }
+}
+
+/// Not with `Command`, which starts one program at a time: "Open Regent" would
+/// then wait for the scanner as well.
+fn say_version(program: &Path) -> windows::core::Result<()> {
+    let line = format!("\"{}\" --version\0", program.display());
+    let mut line: Vec<u16> = line.encode_utf16().collect();
+    let look = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut it = PROCESS_INFORMATION::default();
+    // SAFETY: the texts end in a zero and live until the call returns, and both
+    // handles are ours to close.
+    unsafe {
+        CreateProcessW(
+            &HSTRING::from(program),
+            Some(PWSTR(line.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_NO_WINDOW,
+            None,
+            None,
+            &look,
+            &mut it,
+        )?;
+        drop((Owned::new(it.hProcess), Owned::new(it.hThread)));
+    }
+    Ok(())
 }
 
 fn all() -> Vec<Program> {
@@ -120,4 +164,11 @@ fn stop(program: &Program, dir: &Path) {
             WaitForSingleObject(*it, 5000);
         }
     }
+}
+
+#[test]
+fn a_program_runs_once_without_holding_anybody_up() {
+    let there = crate::launch::windows_program("where.exe");
+    assert!(say_version(&there).is_ok());
+    assert!(say_version(Path::new(r"C:\no such folder\regent-cli.exe")).is_err());
 }

@@ -61,9 +61,9 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
         &["kanban", "reminder", "schedule_task", "delegate_task"],
     ),
     (
-        "web_page",
-        "asks to build or change a web page or a web app, or to check one in this project",
-        &["try_page"],
+        "code",
+        "asks to build, change, check or explain code: a program, a web page or a web app",
+        &["code_map", "try_page"],
     ),
     (
         "settings",

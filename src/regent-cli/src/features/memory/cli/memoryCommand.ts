@@ -70,7 +70,9 @@ export async function memoryCommand(client: IRpcClient, args: string[]): Promise
     for (const n of res.value) {
       // What was talked about has no end date either, but nobody pinned it.
       const pin = n.pinned && n.kind !== "episode" ? style.gold("📌") : "  ";
-      out(`${pin} ${style.teal(n.id)}  ${style.grey(`[${n.kind}]`)}  ${n.content}`);
+      out(
+        `${pin} ${style.teal(n.id)}  ${style.grey(`[${n.kind === "project" ? n.name : n.kind}]`)}  ${n.content}`,
+      );
     }
     return 0;
   }

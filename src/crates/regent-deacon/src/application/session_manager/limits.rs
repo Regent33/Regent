@@ -39,6 +39,7 @@ impl SessionManager {
     // ponytail: agents a chat has already been given keep the old per-message
     // limit; the chat's own limit counts their tokens too, so it still holds.
     pub fn set_limits(&self, config: &DeaconConfig) {
+        self.store.limit_the_day(config.limits.dollars_a_day);
         self.agent_template
             .write()
             .unwrap_or_else(|e| e.into_inner())

@@ -1,5 +1,6 @@
 import { appearance } from './appearance';
 import { about } from './about';
+import { advanced } from './advanced';
 import { agentSettings } from './agentSettings';
 import { apiKeys } from './apiKeys';
 import { mcp } from './mcp';
@@ -162,22 +163,7 @@ export const settings = {
       remove: 'Entfernen',
       keyLabel: 'Schlüssel',
     },
-    advanced: {
-      title: 'Erweitert',
-      apply: 'Anwenden',
-      noLimit: 'Kein Limit',
-      description: 'Regent läuft gut, ohne dass du hier etwas änderst.',
-      keepLabel: 'Wie viel von einem Chat er im Kopf behält',
-      keepHint: 'In Tokens: 1.000 Tokens sind etwa 750 englische Wörter. Mehr kostet bei jeder Nachricht mehr.',
-      sumLabel: 'Wann ältere Nachrichten zusammengefasst werden',
-      sumHint: 'Wie voll es dafür sein muss. 0,85 heißt 85 Prozent.',
-      spareLabel: 'Neueste Nachrichten, die nie zusammengefasst werden',
-      spareHint: 'So viele hat er immer im Wortlaut.',
-      mostLabel: 'Was eine Nachricht höchstens verbrauchen darf',
-      mostHint: 'In Tokens, Werkzeuge und Agenten eingeschlossen. Leer heißt kein Limit.',
-      tickLabel: 'Wie oft er nach fälligen Jobs sieht',
-      tickHint: 'In Sekunden.',
-    },
+    advanced,
     chat: {
       title: 'Chat',
       description: 'Was eine Nachricht tut, während Regent arbeitet, ob du siehst, was er denkt, und deine alten Chats aus anderen Apps.',

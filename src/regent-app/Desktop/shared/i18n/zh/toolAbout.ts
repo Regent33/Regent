@@ -6,6 +6,7 @@ export const toolAbout = {
   file_edit: '修改文件中的一处。',
   apply_patch: '一次修改多个文件。',
   glob: '按名称查找文件。',
+  code_map: '显示代码里有什么、在哪里、被谁使用。',
   search_files: '查找文件里的文字。',
   ls: '显示文件夹里有什么。',
   web_search: '搜索网络并注明来源。',

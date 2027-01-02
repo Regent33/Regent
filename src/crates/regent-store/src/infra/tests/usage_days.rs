@@ -96,3 +96,22 @@ fn no_more_comes_from_the_cache_than_was_read() {
     let today = store.usage(UsageOf::Days(1), UsageBy::Day).unwrap();
     assert_eq!(today[0].cached, 10);
 }
+
+#[test]
+fn a_day_is_used_up_by_what_everything_in_it_cost() {
+    let store = Store::open_in_memory().unwrap();
+    let chat = session(&store, None);
+    let half = answer("terra", "deacon", Some(500_000_000));
+    store.record_usage(&chat, &half).unwrap();
+    let old = "INSERT INTO usage_days VALUES
+        (date('now', 'localtime', '-1 days'), '', 'terra', 'code', 1, 9, 0, 9, 1, 9000000000)";
+    store.with_write(|tx| tx.execute(old, [])).unwrap();
+    assert_eq!(store.day_used_up().unwrap(), None, "no limit");
+
+    store.limit_the_day(Some(1.0));
+    assert_eq!(store.day_used_up().unwrap(), None, "yesterday is over");
+    store.record_unscoped_usage(&half).unwrap();
+    assert_eq!(store.day_used_up().unwrap(), Some((1.0, 1.0)));
+    store.limit_the_day(None);
+    assert_eq!(store.day_used_up().unwrap(), None);
+}

@@ -75,8 +75,45 @@ impl MemoryTarget {
                     .to_owned(),
             )),
             other => Err(GraphError::Rejected(format!(
-                "unknown memory target '{other}' (expected 'memory' or 'user')"
+                "unknown memory target '{other}' (expected 'memory', 'user' or 'project')"
             ))),
+        }
+    }
+}
+
+/// Where an entry stands: in one of the two stores, or among the notes of one
+/// project, which only a session in that project is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shelf<'a> {
+    pub(crate) kind: &'static str,
+    /// The project's folder; empty for the two stores.
+    pub(crate) name: &'a str,
+}
+
+/// The kind of a project's notes, as the memory pages show it.
+pub const PROJECT_KIND: &str = "project";
+
+impl<'a> Shelf<'a> {
+    /// `folder` names the project, always spelled the same way.
+    #[must_use]
+    pub fn of_project(folder: &'a str) -> Self {
+        Self {
+            kind: PROJECT_KIND,
+            name: folder,
+        }
+    }
+
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        self.kind
+    }
+}
+
+impl From<MemoryTarget> for Shelf<'static> {
+    fn from(target: MemoryTarget) -> Self {
+        Self {
+            kind: target.kind(),
+            name: "",
         }
     }
 }

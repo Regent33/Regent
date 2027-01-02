@@ -126,6 +126,9 @@ impl Dispatcher {
                     out_tx.send(line).ok();
                 }
             };
+            let text = sessions
+                .by_its_command(&session_id, &title_source, text)
+                .await;
             // The rest of `text` is Regent's wording, not the person's.
             sessions.owner_says(&session_id, &title_source).await;
             sessions.begin_turn_files(&session_id).await;

@@ -26,6 +26,7 @@ pub(crate) const UNGATED: &[&str] = &[
     "read_file",
     "read_document",
     "search_files",
+    "code_map",
     "glob",
     "ls",
     "current_time",

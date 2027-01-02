@@ -48,17 +48,14 @@ pub struct ToolContext {
     /// `ToolContext::cancel_token`.
     cancel: Option<CancellationToken>,
     /// The artifacts subfolder this session's documents share, claimed by the
-    /// first one to need it.
-    ///
-    /// A context is built per SESSION, so this cell is what makes "a PDF and a
-    /// deck asked for together land together" a guarantee rather than a hope.
-    /// It used to depend on the model passing matching paths, and it did not:
-    /// a deck went to `black-panther-wakanda-forever-presentation/` while its
-    /// companion PDF stayed loose in the artifacts root.
+    /// first one to need it. A context is built per SESSION, so "a PDF and a
+    /// deck asked for together land together" doesn't depend on the model.
     doc_folder: Arc<std::sync::Mutex<Option<String>>>,
     /// Whose settings, keys and state `resolve` refuses (critic round 2):
     /// `$REGENT_HOME`, else `~/.regent`, read once when the context is built.
     regent_home: Option<PathBuf>,
+    /// What this session has been told of already (`first_time`).
+    told: Arc<std::sync::Mutex<std::collections::HashSet<PathBuf>>>,
     /// Set while an answer's screen actions run, one after another.
     pub(super) steps: Option<super::steps::Steps>,
     /// What this conversation read, and what its owner said (`outside`).
@@ -78,6 +75,7 @@ impl ToolContext {
             untrusted: false,
             cancel: None,
             doc_folder: Arc::new(std::sync::Mutex::new(None)),
+            told: Arc::default(),
             regent_home: default_regent_home(),
             steps: None,
             outside: Arc::default(),
@@ -108,6 +106,13 @@ impl ToolContext {
             Ok(mut slot) => slot.get_or_insert_with(|| proposed.to_owned()).clone(),
             Err(_) => proposed.to_owned(),
         }
+    }
+
+    /// Whether `path` comes up for the first time in this session.
+    #[must_use]
+    pub fn first_time(&self, path: &Path) -> bool {
+        let told = self.told.lock();
+        told.is_ok_and(|mut told| told.insert(path.to_path_buf()))
     }
 
     /// Marks the session's input as untrusted: an external platform turn, or

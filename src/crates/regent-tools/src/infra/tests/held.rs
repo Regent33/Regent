@@ -172,3 +172,15 @@ fn a_task_is_known_by_what_it_is_about() {
     assert_eq!(says, "Invoices (for nobody yet)\n\nSend them all.");
     assert_eq!(home.held.known_as("8"), None);
 }
+
+/// Approved days later, a note about a project still goes to that project.
+#[test]
+fn a_note_that_waited_goes_to_its_own_project() {
+    let home = home();
+    let note =
+        json!({"action": "add", "target": "project", "content": "Port 4870", "folder": "d:/shop"});
+    home.held.hold("memory", &note, "a web page").unwrap();
+    home.approve(&home.rows()[0]).unwrap();
+    let notes = |folder: &str| home.graph.render_project_notes(folder).unwrap();
+    assert!(notes("d:/shop").contains("Port 4870") && notes("d:/bank").is_empty());
+}

@@ -5,8 +5,8 @@ use crate::application::catalog::ToolCatalog;
 use crate::domain::contracts::TerminalBackend;
 use crate::infra::backends::{LocalBackend, terminal_backend_from_env};
 use crate::infra::{
-    apply_patch, camera, computer_use, control_app, create_document, everyday, file_edit, files,
-    glob, ls, open_url, play, read_document, search, show_media, terminal, time_tool,
+    apply_patch, camera, code_map, computer_use, control_app, create_document, everyday, file_edit,
+    files, glob, ls, open_url, play, read_document, search, show_media, terminal, time_tool,
     video_analyze, vision_analyze, web_search,
 };
 use regent_kernel::RegentError;
@@ -65,6 +65,12 @@ pub fn core_catalog_with_terminal(backend: Arc<dyn TerminalBackend>) -> ToolCata
     catalog
         .register(glob::definition(), Arc::new(glob::GlobTool))
         .expect("core tool 'glob' registers once");
+    catalog
+        .register(
+            code_map::definition(),
+            Arc::new(code_map::CodeMapTool::default()),
+        )
+        .expect("core tool 'code_map' registers once");
     catalog
         .register(ls::definition(), Arc::new(ls::LsTool))
         .expect("core tool 'ls' registers once");

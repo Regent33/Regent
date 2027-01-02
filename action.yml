@@ -1,0 +1,74 @@
+name: Regent
+description: Give Regent a task in your repository. He works on GitHub's computer, not on yours.
+branding:
+  icon: terminal
+  color: yellow
+
+inputs:
+  task:
+    description: What to do, in your own words.
+    required: true
+  provider:
+    description: "Whose models: openrouter, anthropic, openai, google and so on."
+    default: openrouter
+  model:
+    description: The model, as that provider calls it.
+    required: true
+  api_key:
+    description: That provider's key. Put it into the repository's secrets.
+    required: true
+  base_url:
+    description: Only for a server of your own that speaks OpenAI's language.
+    default: ""
+  allow_all:
+    description: "true: he also does what he would ask you about first, such as a command that deletes much."
+    default: "false"
+  minutes:
+    description: He stops after this long.
+    default: "30"
+  dollars:
+    description: What the run may cost at most. It needs a provider that tells its prices, such as openrouter.
+    default: ""
+
+outputs:
+  answer:
+    description: What he says at the end.
+    value: ${{ steps.work.outputs.answer }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Regent
+      shell: bash
+      env:
+        REGENT_HOME: ${{ runner.temp }}/regent
+        REGENT_LINK_DIR: ${{ runner.temp }}/regent/link
+        REGENT_NO_FFMPEG: "1"
+        REGENT_NO_LAUNCH: "1"
+        REGENT_NO_PATH: "1"
+      run: |
+        # What his commands run in on Linux, and Ubuntu's rule that lets it work.
+        if [ "$RUNNER_OS" = Linux ] && command -v apt-get >/dev/null; then
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq bubblewrap apparmor-profiles >/dev/null
+          rule=/etc/apparmor.d/bwrap-userns-restrict
+          [ -e $rule ] || sudo ln -s /usr/share/apparmor/extra-profiles/bwrap-userns-restrict $rule
+          sudo apparmor_parser -r $rule
+        fi
+        sh "$GITHUB_ACTION_PATH/scripts/install.sh"
+    - name: Work
+      id: work
+      shell: bash
+      # Everything from outside comes as a variable, never inside the script: a
+      # task may hold an issue's words.
+      env:
+        REGENT_HOME: ${{ runner.temp }}/regent
+        REGENT_ACTION_KEY: ${{ inputs.api_key }}
+        TASK: ${{ inputs.task }}
+        PROVIDER: ${{ inputs.provider }}
+        MODEL: ${{ inputs.model }}
+        BASE_URL: ${{ inputs.base_url }}
+        ALLOW_ALL: ${{ inputs.allow_all }}
+        MINUTES: ${{ inputs.minutes }}
+        DOLLARS: ${{ inputs.dollars }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh"

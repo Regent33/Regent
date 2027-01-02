@@ -41,7 +41,12 @@ pub(super) async fn run(
         return Err(couldnt(program, why.to_owned()));
     }
     // A shell's own "not found" is an exit code like any other.
-    let there = shell(format!("{program} --version")).await?;
+    let version = if program == "go" {
+        "version"
+    } else {
+        "--version"
+    };
+    let there = shell(format!("{program} {version}")).await?;
     if there.exit_code == Some(0) {
         return Ok(out);
     }

@@ -131,8 +131,11 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
 // Matches to show in the `/` picker for the current input, or null when it
 // shouldn't open: no leading `/`, or a space already typed (the user has moved
 // on to arguments). Prefix match on the command name, case-insensitive.
-export function matchSlash(input: string): readonly SlashCommand[] | null {
+export function matchSlash(
+  input: string,
+  own: readonly SlashCommand[] = [],
+): readonly SlashCommand[] | null {
   if (!input.startsWith("/") || input.includes(" ")) return null;
   const q = input.slice(1).toLowerCase();
-  return SLASH_COMMANDS.filter((c) => c.name.startsWith(q));
+  return [...SLASH_COMMANDS, ...own].filter((c) => c.name.startsWith(q));
 }

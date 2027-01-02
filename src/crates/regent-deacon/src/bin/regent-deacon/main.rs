@@ -24,6 +24,11 @@ use regent_deacon::spawn_write_loop;
 use std::sync::Arc;
 
 fn main() {
+    // Before anything is read or started: Setup asks this as administrator.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("regent-deacon {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     regent_kernel::helper::first_thing();
     if regent_tools::was_to_read_a_pdf() {
         return;

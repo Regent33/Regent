@@ -4,7 +4,7 @@ import { plainName } from '@/shared/ui/toolName';
 
 /** The groups an agent on the board can really use, and the tools in each. */
 export const TOOL_GROUPS = {
-  files: ['read_file', 'write_file', 'file_edit', 'apply_patch', 'search_files', 'glob', 'ls'],
+  files: ['read_file', 'write_file', 'file_edit', 'apply_patch', 'search_files', 'code_map', 'glob', 'ls'],
   documents: ['read_document', 'create_document'],
   search: ['web_search'],
   pages: ['web_fetch'],

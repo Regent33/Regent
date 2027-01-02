@@ -49,6 +49,8 @@ docs/reference/*
 !docs/reference/env-vars.md
 !docs/reference/security-attacks.md
 !docs/reference/cli-guide.md
+!docs/reference/project-folder.md
+!docs/reference/github-action.md
 
 # Brainstorm mockups (superpowers visual companion), local only
 .superpowers/

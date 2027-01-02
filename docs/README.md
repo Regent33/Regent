@@ -12,6 +12,8 @@ running. Everything else is for when you have a question.
 | See how it works, in pictures | [Architecture](architecture-design/README.md) |
 | Look up a command | [Commands](reference/commands.md), or the longer [CLI guide](reference/cli-guide.md) |
 | Look up a setting in the environment | [Environment variables](reference/env-vars.md) |
+| Let Regent work in a GitHub repository | Regent at work on GitHub |
+| Give Regent rules or commands for a project | What Regent knows about your project |
 | Connect Telegram, Slack or another chat app | [Quickstart, messaging](QUICKSTART.md#6-messaging-platforms) |
 | Let one online model listen and speak on calls | [Live AI](others/live-voice.md) |
 | Bring in old chats from Claude Code or Codex | [Old chats](others/import-chats.md) |

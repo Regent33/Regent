@@ -164,6 +164,9 @@ impl Agent {
             if self.turn_api_calls >= self.config.max_iterations {
                 return self.budget_wrap_up(WRAP_UP_PROMPT).await;
             }
+            if self.day_is_used_up()? {
+                return self.budget_wrap_up(WRAP_UP_PROMPT).await;
+            }
             // Per-turn token ceiling: halt before spending past the cap (the
             // call that crosses it completes; the next iteration stops here).
             if self.spent.reaches(self.config.max_turn_tokens) {

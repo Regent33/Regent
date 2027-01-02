@@ -6,6 +6,7 @@ export const toolNames = {
   file_edit: '编辑',
   apply_patch: '编辑',
   glob: '查找文件',
+  code_map: '代码地图',
   search_files: '在文件中搜索',
   ls: '查看文件夹',
   web_search: '网页搜索',

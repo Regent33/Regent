@@ -3,6 +3,7 @@ mod approval;
 pub mod apps;
 pub mod builds;
 pub mod contracts;
+pub mod declarations;
 pub mod edit_match;
 pub mod edit_report;
 pub mod entities;

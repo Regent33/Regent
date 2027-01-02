@@ -15,26 +15,6 @@ use std::time::{Duration, Instant};
 const SHOW_THE_SCREEN: bool = true;
 /// Older than this, it belongs to a question that never came.
 const FRESH: Duration = Duration::from_secs(60);
-/// The file coding agents read first for a project's own rules.
-const PROJECT_NOTES: &str = "AGENTS.md";
-/// One of these, and the folder is a project. Any other folder may hold private
-/// things, and nobody asked about its files yet, but for a coding task: that is
-/// about the files here.
-const PROJECT: [&str; 7] = [
-    ".git",
-    "Cargo.toml",
-    "package.json",
-    "pyproject.toml",
-    "requirements.txt",
-    "go.mod",
-    "pom.xml",
-];
-/// More files than this, and the list says less than it costs. The look ends
-/// there, so a big project is no slower than a small one.
-const GLANCE: usize = 80;
-/// Nobody waits longer for it.
-const GLANCE_WAIT: Duration = Duration::from_millis(150);
-
 pub(crate) struct Prefetched {
     pub(super) call: ToolCall,
     pub(super) result: Read,
@@ -202,41 +182,6 @@ impl Agent {
             result,
             at: Instant::now(),
         });
-    }
-
-    /// A new session in a project: its first message carries the folder's
-    /// `AGENTS.md` and the list of its files, as calls the model could have made.
-    /// Most of its work began with that look, a whole step (2026-12-28). Not on a
-    /// resumed session, and never over a read that is already waiting.
-    pub async fn look_at_the_project(&mut self) -> bool {
-        if !self.transcript.is_empty() || !self.prefetched.is_empty() {
-            return false;
-        }
-        let here = self.tool_context.cwd.clone();
-        let notes = here.join(PROJECT_NOTES).is_file();
-        let coding = self.config.source == "code";
-        if !notes && !coding && !PROJECT.iter().any(|name| here.join(name).exists()) {
-            return false;
-        }
-        if notes {
-            // With a range comes all that one read holds, not only the beginning.
-            let args = serde_json::json!({ "path": PROJECT_NOTES, "offset": 1 });
-            self.prefetch("read_file", args).await;
-        }
-        let all = serde_json::json!({ "pattern": "**/*", "max_results": GLANCE });
-        // On the side: a list with a stranger's file in it is dropped, and then
-        // it counts for nothing. Else every chat in such a folder began as one
-        // that had read a page.
-        let aside = self.tool_context.for_job();
-        let look = self.catalog.run_read_only("glob", &all, &aside);
-        if let Ok(Some(files)) = tokio::time::timeout(GLANCE_WAIT, look).await
-            && files.starts_with(r#"{"files":[""#)
-            && files.ends_with(r#""truncated":false}"#)
-            && aside.outside().source().is_none()
-        {
-            self.keep("glob", all.to_string(), Read::Ready(files));
-        }
-        !self.prefetched.is_empty()
     }
 
     /// Right after the turn's user message: what is still fresh, in order.

@@ -21,14 +21,14 @@ mod groups;
 /// What is asked depends on what Regent could act on: `tier` only with a fast
 /// model, screen lookups only with desktop control. Each shape is its own
 /// version, because an option list changes what a confidence means. `@2`
-/// added the `superpowers` question, `@4` showing media.
+/// added the `superpowers` question, `@4` showing media, `@5` code.
 #[must_use]
 pub fn version(tier: bool, screen: bool) -> &'static str {
     match (tier, screen) {
-        (false, false) => "turn_setup@4",
-        (true, false) => "turn_setup@4+tier",
-        (false, true) => "turn_setup@4+screen",
-        (true, true) => "turn_setup@4+tier+screen",
+        (false, false) => "turn_setup@5",
+        (true, false) => "turn_setup@5+tier",
+        (false, true) => "turn_setup@5+screen",
+        (true, true) => "turn_setup@5+tier+screen",
     }
 }
 
