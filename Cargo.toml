@@ -53,7 +53,7 @@ tower = { version = "0.5", features = ["util"] }
 
 aes = "0.8"
 async-trait = "0.1.83"
-base64 = "0.22"
+base64 = "0.23"
 cbc = { version = "0.1", features = ["block-padding"] }
 ed25519-dalek = "3"
 form_urlencoded = "1"

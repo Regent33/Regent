@@ -3819,7 +3819,7 @@ version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.21.7",
  "chrono",
  "getrandom 0.2.17",
  "http",
@@ -5294,7 +5294,7 @@ version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "ed25519-dalek",
  "futures-util",
@@ -5373,7 +5373,7 @@ version = "0.2.1"
 dependencies = [
  "aes 0.8.4",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cbc 0.1.2",
  "chrono",
  "form_urlencoded",
@@ -5443,7 +5443,7 @@ name = "regent-kernel"
 version = "0.2.1"
 dependencies = [
  "apple-native-keyring-store",
- "base64 0.22.1",
+ "base64 0.23.1",
  "dbus-secret-service-keyring-store",
  "keyring-core",
  "ring",
@@ -5459,7 +5459,7 @@ dependencies = [
 name = "regent-media"
 version = "0.2.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "image",
  "ndarray",
@@ -5506,7 +5506,7 @@ name = "regent-realtime"
 version = "0.2.1"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "livekit",
  "serde_json",
@@ -5580,7 +5580,7 @@ version = "0.2.1"
 dependencies = [
  "apple-native-keyring-store",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "calamine",
  "chrono",
  "chrono-tz 0.10.4",
@@ -5632,7 +5632,7 @@ name = "regent-voice-server"
 version = "0.2.1"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bzip2 0.6.1",
  "flate2",
  "fs2",
