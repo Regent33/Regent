@@ -20,7 +20,7 @@ Two defects in Regent Setup, both found by running it rather than reading it:
 ## Decision
 
 - **Setup requests administrator at startup**, by relaunching itself with
-  PowerShell `-Verb RunAs` (`elevate.rs`) — not with a `requireAdministrator`
+  `runas` (`elevate.rs`, without PowerShell since ADR-068) — not with a `requireAdministrator`
   manifest, which would fail NSIS's `RunAsUser` hand-off (a CreateProcess-family
   call: ERROR_ELEVATION_REQUIRED, no prompt) and `tauri dev` alike. A refused
   prompt falls back to the unelevated per-user install.

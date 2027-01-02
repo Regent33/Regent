@@ -1,12 +1,12 @@
 //! Exports of a Create project: HTML (self-contained), PDF (one page per
-//! screen), PNG (a folder with one file per screen), a poster, a short preview
+//! screen), PNG (a folder with one file per screen), a poster, a small preview
 //! and every video format. An export first copies the project into a temporary
 //! snapshot, so an edit made while it runs cannot change what it writes; where
 //! it lands is `export_place`.
 
 use super::export_pages as pages;
 use super::export_place::{exports_dir, finish, placed, save, unused};
-use super::export_walk::{clip_for_preview, prepare_walkthrough, to_preview};
+use super::export_walk::{prepare_walkthrough, thin_for_preview, to_preview};
 use super::output::Partial;
 use super::project::Project;
 use super::render::render_progress;
@@ -23,18 +23,19 @@ pub enum ProjectExport {
     Pdf,
     Png,
     Poster,
-    /// A short, small file to look at: 1280 px, 5 s, 30 fps MP4 (a mockup
-    /// gives its first screen as a PNG).
+    /// The whole film as a small file to look at: 1280 px, at most 150 frames
+    /// (a mockup gives its first screen as a PNG).
     Preview,
     Video(ExportFormat),
 }
 
 /// Files and folders that are not part of what a page loads.
-const NOT_COPIED: [&str; 5] = [
+const NOT_COPIED: [&str; 6] = [
     super::project_actions::ARCHIVE,
     "exports",
     "versions",
     "poster.png",
+    super::export_place::STILLS,
     "timeline.json",
 ];
 
@@ -212,7 +213,7 @@ async fn preview(
     if comp.kind == Kind::Prototype {
         prepare_walkthrough(dir, comp)?;
     }
-    clip_for_preview(dir)?;
+    thin_for_preview(dir)?;
     let scratch = tempfile::tempdir()?;
     let full = scratch.path().join("preview.mp4");
     let format = ExportFormat::parse("mp4", None)?;

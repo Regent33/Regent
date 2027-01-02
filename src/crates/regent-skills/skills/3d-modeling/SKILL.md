@@ -51,19 +51,33 @@ Read the reference that the step needs, before the step:
 ## The review
 
 `review_3d` (load it with `load_tools`) opens the saved file in a second Blender
-without a window. It gives you one picture with their reference first, then the model
-from all sides, at several frames, and in its real light, and it measures: parts that
-come off while it moves, frames the camera misses, and how much the outline changed.
+without a window. It gives you one picture: each reference beside the model from the
+same side, then the model from all sides, at several frames, its path, and in its real
+light. Beside the picture stands what it measured.
 
-- Save, then call it with `file`, `reference` (their picture), `before` (the version you
-  started from) and, for a moment that matters, `frames`.
-- Compare the first tile with the others and write down the **three biggest differences**,
-  biggest first: outline and proportions, then number and place of parts, then pose, then
-  colour, then surface. "Looks good" is not a finding.
+- Save, then call it with `file`, `reference` (every picture you have of it, one for each
+  side), `before` (the version you started from) and, for a moment that matters, `frames`.
+- **`faults` first**, they stand worst first: a part that cuts through another or sank into
+  what it stands on, a gap of a few millimetres, a part nobody can see, a jump, a black
+  picture, faces that flicker or look inwards. Fix each, or say by its name why it is
+  meant: an axle goes through its wheel.
+- **`never_touches` and `comes_off` are parts with air around them.** One that should be
+  attached has to be fixed: a handle beside its pot, a claw that follows the wrong bone, or
+  a bone twice. One that flies or hangs on purpose is fine: a bird, a lamp, sparks. Name it
+  as that ("the plane flies") and leave it. "Fix what comes off first" never means to pin
+  down something that flies.
+- Put the parts of one thing under one parent. Then the review knows that they belong
+  together, and a pin that goes through its hinge isn't called a fault.
+- A note that a mesh has too many loose pieces means that nobody looked for one that
+  floats in there. Look at it closely yourself, or split the mesh.
+- `same_outline` is how much of the outline you share with a reference. The very same model
+  gets 92 to 98%, and about 80 when it is all ropes and wires. `details` shows head and
+  feet beside the same crop of theirs: open it before you work on them.
+- Then write down the **three biggest differences** between each reference and the tile
+  beside it, biggest first: outline and proportions, then number and place of parts, then
+  pose, then colour, then surface. "Looks good" is not a finding.
 - Fix those three, save, review again. Stop when no difference would be noticed from
   across a room, or after four rounds, and then say what is still off.
-- `comes_off` names parts that leave the body: claws, teeth, eyes and horns follow the
-  wrong bone, or a bone twice. Fix it before anything else. Sparks and debris may fly.
 - `outline_changed` under about 10% on every side means that they won't see it. When
   they asked for a visible change, go bolder.
 - A model whose tiles you can't see: ask `vision_analyze` about the `picture`, and ask
@@ -75,6 +89,10 @@ Check while you build too: the connector's `look` shows the live scene in a seco
 
 - The file is saved in the artifacts folder, not in Temp, and it was reviewed after the
   last change.
+- You opened `last_look` with `vision_analyze`: the scene's own camera, in its own shape.
+  That is what they will see. `light` says how much of it is black or burnt out.
+- The final pictures come from `review_3d` with `render`: a still or all frames, without
+  the connector and its limit of a minute. Call it again and it goes on where it stopped.
 - It opens on the good moment: that frame, the camera's view, and the 3D view on
   `MATERIAL` or `RENDERED`. In `SOLID` nobody sees fire, glow or most materials.
 - Nothing is missing: textures packed (`bpy.ops.file.pack_all()`), a camera, light.

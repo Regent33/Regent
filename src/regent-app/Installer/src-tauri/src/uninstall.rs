@@ -68,45 +68,40 @@ fn holds_the_deacon(dir: &Path) -> bool {
     dir.join("bin").join("regent-deacon").is_file()
 }
 
-/// Stop anything we are about to delete. On Windows this is load-bearing — a
-/// running process holds its .exe open and Windows will not unlink a mapped
-/// image. POSIX would let the delete succeed anyway, but an uninstalled deacon
-/// that keeps running until reboot is a lie of a different kind, so both
-/// platforms stop the processes for real — and the log line stays true.
-pub fn stop_processes(app: &AppHandle) -> Result<(), String> {
-    // regent-gateway and regent-voice-server belong here for the same reason as
-    // the rest: both are long-running, both now ship in the payload, and on
-    // Windows either one still running holds its .exe open and fails the delete.
-    // `scripts/uninstall.ps1` has always stopped them — this list had drifted.
+/// Stop anything we are about to delete. Windows will not delete the .exe of a
+/// running process. POSIX would, but an uninstalled engine that runs on until
+/// the next restart is no better.
+/// Only what lies in `dir`: a program of somebody else's may have the same name.
+pub fn stop_processes(app: &AppHandle, dir: &Path) -> Result<(), String> {
     #[cfg(windows)]
-    for name in [
-        "Regent.exe",
-        "regent-deacon.exe",
-        "regent-cli.exe",
-        "regent-gateway.exe",
-        "regent-voice-server.exe",
-    ] {
-        // /F because a hidden stdio child has no window to close politely, and
-        // a missing process is a success here, not an error — hence no status
-        // check: taskkill exits non-zero simply for "not found".
-        let _ = std::process::Command::new(crate::launch::windows_program("taskkill.exe"))
-            .args(["/F", "/IM", name])
-            .output();
+    crate::running::end(dir, true);
+    #[cfg(target_os = "linux")]
+    for process in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let program = std::fs::read_link(process.path().join("exe")).unwrap_or_default();
+        if ["app", "bin"]
+            .iter()
+            .any(|own| program.starts_with(dir.join(own)))
+        {
+            let mut kill = std::process::Command::new("kill");
+            crate::launch::as_from_outside(&mut kill);
+            let _ = kill.arg(process.file_name()).output();
+        }
     }
-    #[cfg(not(windows))]
+    // macOS keeps 16 letters of a name.
+    #[cfg(target_os = "macos")]
     for name in [
         "Regent",
         "regent-deacon",
         "regent-cli",
         "regent-gateway",
-        // The voice server: Linux keeps only 15 letters of a name, macOS 16.
         "regent-voice-se.*",
     ] {
-        // -x: exact process-name match only — "Regent" must not glob anything
-        // else. Like taskkill above, "no such process" is a success here.
-        let mut pkill = std::process::Command::new("pkill");
-        crate::launch::as_from_outside(&mut pkill);
-        let _ = pkill.args(["-x", name]).output();
+        let _ = (
+            dir,
+            std::process::Command::new("pkill")
+                .args(["-x", name])
+                .output(),
+        );
     }
     log(app, "  stopped running Regent processes".into());
     Ok(())
@@ -126,10 +121,16 @@ pub fn remove_dir(app: &AppHandle, dir: &Path, name: &str) -> Result<(), String>
 
 /// Windows lets go of a program's file a moment after the program has ended, and
 /// says "Access is denied" until then: `bin` stayed, and Regent was half removed.
-fn remove_tree(target: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_tree(target: &Path) -> std::io::Result<()> {
+    patiently(|| std::fs::remove_dir_all(target))
+}
+
+/// Tries for ten seconds on Windows, where a program that has just ended, or a
+/// virus scanner, still holds a file.
+pub(crate) fn patiently(act: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
     let mut tries = if cfg!(windows) { 40 } else { 0 };
     loop {
-        match std::fs::remove_dir_all(target) {
+        match act() {
             Err(_) if tries > 0 => tries -= 1,
             done => return done,
         }
@@ -148,11 +149,18 @@ const OURS: [&str; 6] = [
     "Regent Setup",
 ];
 
+/// The new `bin` and the one before, while Setup puts one in place of the other.
+pub(crate) const AFTER: &str = "bin.new-";
+pub(crate) const BEFORE: &str = "bin.before-";
+
 pub fn holds_other_files(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|found| {
         found.flatten().any(|entry| {
             let name = entry.file_name();
-            !OURS.iter().any(|ours| name.eq_ignore_ascii_case(ours))
+            let left = name.to_string_lossy();
+            !(OURS.iter().any(|ours| name.eq_ignore_ascii_case(ours))
+                || left.starts_with(AFTER)
+                || left.starts_with(BEFORE))
         })
     })
 }
@@ -194,15 +202,10 @@ pub fn schedule_self_delete(app: &AppHandle, dir: &Path) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        // Wait on our own PID rather than sleeping a guessed interval. This is
-        // scheduled while the "Removed" screen is still up, so uninstall.exe is
-        // still open — and Windows will not unlink a mapped image. A fixed
-        // `Start-Sleep 2` therefore failed on every run a person was actually
-        // driving, silently orphaning this 9.4MB executable and its directory;
-        // it could only have worked if the window were closed within 2 seconds.
-        //
-        // The retry loop covers the gap between the process exiting and the
-        // image being unmapped, which is not instantaneous.
+        // Wait on our own PID rather than sleeping a guessed interval: this is
+        // scheduled while the "Removed" screen is still up, and Windows doesn't
+        // delete the file of a running program. The loop is for the moment
+        // between its end and Windows letting go of it.
         //
         // Both values travel by environment variable, not string interpolation:
         // the path is user-chosen and would otherwise need quoting inside an
@@ -217,6 +220,7 @@ pub fn schedule_self_delete(app: &AppHandle, dir: &Path) -> Result<(), String> {
                  Wait-Process -Id $env:REGENT_UNINSTALL_PID; \
                  for ($i = 0; $i -lt 20; $i++) { \
                    Remove-Item -Recurse -Force -LiteralPath $env:REGENT_UNINSTALL_DIR; \
+                   Remove-Item -Recurse -Force -LiteralPath $env:REGENT_UNINSTALL_WINDOW; \
                    if (-not (Test-Path -LiteralPath $env:REGENT_UNINSTALL_DIR)) { break }; \
                    Start-Sleep -Milliseconds 250 \
                  }",
@@ -227,6 +231,11 @@ pub fn schedule_self_delete(app: &AppHandle, dir: &Path) -> Result<(), String> {
             // this is what left an empty install directory behind.
             .current_dir(std::env::temp_dir())
             .env("REGENT_UNINSTALL_DIR", &goes)
+            // What this very window kept, 40 MB (setup.nsi does it for Setup).
+            .env(
+                "REGENT_UNINSTALL_WINDOW",
+                std::env::var("LOCALAPPDATA").unwrap_or_default() + r"\com.serveai.regent.setup",
+            )
             .env("REGENT_UNINSTALL_PID", std::process::id().to_string())
             .spawn()
             .map_err(|e| format!("cannot schedule cleanup: {e}"))?;

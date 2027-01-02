@@ -36,7 +36,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 fn main() -> ExitCode {
-    regent_kernel::helper::no_libraries_from_here();
+    regent_kernel::helper::first_thing();
     if regent_tools::was_to_read_a_pdf() {
         return ExitCode::SUCCESS;
     }

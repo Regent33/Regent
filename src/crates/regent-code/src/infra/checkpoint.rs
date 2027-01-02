@@ -97,6 +97,15 @@ impl GitCheckpoint {
             .map(str::to_owned)
             .collect())
     }
+
+    /// The untracked files that weren't there at snapshot time. A repo inside
+    /// this one ends with a slash, and is left alone.
+    async fn new_since_snapshot(&self) -> Result<Vec<String>, RegentError> {
+        let mut new = self.untracked().await?;
+        let before = self.untracked_before.lock().expect("checkpoint mutex");
+        new.retain(|path| !path.ends_with('/') && !before.contains(path));
+        Ok(new)
+    }
 }
 
 fn ckpt_err(message: impl Into<String>) -> RegentError {
@@ -173,23 +182,13 @@ impl Checkpoint for GitCheckpoint {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(ckpt_err(format!("{id:?} is not a checkpoint id")));
         }
-        let before = self
-            .untracked_before
-            .lock()
-            .expect("checkpoint mutex")
-            .clone();
-        // A repo inside this one ends with a slash, and is left alone.
-        let by_the_run = |path: &String| !path.ends_with('/') && !before.contains(path);
-        let mut new = self.untracked().await?;
-        new.retain(by_the_run);
+        let new = self.new_since_snapshot().await?;
         let kept = self.keep(id, &new).await?;
         // Restore tracked files (modified + deleted) to the snapshot state.
         self.git(&["checkout", id, "--", "."]).await?;
         // Remove files the execute phase newly created (untracked now, but not
         // at snapshot); pre-existing untracked work is left untouched.
-        let mut new = self.untracked().await?;
-        new.retain(by_the_run);
-        for path in new {
+        for path in self.new_since_snapshot().await? {
             let full = self.workspace.join(&path);
             if full.is_file() {
                 std::fs::remove_file(&full).map_err(|e| ckpt_err(e.to_string()))?;

@@ -92,6 +92,12 @@ impl Cdp {
         }
     }
 
+    /// The target it talks to, as `Event::session` names it.
+    #[must_use]
+    pub fn session(&self) -> Option<String> {
+        self.session.clone()
+    }
+
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, MediaError> {
         let id = self.inner.next.fetch_add(1, Ordering::Relaxed);
         let mut msg = json!({"id": id, "method": method, "params": params});

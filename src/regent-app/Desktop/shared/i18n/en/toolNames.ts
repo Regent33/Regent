@@ -23,6 +23,7 @@ export const toolNames = {
   render_video: 'Make a video',
   edit_video: 'Edit a video',
   review_3d: 'Check a 3D model',
+  try_page: 'Try a web page',
   image_generation: 'Make a picture',
   video_generation: 'Make a clip',
   audio_generation: 'Make a sound',

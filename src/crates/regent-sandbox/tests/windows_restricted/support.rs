@@ -159,12 +159,27 @@ pub fn sddl(path: &Path) -> String {
 
 /// The SDDL with an empty label section dropped. Removing a label leaves an
 /// empty `S:` behind (removing the SACL itself needs SeSecurityPrivilege,
-/// that is admin), and it grants exactly what no label does.
+/// that is admin), and it grants exactly what no label does. On a second drive
+/// the owner first gets the right to set a label on what is theirs (`security.rs`):
+/// that one stays.
 pub fn access(sddl: &str) -> String {
-    match sddl.find("S:") {
-        Some(i) if !sddl[i..].contains("(ML") => sddl[..i].to_string(),
-        _ => sddl.to_string(),
-    }
+    let sddl = match sddl.find("S:") {
+        Some(i) if !sddl[i..].contains("(ML") => &sddl[..i],
+        _ => sddl,
+    };
+    // Each piece ends before the next entry, so the first is what stands in
+    // front of them all.
+    let pieces = sddl.split('(').enumerate();
+    pieces
+        .filter(|(_, piece)| !piece.contains(";WO;;;"))
+        .map(|(n, piece)| {
+            if n == 0 {
+                piece.into()
+            } else {
+                format!("({piece}")
+            }
+        })
+        .collect()
 }
 
 /// Whether process `pid` has ended (or ends within `wait`).

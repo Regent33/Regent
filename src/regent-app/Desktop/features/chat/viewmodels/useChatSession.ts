@@ -9,7 +9,7 @@
 // and MUST be answered (`approval.respond`) or the deacon denies at 120s.
 // Event/history mapping helpers live in data/eventDetails.ts; the code_task
 // follow-along lives in data/codeFlow.ts.
-import { type Dispatch, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type Dispatch, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { deaconRequest, isTauri } from '@/shared/infrastructure/rpc/client';
 import { subscribe } from '@/shared/state/deaconBus';
 import { goOnAs } from '@/shared/state/tabs';
@@ -132,11 +132,14 @@ export function useChatSession(initialSessionId?: string): ChatSession {
           return;
         }
         attach(now);
-        if (history?.ok === true && Array.isArray(history.value)) {
-          const items = history.value.flatMap(rowToItems);
-          if (items.length > 0) dispatch({ type: 'seeded', items });
-        }
-        setResuming(false); // together with the messages, not before them
+        // A long chat is drawn in small steps: in one go the App stood still.
+        startTransition(() => {
+          if (history?.ok === true && Array.isArray(history.value)) {
+            const items = history.value.flatMap(rowToItems);
+            if (items.length > 0) dispatch({ type: 'seeded', items });
+          }
+          setResuming(false); // together with the messages, not before them
+        });
       })();
     }
     return () => {

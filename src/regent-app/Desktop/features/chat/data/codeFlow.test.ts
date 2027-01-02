@@ -1,3 +1,4 @@
+import { t } from '@/shared/i18n/t';
 import { expect, test } from 'bun:test';
 import type { ChatEvent } from '@/shared/kernel/transcript';
 import type { DeaconEvent, subscribe } from '@/shared/state/deaconBus';
@@ -31,9 +32,12 @@ test('a coding session is followed only while this chat has one', () => {
   say('tool.start', { session_id: 'other', tool: 'terminal' });
   expect(seen.map((event) => event.type)).toEqual(['notice', 'tool-start']);
   expect(seen[1]).toMatchObject({ detail: 'src/a.ts', code: { kind: 'patch' } });
+  say('code.checking', { session_id: 'tester' });
+  say('tool.start', { session_id: 'tester', tool: 'try_page' });
+  expect(seen.slice(2)).toMatchObject([{ type: 'notice', text: t().chat.transcript.codeChecking }, { name: 'try_page' }]);
   code.end();
   say('tool.start', { session_id: 'mine', tool: 'terminal' });
-  expect(seen.length).toBe(2);
+  expect(seen.length).toBe(4);
   code.leave();
   expect(all.size).toBe(0);
 });

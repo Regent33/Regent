@@ -41,6 +41,22 @@ Blender names both, so any model finds them.
 
 - It needs Blender on the computer and takes 15 to 90 seconds. Without Blender the tool says so.
 - The judgement stays with the model. It sees the reference and the result in one picture, which is what was missing.
-- Pieces are compared by distance, 1.2 percent of the model's size. A gap smaller than that isn't found.
+- Parts are compared by distance, 1 percent of their own size. Less than half a millimetre counts as touching.
 - Real smoke and fire can crash Blender while it renders. That picture comes last, so the others are there already.
 - Roblox Studio, Godot, Unity, Cinema 4D and Houdini have the skill and their own ways to look, not this tool.
+
+## Added on 2 January 2027
+
+A strict test with planted faults showed that the review found none of them: a paper plane sunk into a desk, a handle three
+millimetres off its pot, a handle straight through it. It did complain about a plane that flew.
+
+- **It measures faults now** and lists them, the worst first: gaps, parts that cut through each other or sank into what they
+  stand on, parts nobody can see, faces that flicker or look inwards, a scale that isn't applied, jumps, flying through
+  something, a black or burnt-out picture.
+- **What flies is the model's to judge.** The tool says what has air around it and how far it is from the rest. Whether that
+  is right, geometry can't tell.
+- **What belongs together is known by its parent or its rig.** Real models have hundreds of pins and boards that cross. Parts
+  of one thing that go through each other are a note, and inside one mesh nothing is said about it at all.
+- **Each reference gets a camera of its own,** found by comparing outlines: direction and distance. That needs a background
+  that the thing stands out from.
+- **It renders too** (`render`), because a call through the connector ends after a minute and runs in the owner's own Blender.

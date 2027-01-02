@@ -3,6 +3,7 @@
 // has a stand-in here and the whole wizard can still be walked:
 //   /?uninstall  the removal flow
 //   /?existing   Regent already installed (the welcome screen's offer)
+//   /?installed=D:\\Regent   Windows: where Regent is so far (the folder page)
 //   /?fail=app   a stage that goes wrong (core, app or wire)
 import type { InstallOptions, Mode, StageStatus } from "@/app/state";
 
@@ -11,11 +12,13 @@ const preview = new URLSearchParams(window.location.search);
 
 export const previewMode: Mode = preview.has("uninstall") ? "uninstall" : "install";
 export const previewExisting = preview.has("existing") ? "~/.local/share/Regent" : null;
+export const previewInstalled = preview.get("installed");
 
 export interface Startup {
   mode: Mode;
   installDir: string;
   existingInstall: string | null;
+  installedIn: string | null;
 }
 
 export type InstallEvent =

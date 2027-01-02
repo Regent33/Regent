@@ -18,14 +18,21 @@ mod flow;
 mod install;
 mod ipc;
 mod launch;
+#[cfg(windows)]
+mod place;
+#[cfg(windows)]
+mod running;
 mod stages;
 mod uninstall;
+#[cfg(windows)]
+mod user_env;
 mod wire;
 
 // The install and wire stages reach these by their historical crate-root
 // paths; the definitions now live in `ipc`.
 pub(crate) use ipc::{log, InstallOptions};
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::AppHandle;
 
 #[tauri::command]
@@ -38,6 +45,7 @@ fn startup() -> flow::Startup {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
             existing_install: None,
+            installed_in: None,
         },
         flow::Mode::Install => {
             // Prefill the location with the install we found: "Reinstall" on
@@ -51,6 +59,7 @@ fn startup() -> flow::Startup {
                     .or_else(flow::installed_dir)
                     .unwrap_or_else(flow::default_install_dir),
                 existing_install: existing,
+                installed_in: flow::installed_dir(),
             }
         }
     }
@@ -61,9 +70,8 @@ fn startup() -> flow::Startup {
 /// The Location field is free text. Setup runs elevated when the UAC prompt is
 /// accepted — but a *declined* prompt still installs per-user, and even
 /// elevated there are unwritable targets (a read-only drive, a network share
-/// gone away). Without this the attempt dies several stages later inside
-/// install.ps1 and surfaces a raw PowerShell stack trace. Checked at the
-/// boundary, while the field is still in front of the person who typed it.
+/// gone away). Without this the attempt dies several stages later. Checked at
+/// the boundary, while the field is still in front of the person who typed it.
 ///
 /// Creating the directory is the check: permission is not reliably knowable on
 /// Windows without attempting the write. But the check must not leave litter —
@@ -88,35 +96,29 @@ fn check_location(dir: String) -> Result<(), String> {
         ));
     }
 
-    // Remember the part that already existed, so only OUR directories go.
-    let preexisting = path
-        .ancestors()
-        .find(|a| a.exists())
-        .map(std::path::Path::to_path_buf);
+    tidily(path, || {
+        std::fs::create_dir_all(path).map_err(|e| explain(&e, &dir))?;
+        // Creating a directory can succeed where writing files is still
+        // refused, so probe with the operation the install itself performs.
+        let probe = path.join(".regent-write-probe");
+        let probed = std::fs::write(&probe, b"").map_err(|e| explain(&e, &dir));
+        let _ = std::fs::remove_file(&probe);
+        probed
+    })
+}
 
-    // No `?` on the create: create_dir_all can plant SOME ancestors and then
-    // fail deeper (a permission wall three levels down), and an early return
-    // would skip the unwind below — stranding exactly the litter this function
-    // exists to avoid. Both failure paths must fall through to the cleanup.
-    let result = std::fs::create_dir_all(path)
-        .map_err(|e| explain(&e, &dir))
-        .and_then(|()| {
-            // Creating a directory can succeed where writing files is still
-            // refused, so probe with the operation the install itself performs.
-            let probe = path.join(".regent-write-probe");
-            let probed = std::fs::write(&probe, b"").map_err(|e| explain(&e, &dir));
-            let _ = std::fs::remove_file(&probe);
-            probed
-        });
-
-    // Unwind the chain we created, deepest first. remove_dir only deletes empty
-    // directories, so anything that gained content in the meantime survives.
-    if let Some(stop) = preexisting {
+/// Does `act`, and takes away again what it created of `path` and left empty:
+/// an empty `D:\Program Files\Regent` takes administrator rights to delete.
+pub(crate) fn tidily<T>(path: &std::path::Path, act: impl FnOnce() -> T) -> T {
+    let before = path.ancestors().find(|a| a.exists());
+    let before = before.map(std::path::Path::to_path_buf);
+    let done = act();
+    if let Some(stop) = before {
         for created in path.ancestors().take_while(|a| *a != stop) {
             let _ = std::fs::remove_dir(created);
         }
     }
-    result
+    done
 }
 
 /// Turn an io::Error into something worth reading on a wizard screen. The
@@ -138,24 +140,33 @@ fn explain(e: &std::io::Error, dir: &str) -> String {
 /// `install-event` channel.
 #[tauri::command]
 async fn start_install(app: AppHandle, options: ipc::InstallOptions) -> Result<(), String> {
+    BUSY.store(true, Ordering::Relaxed);
     tokio::spawn(async move {
-        match stages::run_stages(&app, &options).await {
-            Ok(()) => ipc::emit(&app, ipc::InstallEvent::Done),
-            Err(error) => ipc::emit(&app, ipc::InstallEvent::Failed { error }),
-        }
+        let done = stages::run_stages(&app, &options).await;
+        finish(&app, done);
     });
     Ok(())
+}
+
+/// Files are being moved: closing the window now would leave half a Regent.
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+fn finish(app: &AppHandle, done: Result<(), String>) {
+    BUSY.store(false, Ordering::Relaxed);
+    match done {
+        Ok(()) => ipc::emit(app, ipc::InstallEvent::Done),
+        Err(error) => ipc::emit(app, ipc::InstallEvent::Failed { error }),
+    }
 }
 
 /// Kick off the staged uninstall. Same channel, same three stages, run in
 /// reverse: the app comes off before the core it depends on.
 #[tauri::command]
 async fn start_uninstall(app: AppHandle) -> Result<(), String> {
+    BUSY.store(true, Ordering::Relaxed);
     tokio::spawn(async move {
-        match stages::run_uninstall_stages(&app).await {
-            Ok(()) => ipc::emit(&app, ipc::InstallEvent::Done),
-            Err(error) => ipc::emit(&app, ipc::InstallEvent::Failed { error }),
-        }
+        let done = stages::run_uninstall_stages(&app).await;
+        finish(&app, done);
     });
     Ok(())
 }
@@ -190,6 +201,12 @@ pub fn run() {
             launch::launch_app,
             quit
         ])
+        .on_window_event(|_, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } if BUSY.load(Ordering::Relaxed) => {
+                api.prevent_close();
+            }
+            _ => {}
+        })
         .setup(move |app| {
             // The window is declared in tauri.conf with the installer's title;
             // the OS title bar is the only chrome either mode has, so it has to
@@ -205,48 +222,4 @@ pub fn run() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn check_location_leaves_no_litter() {
-        // The bug this pins: probing D:\Program Files\Regent then backing out
-        // stranded an empty directory that needed administrator to delete.
-        let base = std::env::temp_dir().join(format!("regent-loc-{}", std::process::id()));
-        let target = base.join("a").join("b");
-        assert!(check_location(target.display().to_string()).is_ok());
-        assert!(
-            !base.exists(),
-            "probe left {base:?} behind — the created chain must be unwound"
-        );
-
-        // A directory that already existed is not ours to remove.
-        std::fs::create_dir_all(&base).unwrap();
-        assert!(check_location(base.display().to_string()).is_ok());
-        assert!(base.exists(), "pre-existing target must survive the probe");
-
-        // One with somebody's files in it is never his: removing him removes it.
-        std::fs::write(base.join("thesis.docx"), "").unwrap();
-        let refused = check_location(base.display().to_string()).unwrap_err();
-        assert!(refused.contains("other files"), "{refused}");
-        // An install that already sits in such a folder can still be updated.
-        let bin = base.join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let engine = format!("regent-deacon{}", std::env::consts::EXE_SUFFIX);
-        std::fs::write(bin.join(engine), "").unwrap();
-        assert!(check_location(base.display().to_string()).is_ok());
-        assert!(uninstall::holds_other_files(&base));
-        std::fs::remove_dir_all(&bin).unwrap();
-        std::fs::remove_file(base.join("thesis.docx")).unwrap();
-        assert!(!uninstall::holds_other_files(&base));
-
-        // A `bin` of programs that aren't his is somebody's own folder too.
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("my-tool.exe"), "").unwrap();
-        assert!(check_location(base.display().to_string()).is_err());
-        // One that a setup left half done isn't.
-        std::fs::write(bin.join("Regent-cli.exe"), "").unwrap();
-        assert!(check_location(base.display().to_string()).is_ok());
-        std::fs::remove_dir_all(&base).unwrap();
-    }
-}
+mod tests;

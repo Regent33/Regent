@@ -85,7 +85,6 @@ async fn a_command_gets_no_keys() {
 
 /// Runs `command`, waits for it `patience` at most, and says whether what it
 /// started was still at work two seconds later (`late.txt`).
-#[cfg(windows)]
 async fn went_on(command: &str, patience: Duration) -> bool {
     let dir = tempfile::tempdir().unwrap();
     let run = LocalBackend.run(command, dir.path(), Duration::from_secs(30));
@@ -96,18 +95,21 @@ async fn went_on(command: &str, patience: Duration) -> bool {
 
 /// Stop drops the command's future. The shell ended, and what it had started
 /// (a build, a server) went on by itself.
-#[cfg(windows)]
 #[tokio::test]
 async fn stop_ends_what_the_command_started_too() {
-    let command = "cmd /C \"ping -n 4 127.0.0.1 >nul & echo late> late.txt\"";
+    let command = match cfg!(windows) {
+        true => "cmd /C \"ping -n 4 127.0.0.1 >nul & echo late> late.txt\"",
+        false => "(sleep 3; echo late > late.txt) & wait",
+    };
     assert!(!went_on(command, Duration::from_secs(1)).await);
 }
 
 /// One that ended by itself may leave an app or a server open: as asked.
-#[cfg(windows)]
 #[tokio::test]
 async fn what_a_finished_command_left_open_stays_open() {
-    let command =
-        "start \"\" /b cmd /C \"ping -n 3 127.0.0.1 >nul & echo late> late.txt\" >nul 2>&1";
+    let command = match cfg!(windows) {
+        true => "start \"\" /b cmd /C \"ping -n 3 127.0.0.1 >nul & echo late> late.txt\" >nul 2>&1",
+        false => "(sleep 2; echo late > late.txt) > /dev/null 2>&1 &",
+    };
     assert!(went_on(command, Duration::from_secs(20)).await);
 }

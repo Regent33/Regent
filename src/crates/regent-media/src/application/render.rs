@@ -3,6 +3,7 @@
 
 use super::feed::{pipe_to_ffmpeg, write_pngs};
 use super::output::{Partial, render_limit, slot, within};
+use super::soundtrack::mixed;
 use crate::application::session::PageSession;
 use crate::domain::composition::{AudioTrack, Composition};
 use crate::domain::error::MediaError;
@@ -104,7 +105,7 @@ pub(super) async fn render_progress(
     let video = fmt != ExportFormat::PngSequence;
     if video {
         // Checked before a browser starts; built again once page sound is known.
-        encoder_args(&fmt, &comp, encoders().await?, partial.path())?;
+        encoder_args(&fmt, &comp, encoders().await?, None, partial.path())?;
     }
     let sound_dir = tempfile::tempdir()?;
     let started = Instant::now();
@@ -114,9 +115,15 @@ pub(super) async fn render_progress(
         if !video {
             write_pngs(&session, &comp, partial.path(), progress).await?;
         } else {
-            comp.audio
-                .extend(page_sound(&session, sound_dir.path()).await?);
-            let args = encoder_args(&fmt, &comp, encoders().await?, partial.path())?;
+            if fmt.audio_codec().is_none() {
+                comp.audio.clear();
+            } else {
+                comp.audio
+                    .extend(page_sound(&session, sound_dir.path()).await?);
+            }
+            let sound = mixed(&comp, fmt, sound_dir.path()).await?;
+            let sound = sound.as_ref().map(|(mix, master)| (mix.as_path(), *master));
+            let args = encoder_args(&fmt, &comp, encoders().await?, sound, partial.path())?;
             pipe_to_ffmpeg(&session, &comp, args, progress).await?;
         }
         let probed = verify(&fmt, &comp, partial.path()).await?;

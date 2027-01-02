@@ -47,6 +47,8 @@ pub struct Startup {
     pub(crate) mode: Mode,
     pub(crate) install_dir: String,
     pub(crate) existing_install: Option<String>,
+    /// Where Regent is now (Windows). Another folder means that he moves.
+    pub(crate) installed_in: Option<String>,
 }
 
 #[cfg(windows)]
@@ -63,29 +65,17 @@ pub(crate) fn existing_install() -> Option<String> {
 /// folder it would be a second Regent beside one in a folder of your own.
 #[cfg(windows)]
 pub(crate) fn installed_dir() -> Option<String> {
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Regent";
-    let out = std::process::Command::new(crate::launch::windows_program("reg.exe"))
-        .args(["query", key, "/v", "InstallLocation"])
-        .output()
+    let entry = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(crate::wire::LISTED)
         .ok()?;
-    let dir = location_in(&String::from_utf8_lossy(&out.stdout))?;
-    std::path::Path::new(&dir)
-        .join("bin")
-        .is_dir()
-        .then_some(dir)
+    let dir: String = entry.get_value("InstallLocation").ok()?;
+    let bin = std::path::Path::new(&dir).join("bin");
+    bin.is_dir().then_some(dir)
 }
 
 #[cfg(not(windows))]
 pub(crate) fn installed_dir() -> Option<String> {
     None
-}
-
-/// The value out of `reg query`, which may hold spaces.
-#[cfg(windows)]
-fn location_in(said: &str) -> Option<String> {
-    let line = said.lines().find(|l| l.contains("InstallLocation"))?;
-    let dir = line.split_once("REG_SZ")?.1.trim();
-    (!dir.is_empty()).then(|| dir.to_owned())
 }
 
 /// Per-user default install directory (no elevation required).
@@ -120,16 +110,6 @@ mod tests {
         assert_eq!(mode_for(None, false), Mode::Install);
         // `tauri dev` can only reach uninstall through the flag.
         assert_eq!(mode_for(Some("regent-installer"), true), Mode::Uninstall);
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn a_folder_of_your_own_is_found_again() {
-        let said = "\r\nHKEY_CURRENT_USER\\Uninstall\\Regent\r\n    InstallLocation    \
-                    REG_SZ    D:\\My Programs\\Regent\r\n\r\n";
-        assert_eq!(location_in(said).as_deref(), Some(r"D:\My Programs\Regent"));
-        assert_eq!(location_in("ERROR: The system was unable to find"), None);
-        assert_eq!(location_in("    InstallLocation    REG_SZ    "), None);
     }
 
     #[test]

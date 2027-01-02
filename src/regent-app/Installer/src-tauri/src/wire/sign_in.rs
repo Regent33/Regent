@@ -37,14 +37,16 @@ fn names(text: &str, dir: &Path) -> bool {
         false => text.to_owned(),
     };
     let text = same(text);
+    (written(&dir).iter()).any(|dir| text.contains(&same(dir)))
+}
+
+fn written(dir: &str) -> [String; 4] {
     [
-        dir.clone(),
+        dir.to_owned(),
         dir.replace('%', "%%"),
         dir.replace('&', "&amp;").replace('<', "&lt;"),
         dir.replace('\\', "\\\\").replace('"', "\\\""),
     ]
-    .iter()
-    .any(|written| text.contains(&same(written)))
 }
 
 /// The files in `folder` that start the Regent in `dir`.
@@ -87,6 +89,42 @@ pub(super) fn remove(app: &AppHandle, dir: &Path) {
         ),
         _ => {}
     }
+}
+
+/// `text` with the one folder in place of the other, in each system's writing.
+#[cfg(windows)]
+fn renamed(text: &str, old: &str, new: &str) -> String {
+    let mut pairs: Vec<_> = written(old).into_iter().zip(written(new)).collect();
+    // Most folders are written the same way everywhere, and once is enough.
+    pairs.dedup();
+    pairs
+        .iter()
+        .fold(text.to_owned(), |text, (was, is)| text.replace(was, is))
+}
+
+/// Regent has moved from `old` to `new`: what starts him at sign-in follows.
+#[cfg(windows)]
+pub(crate) fn follow(app: &AppHandle, old: &Path, new: &Path) {
+    let plain = |dir: &Path| format!("{}\\", dir.display().to_string().trim_end_matches('\\'));
+    let (old_dir, new_dir) = (plain(old), plain(new));
+    for file in folder().map(|at| ours(&at, old)).unwrap_or_default() {
+        let moved = std::fs::read_to_string(&file)
+            .map(|text| renamed(&text, &old_dir, &new_dir))
+            .and_then(|text| std::fs::write(&file, text));
+        if let Err(e) = moved {
+            log(app, format!("  note: {}: {e}", file.display()));
+        }
+    }
+    let _ = super::powershell_out(&format!(
+        "$task = Get-ScheduledTask -TaskName 'RegentDeacon' -ErrorAction SilentlyContinue\n\
+         foreach ($a in @($task.Actions)) {{\n\
+           if ($a.Execute) {{ $a.Execute = $a.Execute.Replace({0}, {1}) }}\n\
+           if ($a.Arguments) {{ $a.Arguments = $a.Arguments.Replace({0}, {1}) }}\n\
+         }}\n\
+         if ($task) {{ Set-ScheduledTask -InputObject $task | Out-Null }}",
+        super::ps_lit(&old_dir),
+        super::ps_lit(&new_dir)
+    ));
 }
 
 /// Takes the task out when it runs something in `dir`, and says what came of it.
@@ -152,6 +190,19 @@ mod tests {
             names("C:\\REGENT\\bin", Path::new("c:\\regent")),
             cfg!(windows)
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn what_starts_him_follows_him() {
+        let was = "start \"\" /min \"C:\\100%%\\Regent\\bin\\regent-gateway.exe\" start";
+        let (old, new) = (r"C:\100%\Regent\", r"D:\50%\Regent\");
+        let is = renamed(was, old, new);
+        assert_eq!(is, was.replace(r"C:\100%%", r"D:\50%%"));
+        // Into a folder whose name only goes on, and of another Regent.
+        let text = r"C:\R\bin\x C:\R two\bin\x";
+        let is = renamed(text, r"C:\R\", r"C:\R\R\");
+        assert_eq!(is, r"C:\R\R\bin\x C:\R two\bin\x");
     }
 
     /// The task's question is answered by the real Windows: nothing there is

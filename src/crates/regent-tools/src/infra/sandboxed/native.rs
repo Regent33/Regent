@@ -108,4 +108,12 @@ impl NativeTier for Posix {
             std::env::vars(),
         )?))
     }
+
+    fn sweep(&self, regent_home: &Path) -> Result<usize, SandboxError> {
+        #[cfg(target_os = "linux")]
+        use regent_sandbox::infra::linux::sweep;
+        #[cfg(target_os = "macos")]
+        use regent_sandbox::infra::macos::sweep;
+        Ok(sweep(regent_home))
+    }
 }

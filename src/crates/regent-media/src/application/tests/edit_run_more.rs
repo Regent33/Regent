@@ -114,3 +114,60 @@ async fn a_faded_concat_has_the_right_length() {
         "b's sound: {early} dB early, {late} dB late"
     );
 }
+
+/// A voice far too quiet, with one loud word: levelled by one gain, held
+/// under the peak, and the report says what came out.
+#[tokio::test(flavor = "multi_thread")]
+async fn loudnorm_reaches_its_target_and_says_what_it_measured() {
+    let _env = crate::infra::test_support::env_read().await;
+    if !ready() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let clip = dir.path().join("talk.mp4");
+    make(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x180:rate=10:duration=8",
+            "-f",
+            "lavfi",
+            "-i",
+            "anoisesrc=d=6:a=0.02:seed=1,volume='if(between(t,2,2.3),5,1)':eval=frame",
+        ],
+        &clip,
+    );
+    for (ask, want) in [
+        (r#"[{"op":"loudnorm"}]"#, -14.0),
+        (r#"[{"op":"loudnorm","target":-20}]"#, -20.0),
+    ] {
+        let out = dir.path().join(format!("out{want}.mp4"));
+        let done = run_edit(
+            std::slice::from_ref(&clip),
+            &ops(ask),
+            ExportFormat::Mp4(VideoCodec::H264),
+            &out,
+            false,
+        )
+        .await
+        .expect("edits");
+        let sound = done.sound.expect("measured");
+        assert!((sound.lufs - want).abs() <= 1.0, "{want}: {sound:?}");
+        assert!(sound.peak_db < -1.0, "{sound:?}");
+        assert_eq!(sound.silences, [[6.0, 8.0]], "the clip's last 2 s are mute");
+    }
+    // Only the picture changed: nothing is measured.
+    let out = dir.path().join("small.mp4");
+    let ask = ops(r#"[{"op":"resize","width":160,"height":90}]"#);
+    let done = run_edit(
+        &[clip],
+        &ask,
+        ExportFormat::Mp4(VideoCodec::H264),
+        &out,
+        false,
+    )
+    .await
+    .unwrap();
+    assert!(done.sound.is_none());
+}

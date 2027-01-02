@@ -68,23 +68,24 @@ pub fn protected_in(root: &Path) -> Vec<PathBuf> {
         true => paths.extend(CLAUDE_ACTS.iter().map(|n| claude.join(n))),
         false => paths.push(claude),
     }
-    paths.extend(repositories_in(root));
+    paths.extend(repositories_in(root).take(SIDE_BY_SIDE));
     paths
 }
 
 /// So many projects side by side are guarded: each costs a look per command.
 const SIDE_BY_SIDE: usize = 20;
+/// So many folders are looked into for one.
+const LOOKED_IN: usize = 1000;
 
 /// With `D:/projects` open, `shop/.git/config` could be changed by a command,
 /// and the owner's next `git status` in `shop` ran it (blind test, 2026-12-29).
-fn repositories_in(root: &Path) -> impl Iterator<Item = PathBuf> {
+pub(crate) fn repositories_in(root: &Path) -> impl Iterator<Item = PathBuf> {
     let entries = std::fs::read_dir(root).into_iter().flatten().flatten();
     entries
-        .take(1000)
+        .take(LOOKED_IN)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .map(|entry| entry.path().join(".git"))
         .filter(|git| git.is_dir())
-        .take(SIDE_BY_SIDE)
 }
 
 /// What in a `.git` folder is the repo's data, which a sandboxed `git` must
@@ -92,6 +93,10 @@ fn repositories_in(root: &Path) -> impl Iterator<Item = PathBuf> {
 /// (`config`, `hooks`, `info`, `commondir`, ...) is protected. `lfs` is
 /// git-lfs's object cache. Compared without case, as NTFS does.
 /// The macOS tier writes them into its profile.
+///
+/// The state of a merge, pick, rebase or bisect is data too: put back after each
+/// command, none of them could be finished (testers, 2027-01-02). The list of a
+/// rebase can hold `exec` lines, and only the one who continues it runs them.
 pub(crate) const GIT_DATA: &[&str] = &[
     "objects",
     "refs",
@@ -102,14 +107,36 @@ pub(crate) const GIT_DATA: &[&str] = &[
     "FETCH_HEAD",
     "COMMIT_EDITMSG",
     "packed-refs",
+    "packed-refs.new",
+    "gc.pid",
+    "gc.log",
     "lfs",
+    "AUTO_MERGE",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "REBASE_HEAD",
+    "SQUASH_MSG",
+    "shallow",
+    "rebase-merge",
+    "rebase-apply",
+    "sequencer",
+    "reftable",
 ];
 
+/// What the names of more data begin with.
+pub(crate) const GIT_DATA_STARTS: &[&str] = &["MERGE_", "BISECT_", "next-index-", "index.stash."];
+
 fn is_data(name: &str) -> bool {
-    GIT_DATA.iter().any(|d| d.eq_ignore_ascii_case(name))
-        || name
-            .get(..6)
-            .is_some_and(|p| p.eq_ignore_ascii_case("MERGE_"))
+    let starts = |with: &&str| {
+        name.get(..with.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(with))
+    };
+    // The owner's own git may be at work, and without its lock its commit fails.
+    let lock = Path::new(name)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lock"));
+    lock || GIT_DATA.iter().any(|d| d.eq_ignore_ascii_case(name))
+        || GIT_DATA_STARTS.iter().any(starts)
 }
 
 /// Whether `rest` (a path under a `.git` folder) is data. Under `modules/`

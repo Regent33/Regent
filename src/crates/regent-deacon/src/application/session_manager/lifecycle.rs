@@ -15,13 +15,15 @@ use tokio::sync::Mutex;
 /// What a session is being born for. `CodePlan` restricts the catalog to the
 /// read-only subset (the turn physically cannot edit); `CodeExecute` wraps the
 /// editing tools with edit-time diagnostics; `CodeTask` is the same for a task
-/// a chat handed over (ADR-057); `Chat` is everything else.
+/// a chat handed over (ADR-057); `CodeCheck` looks at big work of another one
+/// and can run it, not edit it (ADR-067); `Chat` is everything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SessionKind {
     Chat,
     CodePlan,
     CodeExecute,
     CodeTask,
+    CodeCheck,
     /// A detached autonomous job (`background_task`): chat-shaped catalog,
     /// but agentic by nature — never routed to the `light` profile (ADR-038
     /// P1), and no `ask_user` (nobody is present to answer).
