@@ -66,7 +66,7 @@ Lower third (slides in at 1 s, out at 5 s):
 ```html
 <div class="card" data-in="left" style="position:absolute;left:var(--safe);bottom:var(--safe);--at:1s;--for:.6s">
   <p class="title">Ana Lee</p><p class="caption">Head of Design</p></div>
-<script>Regent.show('.card', 0, 5);</script>
+<script>Regent.show('.card', 1, 5, .3);</script>
 ```
 
 Title card over a clip: a `.stage.center` above the `<video>`, a `.display`

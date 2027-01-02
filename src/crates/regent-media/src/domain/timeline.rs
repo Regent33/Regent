@@ -27,9 +27,21 @@ pub fn still_from(times_ms: &[f64], same: &[bool], duration_s: f64) -> Option<f6
 }
 
 /// Seconds as the model reads them: one decimal, none when whole.
-fn seconds(ms: f64) -> String {
+pub(super) fn seconds(ms: f64) -> String {
     let text = format!("{:.1}", ms / 1000.0);
     text.strip_suffix(".0").map_or(text.clone(), str::to_owned)
+}
+
+/// The sampled moments that show one flat colour and nothing else.
+#[must_use]
+pub fn blank_warning(at_ms: &[f64]) -> Option<String> {
+    let at: Vec<String> = at_ms.iter().map(|ms| seconds(*ms)).collect();
+    (!at.is_empty()).then(|| {
+        format!(
+            "the frame is empty, one flat colour, at {} s: put something in it, unless you mean it",
+            at.join(", ")
+        )
+    })
 }
 
 #[must_use]

@@ -189,6 +189,8 @@ impl Default for ToolsConfig {
                 "edit_video",
                 // Looks at a saved Blender file; the connector's tool names it.
                 "review_3d",
+                // Uses a web page of the project; the coding rules name it.
+                "try_page",
                 "setup_ffmpeg",
                 // Approval-gated download of the cut-out model (D2).
                 "setup_matting",

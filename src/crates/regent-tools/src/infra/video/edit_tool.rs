@@ -18,14 +18,15 @@ pub(super) fn definition() -> ToolDefinition {
         name: "edit_video".into(),
         description: "Edit existing video files with typed operations, run in order, one ffmpeg \
             run each; never raw ffmpeg. `inputs` are readable files (one, or two or more when \
-            the first op is concat). Each op is an object with `op` plus its fields: trim \
-            {start,end}, cut {start,end} (removes the span), concat {ranges?: [[start,end] per \
-            input], transition?: fade|fadeblack|fadewhite|dissolve|wipeleft|wiperight|\
-            slideleft|slideright|circleopen|circleclose, duration? 0.1-2 (default 0.5)} (first \
-            op only; joins inputs at input 0's size and rate), crop {x,y,width,height}, resize \
-            {width,height}, speed {factor 0.25-4}, fps {fps 1-60}, overlay \
-            {input,x,y,start?,end?} (an image or video), captions {file (.srt/.ass/.vtt),\
-            font_size?}, audio_replace {input}, audio_mix {input,volume?,duck? (dips it under \
+            the first op is concat), or one folder of numbered PNGs (a Blender render): its \
+            first op is fps, how many of them make a second. Each op is an object with `op` \
+            plus its fields: trim {start,end}, cut {start,end} (removes the span), concat \
+            {ranges?: [[start,end] per input], transition?: fade|fadeblack|fadewhite|dissolve|\
+            wipeleft|wiperight|slideleft|slideright|circleopen|circleclose, \
+            duration? 0.1-2 (default 0.5)} (first op only; joins inputs at input 0's size \
+            and rate), crop {x,y,width,height}, resize {width,height}, speed {factor 0.25-4}, \
+            fps {fps 1-60}, overlay {input,x,y,start?,end?} (an image or video), captions \
+            {file (.srt/.ass/.vtt),font_size?}, audio_replace {input}, audio_mix {input,volume?,duck? (dips it under \
             the clip's own sound)}, mute, audio_fade {fade_in?,fade_out?}, chroma_key \
             {color \"#rrggbb\",similarity? 0.01-1,blend? 0-1} and background_key \
             {threshold?,similarity?,blend?} (both make see-through pixels: format mov or \
@@ -38,7 +39,9 @@ pub(super) fn definition() -> ToolDefinition {
             (h264|h265) set the output; with neither, an input with alpha keeps its format (mov \
             stays mov, webm stays webm) and anything else becomes mp4. The result goes to \
             artifacts/video, never over \
-            an input or another file. Returns {ok, path, steps, elapsed_ms, probe}."
+            an input or another file. Returns {ok, path, steps, elapsed_ms, probe, \
+            sound?}; after an op on the sound, sound is what it measures: lufs, peak_db, \
+            silences."
             .into(),
         parameters: json!({
             "type": "object",

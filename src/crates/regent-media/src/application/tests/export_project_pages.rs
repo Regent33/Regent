@@ -172,7 +172,7 @@ async fn a_prototype_walkthrough_lasts_two_seconds_per_screen() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_preview_is_short_small_and_leaves_the_project_alone() {
+async fn a_preview_is_small_whole_and_leaves_the_project_alone() {
     let _env = crate::infra::test_support::env_read().await;
     if !browser() || resolve_ffmpeg().is_none() {
         eprintln!("skipped: needs a browser and ffmpeg");
@@ -198,8 +198,9 @@ async fn a_preview_is_short_small_and_leaves_the_project_alone() {
         report.width,
         report.height
     );
-    assert_eq!(report.fps, 30.0);
-    assert!(report.duration_s() <= 5.1, "{}", report.duration_s());
+    // All 8 s of it, in no more frames than 5 s at 30 fps.
+    assert!((report.duration_s() - 8.0).abs() < 0.1, "{report:?}");
+    assert!(report.frames <= 150 && report.fps >= 18.0, "{report:?}");
     assert_eq!(
         std::fs::read_to_string(p.dir.join("composition.json")).unwrap(),
         before

@@ -45,10 +45,17 @@ pub fn helper(program: impl AsRef<Path>) -> Command {
     cmd
 }
 
-/// The first thing Regent's own programs do: from then on Windows looks for no
-/// library in the folder they stand in. The terminal panel asks for a
-/// `conpty.dll` by its bare name, and one that a command had left there was
-/// loaded into the engine (2026-12-29). Programs it starts look as always.
+/// What Regent's own programs do before anything else.
+pub fn first_thing() {
+    no_libraries_from_here();
+    #[cfg(unix)]
+    crate::start_env::out_of_sight();
+}
+
+/// From then on Windows looks for no library in the folder they stand in. The
+/// terminal panel asks for a `conpty.dll` by its bare name, and one that a command
+/// had left there was loaded into the engine (2026-12-29). Programs it starts look
+/// as always.
 ///
 /// ponytail: someone who has `.` on PATH still means that folder.
 pub fn no_libraries_from_here() {

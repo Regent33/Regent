@@ -1,8 +1,8 @@
 # Sound
 
-Try `edit_video` first: `audio_replace`, `audio_mix`, `mute` and `audio_fade`
-cover the plain cases, and newer builds add `duck` and `loudnorm` (check its
-description). These recipes are for the rest. Every command reads local files
+Try `edit_video` first: `audio_replace`, `audio_mix` (with `duck`), `mute` and
+`audio_fade` cover the plain cases, and `loudnorm` reaches its target with one
+gain, holds the peaks and says what it measured. These recipes are for the rest. Every command reads local files
 only (`-protocol_whitelist file` before each `-i`), refuses to overwrite
 (`-n`), and writes a new file in `OUT/`.
 
@@ -81,7 +81,8 @@ quiet sounds weak and one that is too loud is turned down and squashed. Aim for
 -14 LUFS with true peaks at or under -1.5 dBFS for the web (other targets in
 `probe-and-check.md`).
 
-**One pass**, quick, fine for short speech clips:
+**One pass**, quick, for short speech clips. It rides the level as it goes, so
+music under a voice swells and sinks: never for a mix.
 
 ```
 ffmpeg -hide_banner -nostdin -n -protocol_whitelist file -i "in.mp4" -c:v copy -af "loudnorm=I=-14:TP=-1.5:LRA=11" -ar 48000 -c:a aac -b:a 192k -movflags +faststart "OUT/in-loud.mp4"
@@ -110,7 +111,7 @@ ffmpeg -hide_banner -nostdin -n -protocol_whitelist file -i "in.mp4" -map 0:v? -
 - Check the output with `ebur128` (`probe-and-check.md`): `I:` within 1 LU of
   -14.
 - Normalise once, at the end, on the finished mix. Sound bound for a Create
-  project is not normalised first: Create's mix does one pass on its master.
+  project is not normalised first: Create masters its own mix.
 
 ## Remove silences
 

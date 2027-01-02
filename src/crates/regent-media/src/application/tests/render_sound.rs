@@ -7,7 +7,7 @@ use crate::domain::export::VideoCodec;
 use crate::infra::browser::discover_browser;
 use crate::infra::ffmpeg_path::{resolve_ffmpeg, resolve_ffprobe};
 
-fn ready() -> bool {
+pub(crate) fn ready() -> bool {
     let ok =
         discover_browser().is_ok() && resolve_ffmpeg().is_some() && resolve_ffprobe().is_some();
     if !ok {
@@ -17,7 +17,7 @@ fn ready() -> bool {
 }
 
 /// A 2 s motion whose page makes `sound` (the body of `__regentSound`).
-fn project(sound: &str) -> tempfile::TempDir {
+pub(crate) fn project(sound: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("composition.json"),

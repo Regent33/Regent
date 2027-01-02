@@ -130,5 +130,9 @@ pub(in crate::infra) fn git(repo: &Path) -> Command {
     ] {
         git.env_remove(var);
     }
+    // A repository can say that it has only part of its commits. Git then
+    // fetches one that is missing, through the program its settings name
+    // (critic, 2027-01-02).
+    git.env("GIT_ALLOW_PROTOCOL", "none");
     git
 }

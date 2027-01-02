@@ -183,7 +183,7 @@ async fn a_real_browser_still_starts() {
         text(&out.stdout).contains("<title>it-runs</title>")
     };
     assert!(starts(), "it must start before anything was closed");
-    closed_whole(&f, &[own.clone()]);
+    closed_whole(&f, std::slice::from_ref(&own));
     assert!(
         !starts(),
         "closed as a whole it can't: else this proves nothing"

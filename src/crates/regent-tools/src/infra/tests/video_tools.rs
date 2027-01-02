@@ -187,3 +187,49 @@ async fn an_alpha_input_keeps_its_format_when_none_is_given() {
     );
     assert_eq!(v["probe"]["alpha"], true, "{v}");
 }
+
+/// What a 3D program rendered, as the model asks for it; and a film with sound
+/// says what it measures, its cut included.
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_become_a_film_and_a_films_sound_is_measured() {
+    let browser = regent_media::infra::browser::discover_browser().is_ok();
+    if regent_media::resolve_ffprobe().is_none() || !browser {
+        eprintln!("skipped: needs a browser, ffmpeg and ffprobe");
+        return;
+    }
+    let (_root, work, ctx) = jailed();
+    let shot = work.join("shot");
+    std::fs::create_dir(&shot).unwrap();
+    for n in 1..=12 {
+        let picture = image::RgbaImage::from_pixel(64, 48, image::Rgba([n * 20, 80, 90, 255]));
+        picture.save(shot.join(format!("{n:04}.png"))).unwrap();
+    }
+    let ask = json!({"inputs": ["shot"], "ops": [{"op": "fps", "fps": 24}]});
+    let v = call(&EditVideoTool, ask, &ctx).await;
+    assert_eq!(
+        (&v["probe"]["frames"], &v["probe"]["codec"]),
+        (&json!(12), &json!("h264")),
+        "{v}"
+    );
+    assert!(v.get("sound").is_none(), "{v}");
+
+    let page = "<style>body{margin:0;background:#07c;animation:c 1s steps(1,end) both}\
+        @keyframes c{to{background:#fc0}}</style><script>window.__regentSound=async()=>{\
+        const c=new OfflineAudioContext(2,96000,48000);for(const at of [0,1]){\
+        const o=c.createOscillator(),g=c.createGain();g.gain.setValueAtTime(.5,at);\
+        g.gain.exponentialRampToValueAtTime(.01,at+.9);o.connect(g).connect(c.destination);\
+        o.start(at);o.stop(at+.9)}return c.startRendering()}</script>";
+    std::fs::write(work.join("index.html"), page).unwrap();
+    let comp = r#"{"kind":"motion","width":320,"height":180,"fps":30,"duration_s":2}"#;
+    std::fs::write(work.join("composition.json"), comp).unwrap();
+    let ask = json!({"composition": ".", "format": "mp4"});
+    let v = call(&RenderVideoTool, ask, &ctx).await;
+    let sound = &v["sound"];
+    assert!((sound["lufs"].as_f64().unwrap() + 14.0).abs() <= 1.0, "{v}");
+    assert!(sound["peak_db"].as_f64().unwrap() < -1.0, "{v}");
+    assert_eq!(sound["cuts"][0]["at_s"], 1.0, "{v}");
+    assert!(
+        sound["cuts"][0]["sound_off_s"].as_f64().unwrap().abs() <= 0.02,
+        "{v}"
+    );
+}

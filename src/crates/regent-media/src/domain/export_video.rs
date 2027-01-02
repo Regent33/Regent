@@ -60,33 +60,28 @@ pub(crate) fn video_options(
     encoders: &BTreeSet<String>,
 ) -> Result<VideoOpts, MediaError> {
     let words = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
-    let plain = |args, audio_codec| VideoOpts {
+    let plain = |args| VideoOpts {
         args,
-        audio_codec,
+        audio_codec: fmt.audio_codec(),
         tail_filter: None,
     };
     Ok(match fmt {
-        ExportFormat::Mp4(VideoCodec::H264) => plain(h264(w, h, fps, encoders)?, Some("aac")),
+        ExportFormat::Mp4(VideoCodec::H264) => plain(h264(w, h, fps, encoders)?),
         ExportFormat::Mp4(VideoCodec::H265) => {
             need(encoders, "libx265")?;
-            plain(
-                words("-c:v libx265 -crf 20 -tag:v hvc1 -pix_fmt yuv420p"),
-                Some("aac"),
-            )
+            plain(words("-c:v libx265 -crf 20 -tag:v hvc1 -pix_fmt yuv420p"))
         }
         ExportFormat::Mov => {
             need(encoders, "prores_ks")?;
-            plain(
-                words("-c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -vendor apl0"),
-                Some("pcm_s16le"),
-            )
+            plain(words(
+                "-c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -vendor apl0",
+            ))
         }
         ExportFormat::Webm => {
             need(encoders, "libvpx-vp9")?;
-            plain(
-                words("-c:v libvpx-vp9 -pix_fmt yuva420p -b:v 0 -crf 30 -row-mt 1 -auto-alt-ref 0"),
-                Some("libopus"),
-            )
+            plain(words(
+                "-c:v libvpx-vp9 -pix_fmt yuva420p -b:v 0 -crf 30 -row-mt 1 -auto-alt-ref 0",
+            ))
         }
         ExportFormat::Gif => {
             if fps > 50 {

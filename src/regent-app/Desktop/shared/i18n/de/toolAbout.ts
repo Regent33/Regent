@@ -23,6 +23,7 @@ export const toolAbout = {
   render_video: 'Macht aus einer Animation eine Videodatei.',
   edit_video: 'Schneidet, verbindet und ändert Videos.',
   review_3d: 'Sieht ein 3D-Modell von allen Seiten an und sagt, was nicht stimmt.',
+  try_page: 'Öffnet eine selbst gebaute Webseite in einem versteckten Browser, benutzt sie wie ein Mensch und sieht sie sich an.',
   image_generation: 'Macht ein Bild aus Worten.',
   video_generation: 'Macht einen kurzen KI-Clip aus Worten.',
   audio_generation: 'Macht Musik oder einen Klang aus Worten.',

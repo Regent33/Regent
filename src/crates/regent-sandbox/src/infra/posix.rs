@@ -1,8 +1,9 @@
-//! Running one wrapped command on macOS and Linux: a process group of its
-//! own, its output collected while it runs, and the group killed when it
+//! Running one wrapped command on macOS and Linux: a session of its own, so
+//! that `/dev/tty` isn't the terminal Regent was started in, its output collected while it runs, and the group killed when it
 //! ends, on timeout, and when the future is dropped.
 
 use crate::domain::run::CommandOutput;
+use crate::infra::output::Kept;
 use std::io;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -33,7 +34,7 @@ struct Group(i32);
 impl Group {
     fn kill(&self) {
         // SAFETY: a plain syscall; a negative pid names the process group
-        // this command leads (`process_group(0)`).
+        // this command leads (`setsid`).
         unsafe { libc::kill(-self.0, libc::SIGKILL) };
     }
 }
@@ -45,12 +46,19 @@ impl Drop for Group {
 }
 
 /// Spawns `cmd` (program, arguments, environment and stdin already set)
-/// leading a new process group and waits up to `limit`. On timeout a stdin
+/// leading a new session and process group and waits up to `limit`. On timeout a stdin
 /// pipe is closed first and the command gets [`LINGER`] to end by itself;
 /// then the group is killed.
 pub async fn run(mut cmd: Command, limit: Duration) -> io::Result<CommandOutput> {
-    cmd.process_group(0)
-        .kill_on_drop(true)
+    // SAFETY: `setsid` is safe to call between fork and exec, and the closure
+    // touches nothing else.
+    unsafe {
+        cmd.pre_exec(|| match libc::setsid() {
+            -1 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+    cmd.kill_on_drop(true)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd.spawn()?;
@@ -100,18 +108,18 @@ pub async fn run(mut cmd: Command, limit: Duration) -> io::Result<CommandOutput>
 }
 
 async fn drain(pipe: Option<impl AsyncRead + Unpin>, mut stop: watch::Receiver<bool>) -> Vec<u8> {
-    let (mut buf, mut chunk) = (Vec::new(), vec![0u8; 16 * 1024]);
+    let (mut kept, mut chunk) = (Kept::default(), vec![0u8; 64 * 1024]);
     let Some(mut pipe) = pipe else {
-        return buf;
+        return Vec::new();
     };
     loop {
         tokio::select! {
             n = pipe.read(&mut chunk) => match n {
-                Ok(n @ 1..) => buf.extend_from_slice(&chunk[..n]),
+                Ok(n @ 1..) => kept.add(&chunk[..n]),
                 _ => break,
             },
             _ = stop.wait_for(|s| *s) => break,
         }
     }
-    buf
+    kept.all()
 }
