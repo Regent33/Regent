@@ -10,7 +10,7 @@ flowchart LR
     engine["Engine, CLI, voice server, gateway"] --> archive["One archive"]
     archive --> payload["src-tauri/payload/"]
     app["Desktop App"] --> payload
-    script["install.ps1 or install.sh"] --> payload
+    script["install.sh (not on Windows)"] --> payload
     payload --> setup["Regent Setup"]
     setup --> pc["Your computer"]
 ```
@@ -19,7 +19,7 @@ Setup installs in three steps and shows a live log:
 
 | Step | What happens |
 |---|---|
-| `core` | Runs the same install script as the one-line install, with the bundled archive. It unpacks the programs into `bin` and adds `regent` to your PATH if you ticked that. |
+| `core` | Unpacks the programs into `bin` and adds `regent` to your PATH if you ticked that. On Windows Setup does it itself ([ADR-068](../../../../docs/adr/ADR-068-setup-works-without-a-script.md)), elsewhere the script of the one-line install does, with the bundled archive. |
 | `app` | Copies the desktop App into `app` |
 | `wire` | Tells the App where the engine is, and adds the menu entry and the uninstaller. The desktop shortcut is optional. If it can't be made, the install still succeeds. |
 

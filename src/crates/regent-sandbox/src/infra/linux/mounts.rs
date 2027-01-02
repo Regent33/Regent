@@ -1,23 +1,32 @@
 //! What one command's mounts are, read from the disk just before it starts
 //! (a denied path made since the last command is hidden too), and what it
-//! must not leave behind. Plain `std::fs`, so every OS tests it.
+//! must not leave behind (`watch.rs`). Plain `std::fs`, so every OS tests it.
 
 use super::argv::Mount;
+use super::watch::{Git, Link, Watch, id_of, is_link, repositories};
 use crate::domain::defaults::git_data;
+use crate::domain::paths::{resolve_root, within};
+use crate::infra::own_git::links;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Protected paths a mount can't hold because nothing is there yet: a
-/// command could make one (a `.vscode/tasks.json`, a hook folder,
-/// `AGENTS.md`), so what appears there is moved away when it ends.
-#[derive(Debug, Default)]
-pub struct Watch {
-    /// (writable root, a protected path missing at the start)
-    missing: Vec<(PathBuf, PathBuf)>,
-    /// (writable root, its `.git` folder, the names in it at the start)
-    git: Vec<(PathBuf, PathBuf, Vec<OsString>)>,
+/// A protected name may be a link to a link; longer ways are nobody's.
+const HOPS: u8 = 5;
+/// So many submodules, and second worktrees, get a git folder they can write.
+const INNER: usize = 20;
+
+/// The folders and paths a command's mounts are made of.
+pub struct Ground<'a> {
+    pub writable: &'a [PathBuf],
+    pub denied: &'a [PathBuf],
+    /// Not the sandbox's to change, in the writable folders.
+    pub protected: &'a [PathBuf],
+    /// Git folders that lie elsewhere (`git_home.rs`), each with the writable
+    /// folder they belong to.
+    pub git_homes: &'a [(PathBuf, PathBuf)],
+    /// The owner's Unix sockets.
+    pub sockets: &'a [PathBuf],
 }
 
 /// The mounts for the policy's paths as they are on disk now.
@@ -29,114 +38,196 @@ pub struct Watch {
 ///   renamed or deleted either). A `.git` folder is bound read-write over
 ///   itself (so it can't be moved aside and replaced) with every entry but
 ///   git's data read-only in it ([`git_data`]): git still commits.
-pub fn plan(
-    writable: &[PathBuf],
-    denied: &[PathBuf],
-    protected: &[PathBuf],
-) -> (Vec<Mount>, Watch) {
-    let mut mounts: Vec<Mount> = (writable.iter().filter(|w| w.is_dir()))
-        .map(|w| Mount::Writable(w.clone()))
-        .collect();
-    for d in denied {
+/// - Nothing is mounted through a link: `.idea -> ../.ssh` laid the keys over
+///   their own cover (critic, 2027-01-02). See [`Plan::guard`].
+pub fn plan(ground: &Ground<'_>) -> (Vec<Mount>, Watch) {
+    let mut plan = Plan {
+        ground,
+        mounts: Vec::new(),
+        watch: Watch::default(),
+    };
+    for root in ground.writable.iter().filter(|w| w.is_dir()) {
+        plan.mounts.push(Mount::Writable(root.clone()));
+        plan.watch.roots.push(root.clone());
+        let there = repositories(root).into_iter();
+        let known = there.filter_map(|git| id_of(&git).map(|id| (git, id)));
+        plan.watch.known.extend(known);
+    }
+    for d in ground.denied {
         match fs::metadata(d) {
-            Ok(m) if m.is_dir() => mounts.push(Mount::HideDir(d.clone())),
-            Ok(_) => mounts.push(Mount::HideFile(d.clone())),
+            Ok(m) if m.is_dir() => plan.mounts.push(Mount::HideDir(d.clone())),
+            Ok(_) => plan.mounts.push(Mount::HideFile(d.clone())),
             Err(_) => {}
         }
     }
-    let mut watch = Watch::default();
-    for p in protected {
-        let root = p.parent().unwrap_or(p).to_path_buf();
-        let Ok(meta) = fs::metadata(p) else {
-            watch.missing.push((root, p.clone()));
-            continue;
-        };
-        let names = (meta.is_dir() && p.file_name() == Some(OsStr::new(".git")))
-            .then(|| names(p))
-            .flatten();
-        let Some(names) = names else {
-            mounts.push(Mount::ReadOnly(p.clone()));
-            continue;
-        };
-        mounts.push(Mount::Writable(p.clone()));
-        let guarded = names.iter().filter(|n| !git_data(Path::new(n)));
-        mounts.extend(guarded.map(|n| Mount::ReadOnly(p.join(n))));
-        watch.git.push((root, p.clone(), names));
+    for path in ground.protected {
+        plan.guard(path, HOPS);
     }
-    (mounts, watch)
+    // A command talks only to sockets in a place it can write (`connects.rs`).
+    for socket in ground.sockets {
+        if plan.root_of(socket).is_some() {
+            plan.add(Mount::ReadOnly(socket.clone()));
+        }
+    }
+    for (root, git) in ground.git_homes {
+        if !ground.denied.iter().any(|d| within(git, d)) {
+            plan.git(root, git);
+        }
+    }
+    (plan.mounts, plan.watch)
 }
 
-fn names(dir: &Path) -> Option<Vec<OsString>> {
+struct Plan<'a> {
+    ground: &'a Ground<'a>,
+    mounts: Vec<Mount>,
+    watch: Watch,
+}
+
+impl Plan<'_> {
+    /// The writable folder `path` lies in, unless what is denied lies deeper.
+    fn root_of(&self, path: &Path) -> Option<PathBuf> {
+        let deepest = |roots: &[PathBuf]| {
+            let holding = roots.iter().filter(|r| within(path, r));
+            holding.max_by_key(|r| r.components().count()).cloned()
+        };
+        let depth = |p: &PathBuf| p.components().count();
+        let root = deepest(self.ground.writable)?;
+        let denied = deepest(self.ground.denied).is_some_and(|d| depth(&d) >= depth(&root));
+        (!denied).then_some(root)
+    }
+
+    /// Keeps `path` as it is. A link on the way to it can't hold a mount: it is
+    /// remembered and put back (`watch.rs`), and what it leads to is guarded
+    /// where that really is. Outside of the writable folders that is nowhere:
+    /// nothing there can be written.
+    fn guard(&mut self, path: &Path, hops: u8) {
+        let Some(root) = self.root_of(path) else {
+            return;
+        };
+        let way = path.ancestors().take_while(|a| *a != root);
+        if let Some(link) = way.filter(|a| is_link(a)).last() {
+            let Ok(target) = fs::read_link(link) else {
+                return;
+            };
+            let to = link.parent().unwrap_or(&root).join(&target);
+            let to = match (to.parent(), to.file_name()) {
+                (Some(parent), Some(name)) => resolve_root(parent).join(name),
+                _ => resolve_root(&to),
+            };
+            let rest = path.strip_prefix(link).unwrap_or(Path::new(""));
+            // Joined with nothing, a path gets a `/` at its end.
+            let next = rest.iter().fold(to, |to, name| to.join(name));
+            self.watch.keep(Link {
+                root,
+                at: link.to_path_buf(),
+                target,
+            });
+            if hops > 0 {
+                self.guard(&next, hops - 1);
+            }
+            return;
+        }
+        // `.claude`, whose own names are guarded: with it moved aside, they
+        // are another folder's. A repository may be renamed.
+        let holder = path
+            .parent()
+            .filter(|dir| *dir != root && !path.ends_with(".git"));
+        if let Some(holder) = holder.filter(|dir| dir.is_dir()) {
+            self.add(Mount::Fixed(holder.to_path_buf()));
+        }
+        match fs::symlink_metadata(path) {
+            Ok(m) if m.is_dir() && path.file_name() == Some(OsStr::new(".git")) => {
+                self.git(&root, path);
+                for inner in self.inner(path) {
+                    self.git(&root, &inner);
+                }
+            }
+            Ok(_) => self.add(Mount::ReadOnly(path.to_path_buf())),
+            Err(_) => self.watch.missing.push((root, path.to_path_buf())),
+        }
+    }
+
+    fn add(&mut self, mount: Mount) {
+        if !self.mounts.contains(&mount) {
+            self.mounts.push(mount);
+        }
+    }
+
+    /// A git folder: open, but for what isn't git's data.
+    fn git(&mut self, root: &Path, git: &Path) {
+        let (Some(names), Some(id)) = (names(git), id_of(git)) else {
+            return self.add(Mount::ReadOnly(git.to_path_buf()));
+        };
+        if self.watch.gits.iter().any(|known| known.id == id) {
+            return;
+        }
+        self.add(Mount::Fixed(git.to_path_buf()));
+        for name in names.iter().filter(|n| !passes(n)) {
+            let at = git.join(name);
+            match is_link(&at) {
+                true => self.guard(&at, HOPS),
+                false => self.add(Mount::ReadOnly(at)),
+            }
+        }
+        self.watch.gits.push(Git {
+            root: root.to_path_buf(),
+            links: links(git).unwrap_or_default(),
+            git: git.to_path_buf(),
+            id,
+            names,
+        });
+    }
+
+    /// The git folders of its submodules, and of its second worktrees that lie
+    /// in a writable folder: a commit there writes here.
+    fn inner(&self, git: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        // A submodule's name may have `/` in it.
+        let mut todo = vec![(git.join("modules"), 3u8)];
+        while let Some((dir, deeper)) = todo.pop() {
+            for at in folders(&dir) {
+                match at.join("HEAD").is_file() {
+                    true => found.push(at),
+                    false if deeper > 0 => todo.push((at, deeper - 1)),
+                    false => {}
+                }
+            }
+        }
+        let here = |at: &PathBuf| {
+            let back = fs::read_to_string(at.join("gitdir")).unwrap_or_default();
+            self.root_of(Path::new(back.trim())).is_some()
+        };
+        found.extend(folders(&git.join("worktrees")).into_iter().filter(here));
+        found.truncate(INNER);
+        found
+    }
+}
+
+/// The sockets with a path in `table`, the kernel's `/proc/net/unix`. A command
+/// has a table of its own, so these are the owner's.
+pub(super) fn sockets(table: &str) -> Vec<PathBuf> {
+    let path = |line: &str| line.find(" /").map(|at| PathBuf::from(&line[at + 1..]));
+    table.lines().filter_map(path).collect()
+}
+
+/// What in a git folder a command may make and change: git's data, and the
+/// locks git takes. One may be the owner's own git at work, and nothing starts
+/// what is in it.
+pub(super) fn passes(name: &OsStr) -> bool {
+    let name = Path::new(name);
+    git_data(name) || name.extension() == Some(OsStr::new("lock"))
+}
+
+pub(super) fn names(dir: &Path) -> Option<Vec<OsString>> {
     let entries = fs::read_dir(dir).ok()?;
     Some(entries.flatten().map(|e| e.file_name()).collect())
 }
 
-impl Watch {
-    /// Moves away what appeared at a protected path while the command ran
-    /// (its tree is dead by now): anything at a path that was missing, and
-    /// a new name in `.git` that isn't git's data. It goes to
-    /// `$REGENT_HOME/sandbox/displaced/<stamp>`, or `.regent-displaced/<stamp>`
-    /// in its writable root when it can't (another filesystem), never
-    /// deleted: it may be the owner's own, made while the command ran.
-    /// Returns the notice for the model, empty when nothing appeared.
-    pub fn sweep(&self, regent_home: &Path) -> String {
-        let missing = (self.missing.iter())
-            .filter(|(_, p)| fs::symlink_metadata(p).is_ok())
-            .cloned();
-        let planted_git = self.git.iter().flat_map(|(root, git, before)| {
-            let now = names(git).unwrap_or_default().into_iter();
-            now.filter(|n| !before.contains(n) && !git_data(Path::new(n)))
-                .map(|n| (root.clone(), git.join(n)))
-        });
-        let appeared: Vec<(PathBuf, PathBuf)> = missing.chain(planted_git).collect();
-        if appeared.is_empty() {
-            return String::new();
-        }
-        let stamp = (SystemTime::now().duration_since(UNIX_EPOCH))
-            .map_or(0, |d| d.as_millis())
-            .to_string();
-        let (mut moved, mut failed) = (Vec::new(), Vec::new());
-        for (i, (root, path)) in appeared.iter().enumerate() {
-            let name = format!("{i}-{}", path.file_name().unwrap_or_default().display());
-            let dirs = [
-                regent_home.join("sandbox").join("displaced").join(&stamp),
-                root.join(".regent-displaced").join(&stamp),
-            ];
-            let to = |dir: &PathBuf| {
-                fs::create_dir_all(dir).and_then(|()| fs::rename(path, dir.join(&name)))
-            };
-            let list = if dirs.iter().any(|d| to(d).is_ok()) {
-                &mut moved
-            } else {
-                &mut failed
-            };
-            list.push(path.display().to_string());
-        }
-        notice(&moved, &failed, &stamp)
-    }
-}
-
-fn notice(moved: &[String], failed: &[String], stamp: &str) -> String {
-    let said = |text: String| format!("\n[regent sandbox] {text}\n");
-    let mut out = String::new();
-    if !moved.is_empty() {
-        tracing::warn!(paths = ?moved, "sandbox: planted protected paths moved away");
-        out += &said(format!(
-            "this command made paths that are not the sandbox's to make; they were moved \
-             away: {}. They are in $REGENT_HOME/sandbox/displaced/{stamp} (or \
-             .regent-displaced in the workspace).",
-            moved.join(", ")
-        ));
-    }
-    if !failed.is_empty() {
-        tracing::error!(paths = ?failed, "sandbox: planted protected paths NOT moved away");
-        out += &said(format!(
-            "these protected paths could NOT be moved away: {}. Don't run git or open the \
-             workspace in an editor until the owner has checked them.",
-            failed.join("; ")
-        ));
-    }
-    out
+/// The real folders in `dir`.
+fn folders(dir: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    let real = entries.filter(|e| e.file_type().is_ok_and(|kind| kind.is_dir()));
+    real.map(|e| e.path()).collect()
 }
 
 #[cfg(test)]

@@ -1,15 +1,18 @@
-//! Real placement. The core stage runs the *same* `install.ps1`/`install.sh`
+//! Real placement. On Windows Setup puts everything in place itself
+//! (`place.rs`). On macOS and Linux the core stage runs the *same* `install.sh`
 //! the one-liner uses, pointed at the bundled archive via REGENT_LOCAL_ARCHIVE
-//! so it never touches the network. Everything the scripts already do (extract,
-//! shim, PATH) stays there; this file only adds what a GUI install needs.
+//! so it never touches the network.
 
 use crate::{log, InstallOptions};
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use tauri::{AppHandle, Manager};
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-use tokio::process::Command;
+#[cfg(not(windows))]
+use {
+    std::future::Future,
+    std::process::Stdio,
+    tokio::io::{AsyncBufReadExt, AsyncRead, BufReader},
+    tokio::process::Command,
+};
 
 /// Where `scripts/build-payload.*` staged the binaries.
 fn payload_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -47,47 +50,46 @@ fn archive(payload: &Path) -> Result<PathBuf, String> {
     Err(format!("no regent-*.zip/.tar.gz in {payload:?}"))
 }
 
-fn script(payload: &Path) -> PathBuf {
-    payload.join(if cfg!(windows) {
-        "install.ps1"
-    } else {
-        "install.sh"
-    })
-}
-
-/// Deacon + CLI, via the bundled installer script in offline mode.
-pub async fn core(app: &AppHandle, options: &InstallOptions) -> Result<(), String> {
+/// The engine and the terminal program.
+pub async fn core(
+    app: &AppHandle,
+    options: &InstallOptions,
+    old: Option<PathBuf>,
+) -> Result<(), String> {
     let payload = payload_dir(app)?;
     let archive = archive(&payload)?;
-    let script = script(&payload);
+    #[cfg(windows)]
+    return crate::place::core(app, options, archive, old).await;
+    #[cfg(not(windows))]
+    {
+        let _ = old;
+        by_script(app, options, &payload.join("install.sh"), &archive).await
+    }
+}
+
+/// By the same script as the one-liner, in offline mode.
+#[cfg(not(windows))]
+async fn by_script(
+    app: &AppHandle,
+    options: &InstallOptions,
+    script: &Path,
+    archive: &Path,
+) -> Result<(), String> {
     if !script.is_file() {
         return Err(format!("missing {script:?}"));
     }
-    let bin_dir = Path::new(&options.install_dir).join("bin");
-
-    let mut cmd = if cfg!(windows) {
-        let mut c = Command::new(crate::launch::windows_program("powershell.exe"));
-        c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]);
-        c.arg(&script);
-        c
-    } else {
-        let mut c = Command::new("sh");
-        c.arg(&script);
-        c
-    };
+    let mut cmd = Command::new("sh");
+    cmd.arg(script);
     crate::launch::as_from_outside(cmd.as_std_mut());
-    cmd.env("REGENT_LOCAL_ARCHIVE", &archive)
-        .env("REGENT_BIN_DIR", &bin_dir)
-        // The GUI drives its own finish screen and Launch button, so the script
-        // must not open the interactive CLI setup wizard. REGENT_LOCAL_ARCHIVE
-        // already suppresses it (offline installs skip the launch), but set the
-        // dedicated flag explicitly so the intent does not ride on a side effect.
+    cmd.env("REGENT_LOCAL_ARCHIVE", archive)
+        .env(
+            "REGENT_BIN_DIR",
+            Path::new(&options.install_dir).join("bin"),
+        )
+        // Setup has its own last page with its own button, so the script must
+        // not open the setup in a terminal.
         .env("REGENT_NO_LAUNCH", "1")
-        // "Offline" was only true of the archive: install.ps1 then fetched a
-        // 105MB ffmpeg zip for the OPTIONAL camera tool, measured at ~200s on a
-        // 0.5MB/s link, with this screen showing one "fetching ffmpeg" line the
-        // whole time. The camera tool already prints the winget one-liner when
-        // ffmpeg is absent, so a GUI install skips it.
+        // 105 MB that only the camera needs, and it says itself how to get them.
         .env("REGENT_NO_FFMPEG", "1");
     if !options.add_to_path {
         cmd.env("REGENT_NO_PATH", "1");
@@ -111,7 +113,8 @@ pub async fn app_files(app: &AppHandle, options: &InstallOptions) -> Result<(), 
             continue;
         }
         let to = dest.join(entry.file_name());
-        std::fs::copy(entry.path(), &to).map_err(|e| format!("copy to {to:?}: {e}"))?;
+        crate::uninstall::patiently(|| std::fs::copy(entry.path(), &to).map(|_| ()))
+            .map_err(|e| format!("copy to {to:?}: {e}"))?;
         log(app, format!("  {}", to.display()));
         copied += 1;
     }
@@ -122,6 +125,7 @@ pub async fn app_files(app: &AppHandle, options: &InstallOptions) -> Result<(), 
 }
 
 /// Run `cmd`, forwarding every stdout/stderr line to the live log.
+#[cfg(not(windows))]
 async fn stream(app: &AppHandle, mut cmd: Command) -> Result<(), String> {
     let mut child = cmd
         .stdout(Stdio::piped())
@@ -141,12 +145,14 @@ async fn stream(app: &AppHandle, mut cmd: Command) -> Result<(), String> {
     }
 }
 
+#[cfg(not(windows))]
 async fn maybe(f: Option<impl Future<Output = ()>>) {
     if let Some(f) = f {
         f.await;
     }
 }
 
+#[cfg(not(windows))]
 async fn pump(app: AppHandle, pipe: impl AsyncRead + Unpin) {
     let mut lines = BufReader::new(pipe).lines();
     while let Ok(Some(line)) = lines.next_line().await {

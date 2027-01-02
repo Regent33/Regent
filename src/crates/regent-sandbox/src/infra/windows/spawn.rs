@@ -4,6 +4,7 @@
 use super::job::Job;
 use super::sys::{Handle, check, wide};
 use crate::domain::run::CommandOutput;
+use crate::infra::output::Kept;
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::windows::io::FromRawHandle;
@@ -137,9 +138,11 @@ pub(super) fn wait(child: Child, job: &Job, timeout: Duration) -> io::Result<Com
 
 fn drain(mut f: File) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = f.read_to_end(&mut buf);
-        buf
+        let (mut kept, mut chunk) = (Kept::default(), vec![0u8; 64 * 1024]);
+        while let Ok(n @ 1..) = f.read(&mut chunk) {
+            kept.add(&chunk[..n]);
+        }
+        kept.all()
     })
 }
 

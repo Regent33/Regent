@@ -1,7 +1,7 @@
 ---
 name: create
 description: "Make motion, mockups, prototypes. Or AI footage? Ask which."
-version: 1.3.0
+version: 1.4.0
 created_by: bundled
 pinned: true
 tags: [create, design, motion, mockup, prototype, video, html]
@@ -39,7 +39,8 @@ over time is `motion`; static screens are `mockup`; screens a person uses
 (clicks, types, chooses) are `prototype`. Say which you picked in one line.
 
 A motion with more than one scene (a launch film, a trailer, an ad) is directed,
-not only animated: read `references/films.md` before you write it.
+not only animated: read `references/films.md` before you write it. Read it for
+every vertical film too: a phone covers half of the picture.
 
 ## The loop
 
@@ -52,15 +53,20 @@ not only animated: read `references/films.md` before you write it.
    (a script error, a bad size, a mockup without screens). Fix exactly that
    and call again with the same `slug`; do not start over. The last good
    version is kept for you.
-4. Look at `poster` (the project's `poster.png`) with `vision_analyze` if
-   you can, and fix what is wrong: cut-off text, low contrast, empty space.
+4. Look with `vision_analyze`, if you can, at `stills` for a motion (nine
+   moments in one picture, the second under each) and at `poster` for the
+   others. Fix what is wrong: an empty or broken scene, cut-off text, low
+   contrast, empty space.
    If `poster` is null, `poster_error` says why this machine could not make
    one (no browser, renders busy). The project is saved; tell the user, and
    do not change the page for it.
-5. Read `warnings`, when the result has it: where a motion stands still for
-   most of its length or uses one-shot code; which of a prototype's controls
-   do nothing or throw (each one was clicked). Fix them before exporting.
-6. Only then call `export_project`. Do not export before the poster is right.
+5. Read `warnings`, when the result has it: which frames are empty; which
+   words of a vertical film lie under a phone app's buttons or are too small,
+   in pixels; where a motion stands still or uses one-shot code; which of a
+   prototype's controls do nothing or throw (each one was clicked). Fix them
+   before exporting.
+6. Only then call `export_project`. Do not export before the picture is right.
+   A film with sound comes back with `sound`: fix its `faults`, export again.
 7. Reply with the project name, its kind and one line on what it shows.
    Outside the Desktop app, also give the path of the preview.
 
@@ -115,7 +121,8 @@ Script helpers, all in seconds:
   animates any property. `ease` is `out`, `in`, `inOut`, `back` or `linear`.
   `Regent.animate('.card', {opacity:[0,1], transform:['translateY(40px)','none']}, {at:1, stagger:.12})`
 - `Regent.show(target, from, to)` shows an element only between two moments:
-  cut between scenes with it.
+  cut between scenes with it. The cut is hard. A fourth number fades in and out
+  over so many seconds, through the background.
 - `Regent.split('h1', 'word')` wraps each word (or `'char'`) and returns the
   spans, ready for `animate` with a `stagger`.
 - `Regent.count('#n', 0, 1200, {at:1, for:2})` counts a number up.
@@ -211,8 +218,8 @@ ducking, loudness, GIF, hardware encoders), load the `ffmpeg` skill; prefer
 - **Contrast.** Text on its background at least 4.5:1 (3:1 for very large
   text). Check light text on a photo or gradient; add a scrim if unsure.
 - **Space.** Keep text inside `--safe` of every edge (about 6% of the short
-  side) so nothing is cut by a phone or a TV. Align to one grid; do not
-  scatter.
+  side) so nothing is cut by a TV. A vertical film needs far more: class
+  `for-phone` on each scene. Align to one grid; do not scatter.
 - **Colour.** One accent colour, used for the one thing that matters. A dark
   or a light page, not a rainbow.
 - **Motion.** Entrances 0.5 to 0.9 s with the `out` ease; exits are shorter
@@ -230,6 +237,9 @@ ducking, loudness, GIF, hardware encoders), load the `ffmpeg` skill; prefer
 - A motion whose `duration_s` times `fps` is under one frame is refused.
 - A page that throws, even after a second, fails `create_project`. The error
   text is the page's own; read it before changing things.
-- `export_project` with `preset: "preview"` gives a small MP4 (1280 px,
-  5 s) to look at, not the final export. A mockup has no video.
+- `export_project` with `preset: "preview"` gives a small MP4 of the whole
+  film (1280 px, few frames a second) to look at, not the final export. A
+  mockup has no video.
+- Pictures a 3D program rendered (`0001.png`, `0002.png`...) become a clip with
+  `edit_video`: the folder as its input, `{"op":"fps","fps":24}` first.
 - Check: a `poster` path, an empty `blocked`, and no `warnings`.

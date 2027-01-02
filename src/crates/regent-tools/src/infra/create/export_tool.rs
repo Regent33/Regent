@@ -4,6 +4,7 @@
 use super::store_root;
 use crate::domain::contracts::ToolExecutor;
 use crate::domain::entities::ToolContext;
+use crate::infra::video::add_sound;
 use async_trait::async_trait;
 use regent_kernel::{RegentError, ToolDefinition, tool_error_json};
 use regent_media::application::export_project::{ProjectExport, export_for};
@@ -18,10 +19,12 @@ pub(super) fn definition() -> ToolDefinition {
         description: "Export a Create project (by slug) to html (one self-contained file), \
             pdf (a page per screen), png (a file per screen), poster, or video: mp4 (h264 or \
             h265, up to 4K at 60 fps), mov (transparent), webm, gif. A mockup has no video. \
-            preset \"preview\" makes a small file to look at: 1280 px on the long side, at \
-            most 5 s, 30 fps MP4 (a mockup gives its first screen as a PNG). Files go to the \
-            project's exports folder. Returns {paths, probe?}; probe is what ffprobe read \
-            back from a video."
+            preset \"preview\" makes a small MP4 to look at: the whole film, 1280 px on the \
+            long side, at most 150 frames or one a second (a mockup gives its first \
+            screen as a PNG). Files go to the project's exports folder. Returns {paths, \
+            probe?, sound?}; probe is what ffprobe read back from a video, sound what it \
+            measures: faults (the worst first), lufs, peak_db, silences, and for each hard \
+            cut how far the nearest sound starts from it."
             .into(),
         parameters: json!({
             "type": "object",
@@ -77,6 +80,10 @@ async fn run(args: Value, ctx: &ToolContext) -> Result<Value, String> {
             .is_some_and(|e| matches!(e, "mp4" | "mov" | "webm" | "gif"))
     }) {
         let report = probe(video).await.map_err(|e| e.to_string())?;
+        // A preview has too few frames to tell where its cuts are.
+        if what != ProjectExport::Preview {
+            add_sound(&mut out, video, &report).await;
+        }
         out["probe"] = serde_json::to_value(report).map_err(|e| e.to_string())?;
     }
     Ok(out)

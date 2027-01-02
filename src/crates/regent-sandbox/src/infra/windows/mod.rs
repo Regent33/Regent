@@ -26,13 +26,21 @@ pub mod vm_doc;
 #[cfg(windows)]
 mod acl;
 #[cfg(windows)]
+mod apart;
+#[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
+mod guard;
+#[cfg(windows)]
 mod job;
+#[cfg(windows)]
+mod jobserver;
 #[cfg(windows)]
 mod journal;
 #[cfg(windows)]
 mod lockfile;
+#[cfg(windows)]
+mod own_rights;
 #[cfg(windows)]
 mod program_parts;
 #[cfg(windows)]
@@ -40,7 +48,11 @@ mod protect;
 #[cfg(windows)]
 mod restore;
 #[cfg(windows)]
+mod restore_git;
+#[cfg(windows)]
 mod restricted;
+#[cfg(windows)]
+mod screens;
 #[cfg(windows)]
 mod security;
 #[cfg(windows)]

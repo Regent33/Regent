@@ -17,13 +17,18 @@ const withRegent = (dir: string) => {
   return last.toLowerCase() === "regent" ? trimmed : `${trimmed}${sep}Regent`;
 };
 
+/** `D:\Regent` and `d:/regent/` are one folder. */
+const plain = (dir: string) => dir.trim().replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
+
 export function Location({
   options,
+  installedIn,
   onChange,
   onBack,
   onInstall,
 }: {
   options: InstallOptions;
+  installedIn: string | null;
   onChange: (o: InstallOptions) => void;
   onBack: () => void;
   onInstall: () => void;
@@ -88,6 +93,11 @@ export function Location({
             Browse…
           </Button>
         </div>
+        {installedIn !== null && !error && plain(installedIn) !== plain(options.installDir) && (
+          <p role="status" className="mt-2 text-[13px] leading-relaxed text-text-secondary">
+            Regent is in <span className="break-words select-text">{installedIn}</span> now. Setup moves him here.
+          </p>
+        )}
         {error && (
           <p id="folder-error" role="alert" className="mt-2 text-[13px] leading-relaxed text-danger select-text">
             {error}

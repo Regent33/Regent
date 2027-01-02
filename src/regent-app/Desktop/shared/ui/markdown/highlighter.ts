@@ -80,13 +80,29 @@ const loadedLangs = new Set<string>();
 // the plain fallback the caller already renders while this resolves.
 const MAX_HIGHLIGHT_CHARS = 40_000;
 
+const waiting: (() => void)[] = [];
+
+/** One block at a time, each in a task of its own, the last one asked for first:
+ * a chat opens at its end. All at once, the App stood still for half a second. */
+function inTurn<T>(work: () => T): Promise<T> {
+  return new Promise((done) => {
+    if (waiting.push(() => done(work())) === 1) setTimeout(next);
+  });
+}
+
+function next(): void {
+  const work = waiting.pop();
+  if (waiting.length > 0) setTimeout(next);
+  work?.();
+}
+
 /** Highlight `code` as `rawLang` to an HTML string (a `<pre class="shiki">…`
  * fragment), loading + caching that language's grammar on first use. Returns
  * `undefined` for an unsupported language or an oversized block — the caller
  * renders its own plain fallback in that case. */
 export async function highlightCode(code: string, rawLang: string): Promise<string | undefined> {
   const ready = await highlighterFor(code, rawLang);
-  return ready?.highlighter.codeToHtml(code, { lang: ready.lang, themes: SHIKI_THEMES });
+  return ready && inTurn(() => ready.highlighter.codeToHtml(code, { lang: ready.lang, themes: SHIKI_THEMES }));
 }
 
 /** A word of code with its colours, light and dark (`--shiki-dark`). */
@@ -98,8 +114,9 @@ export interface CodeWord {
 /** The same, line by line, for lines that stand on grounds of their own. */
 export async function highlightLines(code: string, rawLang: string): Promise<CodeWord[][] | undefined> {
   const ready = await highlighterFor(code, rawLang);
-  const { tokens } = ready?.highlighter.codeToTokens(code, { lang: ready.lang, themes: SHIKI_THEMES }) ?? {};
-  return tokens?.map((line) => line.map(({ content, htmlStyle }) => ({ text: content, style: htmlStyle ?? {} })));
+  if (ready === undefined) return undefined;
+  const { tokens } = await inTurn(() => ready.highlighter.codeToTokens(code, { lang: ready.lang, themes: SHIKI_THEMES }));
+  return tokens.map((line) => line.map(({ content, htmlStyle }) => ({ text: content, style: htmlStyle ?? {} })));
 }
 
 async function highlighterFor(code: string, rawLang: string) {

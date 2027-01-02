@@ -26,6 +26,9 @@
 /* The glare: a skewed band of light crossing the glass (clipped to it). It
    rests off to the left, so a still band is an invisible one. */
 .shades-sweep {
+  background: linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / 0.6), rgb(255 255 255 / 0));
+  /* The glasses' own corner: it starts a third of their width before it. */
+  transform-origin: calc(400% / 3) 0;
   transform: skewX(-25deg);
 }
 .shades-sweep-once {

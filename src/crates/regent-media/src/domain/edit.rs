@@ -4,6 +4,7 @@
 
 use super::error::MediaError;
 use super::export::{ExportFormat, VideoCodec};
+use super::loudness::Master;
 use super::probe::ProbeReport;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -100,6 +101,9 @@ pub enum EditOp {
     /// The sound levelled to `target` LUFS (default −14).
     Loudnorm {
         target: Option<f64>,
+        /// Found out on the input by the runner (never given by the model).
+        #[serde(skip)]
+        master: Option<Master>,
     },
     /// A cut-out on a local model: `keep` is `subject` or `background`;
     /// `clean_plate` fills a removed subject from the clip's median frame.
@@ -144,6 +148,18 @@ impl EditOp {
             Self::Matte { clean_plate, .. } => *clean_plate != Some(true),
             _ => false,
         }
+    }
+
+    /// Whether this op changes how the sound is heard.
+    #[must_use]
+    pub fn is_sound(&self) -> bool {
+        matches!(
+            self,
+            Self::Loudnorm { .. }
+                | Self::AudioMix { .. }
+                | Self::AudioReplace { .. }
+                | Self::AudioFade { .. }
+        )
     }
 
     /// Where a `matte` op finds its model; `None` for any other op.

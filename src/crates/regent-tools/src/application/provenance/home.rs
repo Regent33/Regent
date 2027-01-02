@@ -20,6 +20,21 @@ pub(super) fn asks_this_computer(command: &str, reaches_out: fn(&str) -> bool) -
     !own.is_empty() && !others.iter().any(|part| reaches_out(&part.join(" ")))
 }
 
+/// Whether an address in `command` (in small letters) is that of another
+/// computer. A script that tries the owner's own server asks nobody else. The
+/// name comes after the last `@`, and a port behind it, often one the script
+/// works out: `localhost.example.com` and `localhost@example.com` are elsewhere.
+pub(super) fn names_another(command: &str) -> bool {
+    command.split("://").skip(1).any(|address| {
+        let ends = |c: char| c.is_whitespace() || "/\\?#\"'`".contains(c);
+        let server = address.split(ends).next().unwrap_or_default();
+        let name = server.rsplit('@').next().unwrap_or_default();
+        let mut here = ["localhost", "127.0.0.1", "[::1]"].into_iter();
+        let port = here.find_map(|own| name.strip_prefix(own));
+        !port.is_some_and(|port| port.is_empty() || port.starts_with(':'))
+    })
+}
+
 /// The commands of a line, in words. `None`: a quote stays open.
 fn parts(command: &str) -> Option<Vec<Vec<String>>> {
     let mut parts = vec![Vec::new()];

@@ -14,6 +14,17 @@ use std::path::Path;
 #[cfg(windows)]
 use std::path::PathBuf;
 use tauri::AppHandle;
+#[cfg(windows)]
+use windows::{
+    core::{Interface, HSTRING},
+    Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    },
+    Win32::UI::Shell::{
+        FOLDERID_Desktop, IShellLinkW, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT,
+    },
+};
 
 // ---- Windows -------------------------------------------------------------
 
@@ -40,18 +51,23 @@ pub(crate) fn start_menu_lnk(appdata: &str) -> PathBuf {
 /// this shortcut failed. The Start Menu entry survived the same machine
 /// because its folder is never redirected *and* `start_menu` creates it first.
 ///
-/// `GetFolderPath` reads the redirection, so it is the answer rather than a
-/// workaround. `%USERPROFILE%\Desktop` remains as a fallback for the case
-/// where it returns empty, and a directory that does not exist yields `None`
-/// rather than a path that is going to throw — the caller treats that as "this
-/// user has no Desktop to put a shortcut on", which is a fact, not an error.
+/// So Windows is asked. `%USERPROFILE%\Desktop` remains for when it doesn't
+/// say, and a directory that does not exist yields `None` rather than a path
+/// that is going to fail — the caller treats that as "this user has no Desktop
+/// to put a shortcut on", which is a fact, not an error.
 #[cfg(windows)]
 pub(crate) fn desktop_dir() -> Option<PathBuf> {
-    if let Ok(resolved) = super::powershell_out("[Environment]::GetFolderPath('Desktop')") {
-        let path = PathBuf::from(resolved);
-        if path.is_dir() {
-            return Some(path);
-        }
+    // SAFETY: a plain question; the answer is copied, and then given back.
+    let told = unsafe {
+        let told = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None);
+        told.ok().and_then(|text| {
+            let path = text.to_string().ok().map(PathBuf::from);
+            CoTaskMemFree(Some(text.0.cast()));
+            path
+        })
+    };
+    if let Some(path) = told.filter(|path| path.is_dir()) {
+        return Some(path);
     }
     let fallback = PathBuf::from(std::env::var("USERPROFILE").ok()?).join("Desktop");
     fallback.is_dir().then_some(fallback)
@@ -65,20 +81,22 @@ pub(crate) fn desktop_lnk(desktop: &Path) -> PathBuf {
     desktop.join("Regent.lnk")
 }
 
-/// Write a `.lnk` with WScript.Shell — the zero-dependency way, versus pulling
-/// in the whole COM crate stack for one call. The install directory comes from
-/// a user-editable text field, so every argument crosses `ps_lit` first: a path
-/// like `C:\Users\O'Brien\Regent` would otherwise break out of the quoting.
-/// This is the single escaped path-construction both shortcuts share.
+/// Write a `.lnk`, the way Explorer does.
 #[cfg(windows)]
 fn write_lnk(target: &Path, exe: &Path, working_dir: &Path) -> Result<(), String> {
-    super::powershell(&format!(
-        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut({}); \
-         $s.TargetPath = {}; $s.WorkingDirectory = {}; $s.Save()",
-        super::ps_lit(&target.display().to_string()),
-        super::ps_lit(&exe.display().to_string()),
-        super::ps_lit(&working_dir.display().to_string()),
-    ))
+    let write = || -> windows::core::Result<()> {
+        // SAFETY: COM as its manual has it; every text lives through its call.
+        unsafe {
+            // A thread that has it already says so, and that is fine.
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&HSTRING::from(exe))?;
+            link.SetWorkingDirectory(&HSTRING::from(working_dir))?;
+            link.cast::<IPersistFile>()?
+                .Save(&HSTRING::from(target), true)
+        }
+    };
+    write().map_err(|e| format!("{}: {e}", target.display()))
 }
 
 /// Always written, regardless of the Desktop-shortcut checkbox: the Start Menu
@@ -157,80 +175,4 @@ pub(super) fn desktop(app: &AppHandle, options: &InstallOptions) -> Result<(), S
 }
 
 #[cfg(test)]
-mod tests {
-    #[allow(unused_imports)]
-    use super::*;
-
-    // The install path is typed by hand into the Location screen; every
-    // shortcut path is built from it. These builders are what the writer and
-    // the uninstaller both go through, so they are pinned together.
-    #[test]
-    #[cfg(windows)]
-    fn shortcut_paths_land_where_windows_looks() {
-        let sm = start_menu_lnk(r"C:\Users\me\AppData\Roaming");
-        assert!(sm.ends_with("Regent.lnk"));
-        assert!(
-            sm.to_string_lossy().contains(r"Start Menu\Programs"),
-            "Start Menu shortcut must sit in the Search-indexed Programs folder"
-        );
-        // A REDIRECTED desktop, because that is the case that broke: the
-        // shortcut must land wherever the folder actually is, not under
-        // %USERPROFILE%. Asserting `ends_with("Desktop")` on a composed path
-        // was satisfied by the exact bug it was meant to catch.
-        let dt = desktop_lnk(Path::new(r"C:\Users\me\OneDrive\Desktop"));
-        assert_eq!(
-            dt,
-            PathBuf::from(r"C:\Users\me\OneDrive\Desktop\Regent.lnk")
-        );
-    }
-
-    /// The resolver must return a directory that EXISTS, or `None`. Returning
-    /// a plausible-looking path that does not exist is what turned a missing
-    /// folder into a `DirectoryNotFoundException` at `Save()` — one screen
-    /// saying "Something went wrong" after a wholly successful install.
-    #[test]
-    #[cfg(windows)]
-    fn the_resolved_desktop_is_a_real_directory_or_nothing() {
-        if let Some(dir) = desktop_dir() {
-            assert!(dir.is_dir(), "{dir:?} was handed back but does not exist");
-        }
-    }
-
-    /// The writer, for real: COM, a `.lnk` on disk, and the target read back.
-    ///
-    /// Everything above this is path arithmetic, which is what let the original
-    /// defect through — the paths looked right and nothing ever tried to save
-    /// one. This writes into a directory that exists (the fix's precondition)
-    /// and then, in the same test, into one that does not, which is precisely
-    /// the redirected-Desktop case and must fail rather than appear to work.
-    #[test]
-    #[cfg(windows)]
-    fn a_shortcut_is_written_into_a_real_folder_and_refused_by_a_missing_one() {
-        let base = std::env::temp_dir().join(format!("regent-lnk-{}", std::process::id()));
-        std::fs::create_dir_all(&base).expect("temp dir");
-        let exe = PathBuf::from(r"C:\Windows\System32\notepad.exe");
-
-        let lnk = desktop_lnk(&base);
-        write_lnk(&lnk, &exe, &base).expect("a real folder takes a shortcut");
-        assert!(lnk.is_file(), "no .lnk at {lnk:?}");
-        let target = super::super::powershell_out(&format!(
-            "(New-Object -ComObject WScript.Shell).CreateShortcut({}).TargetPath",
-            super::super::ps_lit(&lnk.display().to_string())
-        ))
-        .expect("read the shortcut back");
-        assert_eq!(
-            PathBuf::from(target),
-            exe,
-            "the .lnk exists but does not point at the app"
-        );
-
-        // The reported failure, reproduced through this same writer.
-        let missing = base.join("OneDrive-moved-this");
-        assert!(
-            write_lnk(&desktop_lnk(&missing), &exe, &base).is_err(),
-            "saving into a folder that does not exist must fail, not silently pass"
-        );
-
-        std::fs::remove_dir_all(&base).ok();
-    }
-}
+mod tests;

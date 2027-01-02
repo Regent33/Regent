@@ -31,7 +31,7 @@ pub(super) fn state_dir(regent_home: &Path) -> io::Result<PathBuf> {
     std::fs::create_dir_all(&dir)?;
     let path = wide(&dir);
     if !label_of(&path)?.contains(&DENIED_DIR_LABEL[2..]) {
-        set(&path, None, Some(DENIED_DIR_LABEL))?;
+        set(&path, &[], Some(DENIED_DIR_LABEL))?;
     }
     Ok(dir)
 }

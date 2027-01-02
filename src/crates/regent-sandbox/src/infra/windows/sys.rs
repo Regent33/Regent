@@ -10,7 +10,9 @@ use windows_sys::Win32::Security::Authorization::{
     ACCESS_MODE, ConvertStringSidToSidW, EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, SetEntriesInAclW,
     TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
-use windows_sys::Win32::Security::{ACE_FLAGS, ACL, PSID};
+use windows_sys::Win32::Security::{
+    ACCESS_DENIED_ACE, ACE_FLAGS, ACL, DeleteAce, EqualSid, GetAce, PSID,
+};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::core::BOOL;
 
@@ -101,6 +103,32 @@ pub(super) fn merged_acl(entries: &[EXPLICIT_ACCESS_W], old: *const ACL) -> io::
     // SAFETY: the entries and `old` are valid for the call.
     win32(unsafe { SetEntriesInAclW(entries.len() as u32, entries.as_ptr(), old, &mut out) })?;
     Ok(Local(out.cast()))
+}
+
+/// winnt.h; windows-sys keeps it behind a feature we need nothing else from.
+const ACCESS_DENIED_ACE_TYPE: u32 = 1;
+
+/// Takes what denies `sid` out of our copy of a list: revoking takes only what
+/// allows.
+pub(super) fn undeny(acl: *mut ACL, sid: &Sid) {
+    if acl.is_null() {
+        return;
+    }
+    // SAFETY: a valid ACL of our own, from `GetNamedSecurityInfoW`; each entry
+    // begins with its header, and one that denies has its SID behind its mask.
+    unsafe {
+        for at in (0..u32::from((*acl).AceCount)).rev() {
+            let mut ace = null_mut();
+            if GetAce(acl, at, &mut ace) == 0 {
+                continue;
+            }
+            let ace = ace.cast::<ACCESS_DENIED_ACE>();
+            let denies = u32::from((*ace).Header.AceType) == ACCESS_DENIED_ACE_TYPE;
+            if denies && EqualSid((&raw mut (*ace).SidStart).cast(), sid.as_psid()) != 0 {
+                DeleteAce(acl, at);
+            }
+        }
+    }
 }
 
 /// `s` as a NUL-terminated UTF-16 string.

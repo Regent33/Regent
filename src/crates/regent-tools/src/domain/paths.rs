@@ -21,7 +21,7 @@ impl ToolContext {
 /// not-yet-existing tail); the longest existing prefix is canonicalized so
 /// symlink escapes within it are caught, and the not-yet-created remainder is
 /// re-appended (a write to a new file is still contained).
-pub(super) fn contained(root: &Path, candidate: &Path) -> Option<PathBuf> {
+pub(crate) fn contained(root: &Path, candidate: &Path) -> Option<PathBuf> {
     if candidate.components().any(|c| c == Component::ParentDir) {
         return None;
     }

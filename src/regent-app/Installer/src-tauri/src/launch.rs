@@ -44,27 +44,23 @@ fn without(own: &str, list: &str) -> Option<String> {
 /// beside Setup first, in a folder that other programs may write to, and Setup
 /// runs as administrator. The folder is asked of Windows, not read from a
 /// variable, which any program can change for its user.
+#[cfg(windows)]
 pub(crate) fn windows_program(name: &str) -> std::path::PathBuf {
-    #[cfg(windows)]
-    {
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
-        }
-        let mut buffer = [0u16; 260];
-        // SAFETY: the buffer and its length match.
-        let n = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), 260) } as usize;
-        // No answer has never been seen; then nothing starts, rather than
-        // whatever has that name.
-        let system = std::path::PathBuf::from(String::from_utf16_lossy(&buffer[..n.min(260)]));
-        match name {
-            "powershell.exe" => system.join(r"WindowsPowerShell\v1.0").join(name),
-            "explorer.exe" => system.with_file_name(name),
-            _ => system.join(name),
-        }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
     }
-    #[cfg(not(windows))]
-    name.into()
+    let mut buffer = [0u16; 260];
+    // SAFETY: the buffer and its length match.
+    let n = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), 260) } as usize;
+    // No answer has never been seen; then nothing starts, rather than
+    // whatever has that name.
+    let system = std::path::PathBuf::from(String::from_utf16_lossy(&buffer[..n.min(260)]));
+    match name {
+        "powershell.exe" => system.join(r"WindowsPowerShell\v1.0").join(name),
+        "explorer.exe" => system.with_file_name(name),
+        _ => system.join(name),
+    }
 }
 
 /// Opens the app we just installed, then quits the installer.
@@ -88,8 +84,7 @@ pub(crate) fn launch_app(app: AppHandle, install_dir: String) -> Result<(), Stri
     // a deacon has no business starting life as administrator, and UIPI blocks
     // drag-and-drop into elevated windows besides. Explorer launches it with
     // the normal desktop token instead. The deacon pin still arrives:
-    // pin_deacon's SetEnvironmentVariable broadcast WM_SETTINGCHANGE, which
-    // Explorer honours, so its children see the fresh user environment.
+    // pin_deacon tells Explorer that the variables have changed, so its children see the fresh user environment.
     //
     // If Explorer itself cannot be spawned, fall back to a direct (elevated)
     // launch with the pin passed explicitly — a child inherits OUR stale

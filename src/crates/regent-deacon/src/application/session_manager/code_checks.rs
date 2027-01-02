@@ -4,9 +4,9 @@
 use super::SessionManager;
 use super::lifecycle::SessionKind;
 use crate::domain::errors::DeaconError;
-use regent_code::{Checkpoint, GitCheckpoint, VerifyRunner};
+use regent_code::{Checkpoint, GitCheckpoint, Verifier, VerifyOutcome, VerifyRunner};
 use regent_kernel::SessionId;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 /// `Checkpoint::take_back`, also when the run is stopped meanwhile: halfway, the
@@ -22,7 +22,76 @@ pub(super) async fn take_back(
         .unwrap_or_else(|why| (false, format!("Taking the work back failed: {why}")))
 }
 
+/// Gap H4: bounded fix turns after a red verify before the revert backstop.
+const MAX_FIX_ATTEMPTS: u32 = 2;
+
+/// What the project's tests said of a run's work.
+pub(super) struct Tested {
+    /// `None`: no tests here, or they couldn't be run.
+    pub verify: Option<VerifyOutcome>,
+    pub fix_attempts: u32,
+    /// Why they couldn't be run: no verdict, so nothing is undone.
+    pub unchecked: Option<String>,
+}
+
+impl Tested {
+    pub fn red(&self) -> bool {
+        self.verify.as_ref().is_some_and(|tests| !tests.passed)
+    }
+}
+
 impl SessionManager {
+    /// Runs the project's tests and, while they are red, feeds their output back
+    /// into the session that did the work: its context holds what it just did.
+    pub(super) async fn until_green(
+        &self,
+        session_id: &SessionId,
+        verifier: &VerifyRunner,
+        folder: &Path,
+        report: &mut String,
+    ) -> Result<Tested, DeaconError> {
+        let (mut verify, mut unchecked) = match verifier.verify(folder).await {
+            Ok(verify) => (verify, None),
+            Err(why) => (None, Some(why.to_string())),
+        };
+        let mut fix_attempts = 0;
+        loop {
+            if let Some(outcome) = &verify {
+                self.emit_event(
+                    "code.verify",
+                    serde_json::json!({
+                        "session_id": session_id.to_string(),
+                        "passed": outcome.passed,
+                        "summary": outcome.summary,
+                        "fix_attempts": fix_attempts,
+                    }),
+                );
+            }
+            let red = match &verify {
+                Some(outcome) if !outcome.passed && fix_attempts < MAX_FIX_ATTEMPTS => outcome,
+                _ => break,
+            };
+            fix_attempts += 1;
+            tracing::info!(fix_attempts, "verify red — running a fix turn");
+            let asked = regent_code::fix_prompt(red);
+            let fix = self.run_turn(session_id, &asked);
+            *report = self.to_the_end(session_id, fix).await?;
+            match verifier.verify(folder).await {
+                Ok(again) => verify = again,
+                Err(why) => {
+                    // The red verdict stands: nothing has shown a fix.
+                    unchecked = Some(why.to_string());
+                    break;
+                }
+            }
+        }
+        Ok(Tested {
+            verify,
+            fix_attempts,
+            unchecked,
+        })
+    }
+
     /// What runs the project's tests after a turn: the terminal of the session
     /// that did the work, so its sandbox and none of Regent's keys. It knows
     /// what that session read: a page may be behind the tests.

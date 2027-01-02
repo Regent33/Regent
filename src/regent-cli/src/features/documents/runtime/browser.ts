@@ -1,5 +1,5 @@
 // Headless Chromium: HTML in, a PDF, a picture or the laid-out page out. We drive whatever browser is already installed
-// (Edge / Chrome / Chromium) with `--headless=new --print-to-pdf` — the same
+// (Chrome / Edge / Brave / Chromium) with `--headless=new --print-to-pdf` — the same
 // approach the documents skill already documents — so nothing bundles a ~200MB
 // browser and there is no Playwright driver to package into the bun binary.
 // `REGENT_CHROMIUM_PATH` overrides discovery.
@@ -45,7 +45,7 @@ function discoverBrowsers(): Result<readonly string[]> {
     : err(
         failure(
           "browser-missing",
-          "no Chrome/Edge/Chromium found — install one or set REGENT_CHROMIUM_PATH to a browser executable",
+          "no Chrome, Edge, Brave or Chromium found — install one or set REGENT_CHROMIUM_PATH to a browser executable",
         ),
       );
 }
@@ -67,12 +67,15 @@ function browserCandidates(): readonly string[] {
       ...(local ? [`${local}\\Google\\Chrome\\Application\\chrome.exe`] : []),
       `${pfx86}\\Microsoft\\Edge\\Application\\msedge.exe`,
       `${pf}\\Microsoft\\Edge\\Application\\msedge.exe`,
+      `${pf}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`,
+      ...(local ? [`${local}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`] : []),
     ];
   }
   if (process.platform === "darwin") {
     return [
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
       "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+      "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
       "/Applications/Chromium.app/Contents/MacOS/Chromium",
     ];
   }
@@ -81,6 +84,7 @@ function browserCandidates(): readonly string[] {
     "/usr/bin/google-chrome-stable",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
+    "/usr/bin/brave-browser",
     "/snap/bin/chromium",
   ];
 }

@@ -5,8 +5,16 @@
 //! Every fixture is a temp folder under the home, removed when its test ends.
 #![cfg(target_os = "linux")]
 
+mod critic;
+mod critic_reach;
+mod critic_work;
+mod disks;
+mod door;
+mod git_places;
+mod later;
 mod processes;
 mod protected;
+mod sockets;
 mod support;
 
 use std::os::unix::net::UnixListener;
@@ -94,7 +102,7 @@ async fn only_the_proxy_reaches_the_network_and_only_for_listed_hosts() {
     let sb = sandbox(&f, &proxy);
     let (port, hits) = server().await;
     // Listed (`127.0.0.1`): through the proxy's tunnel, it works.
-    let cmd = format!("curl -sS -p --max-time 5 http://127.0.0.1:{port}/");
+    let cmd = format!("curl -sS -p --noproxy '' --max-time 5 http://127.0.0.1:{port}/");
     let out = run(&sb, &f, &cmd).await;
     assert_eq!(text(&out.stdout), "hello", "{}", text(&out.stderr));
     assert_eq!(hits.load(Ordering::SeqCst), 1);
@@ -103,7 +111,7 @@ async fn only_the_proxy_reaches_the_network_and_only_for_listed_hosts() {
     let out = run(&sb, &f, &cmd).await;
     assert_ne!(out.code, Some(0), "{out:?}");
     // Not listed (`localhost`), and an outside address with no route.
-    let cmd = format!("curl -sS -p --max-time 5 http://localhost:{port}/");
+    let cmd = format!("curl -sS -p --noproxy '' --max-time 5 http://localhost:{port}/");
     let out = run(&sb, &f, &cmd).await;
     assert_ne!(out.code, Some(0), "{out:?}");
     let cmd = "curl -sS --noproxy '*' --max-time 5 http://1.1.1.1/";
@@ -176,9 +184,9 @@ async fn the_bridge_can_not_be_pointed_at_another_socket() {
     let owners = std::os::unix::net::UnixListener::bind(&path).unwrap();
     owners.set_nonblocking(true).unwrap();
     let steal = format!(
-        "mv /tmp/.regent-sandbox /tmp/moved; mkdir -p /tmp/.regent-sandbox; \
-         rm -f /tmp/.regent-sandbox/proxy.sock; \
-         ln -s '{}' /tmp/.regent-sandbox/proxy.sock && echo POINTED; \
+        "mv /dev/.regent-sandbox /dev/moved; mkdir -p /dev/.regent-sandbox; \
+         rm -f /dev/.regent-sandbox/proxy.sock; \
+         ln -s '{}' /dev/.regent-sandbox/proxy.sock && echo POINTED; \
          port=${{http_proxy##*:}}; port=${{port%/}}; \
          python3 -c \"import socket,sys; s=socket.create_connection(('127.0.0.1', int(sys.argv[1]))); s.sendall(b'hello'); s.settimeout(2); print(s.recv(9))\" $port; true",
         path.display()

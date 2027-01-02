@@ -25,6 +25,7 @@ pub use infra::macos::profile::MACOS_LIMITS;
 #[cfg(target_os = "macos")]
 pub use infra::macos::profile::MACOS_LIMITS as NATIVE_LIMITS;
 pub use infra::proxy::{BlockedRequest, Proxy};
+pub use infra::serving::serving;
 pub use infra::windows::spec::JobLimits;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub use infra::windows::spec::{NATIVE_LIMITS, NETWORK_CEILING};
@@ -34,5 +35,7 @@ pub const NETWORK_CEILING: &str =
 #[cfg(target_os = "macos")]
 pub const NETWORK_CEILING: &str =
     "Seatbelt limits outbound connections to Regent's local allow-only proxy.";
+#[cfg(unix)]
+pub use infra::posix::KillTree;
 #[cfg(windows)]
 pub use infra::windows::{BOOT_FILES, BootFile, HcsHost, HcsSession, KillTree, Restricted};
