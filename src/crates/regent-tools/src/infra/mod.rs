@@ -47,6 +47,7 @@ pub mod terminal;
 mod text_arg;
 pub mod time_tool;
 pub mod todo;
+pub mod try_page;
 pub mod video;
 pub mod video_analyze;
 mod video_stills;

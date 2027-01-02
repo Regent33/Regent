@@ -74,12 +74,11 @@ fn a_ducked_track_is_keyed_by_the_others() {
 }
 
 #[test]
-fn loudnorm_runs_once_on_the_master() {
+fn the_mix_is_as_long_as_the_film_and_not_levelled_here() {
     let t = tracks(r#"{"file":"a.wav"},{"file":"b.wav"},{"file":"c.wav","duck":true}"#);
     let g = audio_graph(&t, 5.0);
-    assert_eq!(g.matches("loudnorm").count(), 1, "{g}");
     assert!(
-        g.contains("[mix]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"),
+        g.ends_with("[mix]apad,atrim=end=5.000000[aout]") && !g.contains("loudnorm"),
         "{g}"
     );
     let one = audio_graph(&tracks(r#"{"file":"a.wav","volume":0.5}"#), 5.0);

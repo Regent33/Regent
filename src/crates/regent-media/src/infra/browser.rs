@@ -3,11 +3,13 @@
 //! process is killed when the `Browser` is dropped.
 
 use super::cdp::Cdp;
+pub use super::find_browser::discover_browser;
+use super::find_browser::{browsers, starts};
 use super::network::lock_flags;
 use super::pipe;
 use crate::domain::error::MediaError;
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -15,68 +17,6 @@ use tokio::process::Child;
 
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(20);
 const EXIT_WAIT: Duration = Duration::from_secs(5);
-
-/// The installed browser: `REGENT_CHROMIUM_PATH`, else the first of the usual
-/// install locations that exists (same list as the CLI's `browser.ts`).
-pub fn discover_browser() -> Result<PathBuf, MediaError> {
-    if let Ok(path) = std::env::var("REGENT_CHROMIUM_PATH")
-        && !path.is_empty()
-    {
-        let p = PathBuf::from(&path);
-        return if p.exists() {
-            Ok(p)
-        } else {
-            Err(MediaError::Browser(format!(
-                "REGENT_CHROMIUM_PATH does not exist: {path}"
-            )))
-        };
-    }
-    candidates()
-        .into_iter()
-        .find(|c| c.exists())
-        .ok_or_else(|| {
-            MediaError::Browser(
-                "no Chrome/Edge/Chromium found - install one or set REGENT_CHROMIUM_PATH to a browser executable"
-                    .into(),
-            )
-        })
-}
-
-fn candidates() -> Vec<PathBuf> {
-    if cfg!(target_os = "windows") {
-        let var = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_owned());
-        let pf = var("PROGRAMFILES", r"C:\Program Files");
-        let x86 = var("PROGRAMFILES(X86)", r"C:\Program Files (x86)");
-        let mut v = vec![
-            format!(r"{pf}\Google\Chrome\Application\chrome.exe"),
-            format!(r"{x86}\Google\Chrome\Application\chrome.exe"),
-        ];
-        if let Ok(local) = std::env::var("LOCALAPPDATA") {
-            v.push(format!(r"{local}\Google\Chrome\Application\chrome.exe"));
-        }
-        v.push(format!(r"{x86}\Microsoft\Edge\Application\msedge.exe"));
-        v.push(format!(r"{pf}\Microsoft\Edge\Application\msedge.exe"));
-        v.into_iter().map(PathBuf::from).collect()
-    } else if cfg!(target_os = "macos") {
-        [
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-            "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        ]
-        .map(PathBuf::from)
-        .to_vec()
-    } else {
-        [
-            "/usr/bin/google-chrome",
-            "/usr/bin/google-chrome-stable",
-            "/usr/bin/chromium",
-            "/usr/bin/chromium-browser",
-            "/snap/bin/chromium",
-        ]
-        .map(PathBuf::from)
-        .to_vec()
-    }
-}
 
 pub struct Browser {
     /// Taken by `Drop`, which hands it to the thread that waits for the exit.
@@ -114,16 +54,42 @@ const LEAST_WINDOW: u32 = 500;
 
 impl Browser {
     pub async fn launch(width: u32, height: u32) -> Result<Browser, MediaError> {
-        Self::start(width, height, &lock_flags()).await
+        Self::start(width, height, &lock_flags(None)).await
+    }
+
+    /// [`Browser::launch`] for a page that a server on `port` of this computer
+    /// gives out: nothing else here can be reached.
+    pub async fn launch_beside(port: u16, size: (u32, u32)) -> Result<Browser, MediaError> {
+        Self::start(size.0, size.1, &lock_flags(Some(port))).await
     }
 
     async fn start(width: u32, height: u32, network: &[String]) -> Result<Browser, MediaError> {
-        let exe = discover_browser()?;
+        let mut last = None;
+        for exe in browsers()? {
+            match Self::start_one(&exe, width, height, network).await {
+                Ok(browser) => {
+                    starts(exe);
+                    return Ok(browser);
+                }
+                // One can be too old, as the Edge of a fresh Windows is, with a
+                // good one beside it (owner's computer, 2027-01-02).
+                Err(why) => last = Some(why),
+            }
+        }
+        Err(last.expect("at least one was found"))
+    }
+
+    async fn start_one(
+        exe: &Path,
+        width: u32,
+        height: u32,
+        network: &[String],
+    ) -> Result<Browser, MediaError> {
         let profile = tempfile::Builder::new()
             .prefix("regent-browser-")
             .tempdir()?
             .keep();
-        let spawned = pipe::spawn(&exe, |cmd| {
+        let spawned = pipe::spawn(exe, |cmd| {
             cmd.args([
                 "--headless=new",
                 // Create owns the virtual clock. Do not pace offline frames at
@@ -179,7 +145,8 @@ impl Browser {
                 let said = tokio::time::timeout(Duration::from_secs(1), said).await;
                 let said = said.ok().and_then(Result::ok).unwrap_or_default();
                 Err(MediaError::Browser(format!(
-                    "the browser exited at start-up: {said}"
+                    "{} exited at start-up: {said}",
+                    exe.display()
                 )))
             }
             Err(_) => Err(MediaError::Browser(format!(

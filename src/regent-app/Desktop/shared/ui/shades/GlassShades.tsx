@@ -9,6 +9,12 @@ import { SHADES_H, SHADES_W, shadesParts } from './shades';
 
 const PARTS = shadesParts();
 
+/** The glass as one outline. The glare is cut to it beside the drawing, and not
+ * in it: what moves inside an SVG is drawn anew for every frame, and the page
+ * around it with it. */
+const outline = (px: number) =>
+  `path("${PARTS.body.map(([x, y, n]) => `M${x * px} ${y * px}h${n * px}v${px}h${-n * px}z`).join('')}")`;
+
 /** The glare's band of light: once (as something opens), fast (while Regent
  * thinks), now and then (idle), or never. */
 export type Sweep = 'once' | 'fast' | 'idle' | 'none';
@@ -30,46 +36,32 @@ export function GlassShades({
   const id = useSvgId('shades');
   const w = SHADES_W * px;
   const h = SHADES_H * px;
+  const glass = (
+    <svg
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      shapeRendering="crispEdges"
+      className="shades-glass block overflow-visible"
+      style={{ '--shades-px': `${px}px` } as CSSProperties}
+    >
+      <GlassPixels id={`${id}b`} parts={PARTS} rows={SHADES_H} px={px} tint={BLACK_GLASS} />
+    </svg>
+  );
   return (
     <span aria-hidden className={`inline-block ${float ? 'shades-float' : ''} ${className}`}>
-      <svg
-        width={w}
-        height={h}
-        viewBox={`0 0 ${w} ${h}`}
-        shapeRendering="crispEdges"
-        className="shades-glass block overflow-visible"
-        style={{ '--shades-px': `${px}px` } as CSSProperties}
-      >
-        <GlassPixels id={`${id}b`} parts={PARTS} rows={SHADES_H} px={px} tint={BLACK_GLASS} />
-        {sweep !== 'none' && (
-          <>
-            <defs>
-              <linearGradient id={`${id}s`}>
-                <stop offset="0" stopColor="#fff" stopOpacity="0" />
-                <stop offset="0.5" stopColor="#fff" stopOpacity="0.6" />
-                <stop offset="1" stopColor="#fff" stopOpacity="0" />
-              </linearGradient>
-              <clipPath id={`${id}c`}>
-                {PARTS.body.map(([x, y, n]) => (
-                  <rect key={`${x},${y}`} x={x * px} y={y * px} width={n * px} height={px} />
-                ))}
-              </clipPath>
-            </defs>
-            <g clipPath={`url(#${id}c)`}>
-              <rect
-                key={String(replay)}
-                className={`shades-sweep shades-sweep-${sweep}`}
-                x={-w / 3}
-                y={0}
-                width={w / 4}
-                height={h}
-                fill={`url(#${id}s)`}
-                style={{ '--sweep-to': `${w * 1.6}px` } as CSSProperties}
-              />
-            </g>
-          </>
-        )}
-      </svg>
+      {sweep === 'none' ? glass : (
+        <span className="relative block">
+          {glass}
+          <span className="absolute inset-0" style={{ clipPath: outline(px) }}>
+            <span
+              key={String(replay)}
+              className={`shades-sweep shades-sweep-${sweep} absolute`}
+              style={{ left: -w / 3, width: w / 4, height: h, '--sweep-to': `${w * 1.6}px` } as CSSProperties}
+            />
+          </span>
+        </span>
+      )}
     </span>
   );
 }

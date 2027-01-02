@@ -8,14 +8,17 @@ fn p(s: &str) -> PathBuf {
 }
 
 fn line(mounts: &[Mount]) -> Vec<String> {
-    let args = args(
+    let cage = Cage {
         mounts,
-        Path::new("/opt/regent/regent-sandbox-bridge"),
-        Path::new("/h/u/.regent/sandbox/net-1-1.sock"),
-        41234,
-        Path::new("/h/u/work/proj"),
-        "echo hi > out.txt",
-    );
+        temp: (Path::new("/tmp/regent-sandbox-7/one"), Path::new("/tmp")),
+        bridge: Path::new("/opt/regent/regent-sandbox-bridge"),
+        socket: Path::new("/h/u/.regent/sandbox/net-1-1.sock"),
+        port: 41234,
+        closed: &[p("/h/u/.ssh")],
+        open: &[p("/h/u/work/proj")],
+        door: Some((3000, 9)),
+    };
+    let args = args(&cage, Path::new("/h/u/work/proj"), "echo hi > out.txt");
     args.iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect()
@@ -34,6 +37,7 @@ fn every_namespace_is_new_and_the_root_is_read_only() {
         &["--dev", "/dev"],
         &["--proc", "/proc"],
         &["--tmpfs", "/tmp"],
+        &["--bind", "/tmp/regent-sandbox-7/one", "/tmp"],
         &["--unshare-all"],
         &["--die-with-parent"],
         &["--new-session"],
@@ -48,11 +52,21 @@ fn every_namespace_is_new_and_the_root_is_read_only() {
 
 #[test]
 fn the_command_runs_under_the_bridge_in_the_working_folder() {
-    let args = line(&[]);
+    let args = line(&[Mount::ReadOnly(p("/h/u/work/proj/.idea"))]);
     let tail = [
         BRIDGE_INSIDE,
         SOCKET_INSIDE,
         "41234",
+        "--closed",
+        "/h/u/.ssh",
+        "--open",
+        "/h/u/work/proj",
+        "--door",
+        "3000",
+        "9",
+        "--guarded",
+        "/h/u/work/proj/.idea",
+        "--",
         "/bin/sh",
         "-c",
         "echo hi > out.txt",
@@ -88,12 +102,13 @@ fn mounts_go_shallow_to_deep_and_hidden_folders_end_read_only() {
     )
     .unwrap();
     let git = "/h/u/.regent/ws/s1/.git/config";
-    let config = at(&args, &["--ro-bind", git, git]).unwrap();
+    let config = at(&args, &["--ro-bind-try", git, git]).unwrap();
     let sealed = at(&args, &["--remount-ro", "/h/u/.regent"]).unwrap();
     // The session folder is bound inside the hidden home, then the home's
     // tmpfs is sealed, after everything mounted under it.
     assert!(hide < ws && ws < config && config < sealed, "{args:?}");
-    assert!(file < ws, "{args:?}");
+    // What hides a path comes last: nothing lies on top of it.
+    assert!(config < file, "{args:?}");
     let bridge = at(&args, &["--ro-bind", "/opt/regent/regent-sandbox-bridge"]).unwrap();
     assert!(bridge < sealed, "{args:?}");
 }

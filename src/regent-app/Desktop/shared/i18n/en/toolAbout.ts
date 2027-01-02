@@ -25,6 +25,7 @@ export const toolAbout = {
   render_video: 'Turns an animation into a video file.',
   edit_video: 'Cuts, joins and changes videos.',
   review_3d: 'Looks at a 3D model from all sides and says what is wrong.',
+  try_page: 'Opens a web page it built in a hidden browser, uses it like a person and looks at it.',
   image_generation: 'Makes a picture from words.',
   video_generation: 'Makes a short AI clip from words.',
   audio_generation: 'Makes music or a sound from words.',

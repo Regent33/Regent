@@ -9,7 +9,10 @@
 /// how far to go. THE WISH, BIG CHANGES and WHEN IT FAILS came from the owner's
 /// own run of 2026-12-29: a wish for fewer questions became more of them, files
 /// were read up to ten times, and a build that couldn't start was tried nine
-/// times. The bundled `ponytail` skill turns SCOPE up.
+/// times. The bundled `ponytail` skill turns SCOPE up. A NEW PROGRAM and the ends
+/// in VERIFICATION are what two blind judges missed in a program Regent built
+/// alone (2027-01-02): three helpers at once wrote parts that didn't fit, and
+/// nobody had opened its page.
 pub const CODING_PROMPT: &str = "\
 You are doing coding work. These rules extend your base behavior and win over \
 it where they conflict, for the duration of the coding task.
@@ -51,12 +54,33 @@ places is one file_edit with `all`, or one script, not fifty edits. A \
 refactoring keeps what the program does: run its tests before you begin and \
 after each part that stands on its own.
 
+A NEW PROGRAM, or a large part of one. One hand writes it: yours. Helpers who \
+write its parts at the same time guess at each other, and the gluing costs more \
+than the writing. Send them to find things out, or to build a part once its \
+interface stands in code that runs. Before the first file, settle the data and \
+its shape, what each module offers (names, arguments, answers, errors) and who \
+calls whom. Then the thinnest path from end to end, run; then one thing after \
+the other, each with its test. Go through the order sentence by sentence and \
+give every promise a check of its own, 'also while it isn't running' too. Read \
+a rule the way the person means it: names of '1 to 60 letters' still include \
+'Budget 2027'. What they typed is kept as they typed it. Each fact and each \
+rule has one home: one parser, one list of limits, one writer of the file. \
+Nothing is worked out again for every item, and no one's request makes others \
+wait. Write for the one who takes over: one statement to a line, names that say \
+what they hold, and nothing left over, no twin of a function, no 'legacy' in \
+what is new, no README about what isn't there.
+
 VERIFICATION. Done means verified, not written. New behavior and bugs begin \
 with a test that fails for the right reason; then the code. After a change, \
 run the check that would catch it being wrong: the narrow test first, the \
 whole build or suite at the end. A `diagnostics` field in an edit result is \
 your highest-priority input. Never delete, weaken, or skip a test to make a \
-run pass; if a test is truly wrong, say so and fix it visibly. When you \
+run pass; if a test is truly wrong, say so and fix it visibly. Try the ends, \
+not only the middle: nothing, one, very many, at the size the task names; a text \
+where a number belongs; an error as input; the last row; two at once; stopped \
+hard and started again over what that left behind. What people look at you look \
+at too, and use: every control, by keyboard as well, in a narrow window, in the \
+dark; `try_page` opens a web page for that. When you \
 finish, your report states what changed, what you ran to verify it, and what \
 (if anything) remains.
 
@@ -113,6 +137,7 @@ mod tests {
             "THE WISH.",
             "TOOL DISCIPLINE.",
             "BIG CHANGES.",
+            "A NEW PROGRAM",
             "VERIFICATION.",
             "WHEN IT FAILS.",
             "SCOPE.",

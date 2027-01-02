@@ -37,7 +37,8 @@ RUST_ALLOWED = {
     # The sandbox itself, and what runs inside it. `index.rs`: git by its full
     # path on macOS and Linux, where this crate leaves the kernel's helper out.
     "crates/regent-sandbox/src/infra/nested/index.rs": 1,
-    "crates/regent-sandbox/src/infra/linux/bubblewrap.rs": 2,
+    "crates/regent-sandbox/src/infra/linux/bubblewrap.rs": 1,
+    "crates/regent-sandbox/src/infra/linux/setup.rs": 1,
     "crates/regent-sandbox/src/infra/macos/seatbelt.rs": 1,
     "crates/regent-sandbox/src/bin/regent-guest/boot.rs": 2,
     "crates/regent-sandbox/src/bin/regent-guest/commands.rs": 1,

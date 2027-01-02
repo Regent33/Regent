@@ -9,6 +9,8 @@ use crate::domain::error::MediaError;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+pub(super) const STILLS: &str = "stills.jpg";
+
 /// `name.ext`, or `name-2.ext`... when taken now: a video's target, which a
 /// render refuses if it exists. A clash later still ends as `-2` (`keep`).
 pub(super) fn unused(dir: &Path, stem: &str, ext: &str) -> PathBuf {
@@ -77,4 +79,20 @@ pub(super) fn save_poster(project: &Path, png: &[u8]) -> Result<PathBuf, MediaEr
     let partial = Partial::beside(&project.join("poster.png"));
     std::fs::write(partial.path(), png)?;
     partial.replace()
+}
+
+/// The moments the last write's check looked at, as one picture beside the
+/// poster; gone again when a write makes none (a mockup).
+pub(super) fn save_stills(
+    project: &Path,
+    jpeg: Option<&[u8]>,
+) -> Result<Option<PathBuf>, MediaError> {
+    let file = project.join(STILLS);
+    let Some(jpeg) = jpeg else {
+        let _ = std::fs::remove_file(file);
+        return Ok(None);
+    };
+    let partial = Partial::beside(&file);
+    std::fs::write(partial.path(), jpeg)?;
+    partial.replace().map(Some)
 }

@@ -204,8 +204,12 @@ async fn export_project_preview_preset_is_small() {
             <= 1280,
         "{v}"
     );
-    assert_eq!(p["fps"].as_f64(), Some(30.0), "{v}");
-    assert!(p["frames"].as_u64().unwrap() <= 151, "{v}");
+    // The whole 8 s, in no more frames than 5 s at 30 fps.
+    assert_eq!(
+        (p["fps"].as_f64(), p["frames"].as_u64()),
+        (Some(18.0), Some(144)),
+        "{v}"
+    );
 }
 
 #[test]

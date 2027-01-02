@@ -10,7 +10,7 @@ use tokio::sync::RwLock;
 
 #[tokio::main]
 async fn main() {
-    regent_kernel::helper::no_libraries_from_here();
+    regent_kernel::helper::first_thing();
     // Keys the owner locked arrive as locked text; open them before use.
     for why in regent_kernel::key_lock::open_env() {
         println!("  ⚠ {why}");

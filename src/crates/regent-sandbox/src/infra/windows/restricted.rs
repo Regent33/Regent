@@ -3,14 +3,16 @@
 //! adds only a Job Object and a process.
 
 use super::acl::{self, Grants};
+use super::apart::Of;
 use super::desktop::Desktop;
 use super::job::Job;
 use super::spec::{
-    JobLimits, command_line, env_block, fresh_seed, sandbox_env, synthetic_sid, tool_cache,
+    BUILDS, JobLimits, LOCAL, PYTHON, PYTHON_FIRST, ROAMING, command_line, env_block, fresh_seed,
+    sandbox_env, synthetic_sid, tool_cache,
 };
 use super::sys::{Handle, Sid, system_dir};
 use super::token;
-use super::{journal, protect, security, spawn};
+use super::{apart, guard, jobserver, journal, protect, screens, spawn};
 use crate::domain::paths;
 use crate::domain::policy::Resolved;
 use crate::domain::run::{CommandOutput, SandboxError, Wrap};
@@ -37,6 +39,8 @@ pub struct Restricted {
     listable: Vec<PathBuf>,
     /// What its commands draw and capture: never the owner's screen.
     desktop: Desktop,
+    /// The owner's SID and this sandbox's own, for its jobserver.
+    names: (String, String),
     /// Revoked on drop, after the token is gone.
     _grants: Grants,
 }
@@ -59,8 +63,8 @@ impl Restricted {
         if let Some(why) = policy.refusal() {
             return Err(SandboxError::Refused(why));
         }
-        security::guard_own_process().map_err(unavailable("guard Regent's own process"))?;
-        security::guard_the_others();
+        guard::guard_own_process().map_err(unavailable("guard Regent's own process"))?;
+        guard::guard_the_others();
         let workspace = policy.writable().first().cloned().unwrap_or_default();
         let home = policy.regent_home();
         let seed =
@@ -69,13 +73,24 @@ impl Restricted {
         let sid = Sid::parse(&sid_text).map_err(unavailable("make its SID"))?;
         let own_text = synthetic_sid(fresh_seed());
         let own = Sid::parse(&own_text).map_err(unavailable("make its SID"))?;
-        let token = token::restricted(&sid, &own).map_err(unavailable("make its token"))?;
+        let mut more = apart::carried(&sid_text, &own_text);
+        match screens::close() {
+            Ok(()) => more.push(BUILDS.to_owned()),
+            Err(error) => tracing::warn!(%error, "sandbox: no builds, a screen stays open"),
+        }
+        let token = token::restricted(&sid, &own, &more).map_err(unavailable("make its token"))?;
         // The turn temp is this sandbox's alone (sandbox critic r2 M7); the
         // tool cache is shared by the workspace's sandboxes (r2 I5), and the
         // way into it lists, like the way into a session's folder.
         let tmp = policy.turn_tmp();
         let cache = tool_cache(home, seed);
-        std::fs::create_dir_all(&cache).map_err(unavailable("make its tool cache"))?;
+        let python = cache.join(PYTHON);
+        std::fs::create_dir_all(&python)
+            .and_then(|()| std::fs::write(python.join(PYTHON_FIRST.0), PYTHON_FIRST.1))
+            .map_err(unavailable("make its tool cache"))?;
+        for folder in [ROAMING, LOCAL] {
+            std::fs::create_dir_all(tmp.join(folder)).map_err(unavailable("make its home"))?;
+        }
         let mut shared: Vec<PathBuf> = (policy.writable().iter())
             .filter(|w| *w != tmp)
             .cloned()
@@ -84,16 +99,27 @@ impl Restricted {
         let mut listable = policy.listable().to_vec();
         listable.extend(cache.parent().map(Path::to_path_buf));
         let grants = Grants::apply(
-            &[(&sid_text, &shared), (&own_text, &[tmp.to_path_buf()])],
+            &[
+                (Of::Workspace, &sid_text, &shared),
+                (Of::Sandbox, &own_text, &[tmp.to_path_buf()]),
+            ],
             policy.denied_reads(),
             &listable,
             policy.once_closed(),
             home,
         )
         .map_err(unavailable("grant its folders"))?;
+        // One that can't be closed is no reason to have no sandbox.
+        if let Err(error) = apart::close_low(policy.low()) {
+            tracing::warn!(%error, "sandbox: LocalLow stays open to commands");
+        }
+        let user = token::user_sid().map_err(unavailable("make its desktop"))?;
+        let mut env = sandbox_env(env, proxy, tmp, &cache, Path::exists);
+        env.push(("CARGO_MAKEFLAGS".to_owned(), jobserver::told(&own_text)));
+        env.sort_by_key(|(k, _)| k.to_uppercase());
         Ok(Self {
             token,
-            env: env_block(&sandbox_env(env, proxy, tmp, &cache, Path::exists)),
+            env: env_block(&env),
             cmd_exe: system_dir()
                 .map_err(unavailable("find cmd.exe"))?
                 .join("cmd.exe"),
@@ -103,9 +129,8 @@ impl Restricted {
             regent_home: policy.regent_home().to_path_buf(),
             denied: policy.denied_reads().to_vec(),
             listable,
-            desktop: token::user_sid()
-                .and_then(|user| Desktop::new(&user, &own_text))
-                .map_err(unavailable("make its desktop"))?,
+            desktop: Desktop::new(&user, &own_text).map_err(unavailable("make its desktop"))?,
+            names: (user, own_text),
             _grants: grants,
         })
     }
@@ -128,7 +153,8 @@ impl Restricted {
             policy.once_closed(),
         ]
         .concat();
-        acl::unlabel(&all).map_err(unavailable("remove its labels"))
+        (acl::unlabel(&all).and_then(|()| apart::open_low(policy.low())))
+            .map_err(unavailable("remove its labels"))
     }
 }
 
@@ -163,6 +189,7 @@ impl Wrap for Restricted {
         let (protect, notice) = protect::begin(&self.regent_home, &self.workspace, &self.protected)
             .map_err(SandboxError::Refused)?;
         let desktop = &self.desktop.name;
+        let _places = jobserver::open(&self.names.0, &self.names.1)?;
         let child = spawn::spawn(
             &self.token,
             &job,

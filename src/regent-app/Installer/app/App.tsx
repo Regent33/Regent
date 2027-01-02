@@ -1,7 +1,7 @@
 // The wizard: which screen is showing, and what moves it to the next. All state
 // lives here; the screens only draw, and backend.ts talks to the Rust side.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { previewExisting, previewMode, quit, run as runStages, startup, isTauri } from "@/app/backend";
+import { previewExisting, previewInstalled, previewMode, quit, run as runStages, startup, isTauri } from "@/app/backend";
 import { freshStages, type InstallOptions, type Mode, type Screen, type Stage } from "@/app/state";
 import { Confirm } from "@/app/screens/Confirm";
 import { Failure } from "@/app/screens/Failure";
@@ -37,6 +37,8 @@ export function App() {
   // A Regent already on this machine (macOS and Linux; Windows uses Apps &
   // features). The welcome screen offers to remove it instead.
   const [existing, setExisting] = useState(previewExisting);
+  // Windows: the folder Regent is in so far. Into another one he moves.
+  const [installedIn, setInstalledIn] = useState(previewInstalled);
   // Whether the BINARY was launched as an uninstaller (uninstall.exe), as
   // opposed to the user flipping into the uninstall flow from the welcome
   // screen. Decides what Cancel on the confirm screen means: quit the app
@@ -51,6 +53,7 @@ export function App() {
         setStages(freshStages(s.mode));
         if (s.installDir) setOptions((o) => ({ ...o, installDir: s.installDir }));
         setExisting(s.existingInstall ?? null);
+        setInstalledIn(s.installedIn);
         if (s.mode === "uninstall") {
           setNativeUninstall(true);
           setScreen("confirm");
@@ -105,7 +108,13 @@ export function App() {
         return <License onBack={() => setScreen("welcome")} onNext={() => setScreen("location")} />;
       case "location":
         return (
-          <Location options={options} onChange={setOptions} onBack={() => setScreen("license")} onInstall={run} />
+          <Location
+            options={options}
+            installedIn={installedIn}
+            onChange={setOptions}
+            onBack={() => setScreen("license")}
+            onInstall={run}
+          />
         );
       case "confirm":
         return (

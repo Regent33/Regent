@@ -98,6 +98,7 @@ export const chat = {
       thoughtFor: (time: string): string => `Nag-isip nang ${time}`,
       codePlanning: 'Code task: nagpaplano (nagbabasa lang)',
       codeExecuting: 'Code task: isinasagawa ang plano',
+      codeChecking: 'Code task: sinusubukan ng hindi sumulat nito',
       verifyPassed: 'Pumasa sa pagsusuri',
       verifyFailed: 'Hindi pumasa sa pagsusuri',
       codeReverted: 'Ibinalik ang lahat sa dati bago ang task',

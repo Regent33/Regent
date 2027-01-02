@@ -2,7 +2,7 @@
 //! `preview`...) turned into a [`ProjectExport`], and the poster every write
 //! makes, with what the page tried to load and how it keeps to its timeline.
 
-use super::export_place::save_poster;
+use super::export_place::{save_poster, save_stills};
 use super::export_project::{ProjectExport, copy_tree};
 use super::project::Project;
 use super::project_list::save_checks;
@@ -55,11 +55,13 @@ impl ProjectExport {
 #[derive(Debug, Clone)]
 pub struct PosterReport {
     pub path: PathBuf,
+    /// A motion: nine moments of it as one picture, each with its second.
+    pub stills: Option<PathBuf>,
     /// URLs the page asked for that the lockdown refused.
     pub blocked: Vec<String>,
-    /// Where a motion does not follow its timeline (it stands still for most
-    /// of its length, or uses one-shot code), and which of a prototype's
-    /// controls do nothing. Warnings, never failures.
+    /// What is wrong in a motion's pictures (an empty frame, words a phone app
+    /// covers), where it does not follow its timeline, and which of a
+    /// prototype's controls do nothing. Warnings, never failures.
     pub warnings: Vec<String>,
 }
 
@@ -72,12 +74,15 @@ pub async fn make_poster(project: &Project) -> Result<PosterReport, MediaError> 
     let comp = Composition::load(snapshot.path())?;
     let checked = poster_checked(snapshot.path(), &comp).await?;
     let path = save_poster(&project.dir, &checked.png)?;
-    // Kept for the Create page, which shows a note while they stand.
+    let stills = save_stills(&project.dir, checked.stills.as_deref())?;
+    // Kept for the Create page, which says while they stand that the preview
+    // may differ from the export. What `looks` holds is the same in both.
     save_checks(&project.dir, &checked.warnings)?;
     Ok(PosterReport {
         path,
+        stills,
         blocked: checked.blocked,
-        warnings: checked.warnings,
+        warnings: [checked.looks, checked.warnings].concat(),
     })
 }
 

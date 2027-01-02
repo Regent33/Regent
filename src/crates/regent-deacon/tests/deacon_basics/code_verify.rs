@@ -89,13 +89,15 @@ async fn the_projects_tests_cannot_write_outside_the_sandbox() {
     assert!(!out.exists(), "the verify step ran outside the sandbox");
 }
 
-/// cargo doesn't start in the Windows sandbox, so the owner may let it out.
+/// What the Windows sandbox itself stops (ADR-066), the owner may let out. The
+/// words are Windows' own for its encryption, which no sandbox can use.
 #[cfg(windows)]
 #[tokio::test]
 async fn the_owners_yes_lets_the_projects_tests_run_outside() {
     let dir = TempDir::new().unwrap();
     let out = dir.path().join("out.txt");
-    crate_that_writes(&dir.path().join("ws"), &out);
+    let does = format!("std::fs::write({out:?}, \"x\").expect(\"SEC_E_NO_CREDENTIALS\");");
+    crate_with(&dir.path().join("ws"), &test_that(&does));
     let result = start_and_say(true, &dir, "home", Policy::default()).await;
     assert!(out.exists(), "{:?}", result.verify);
     assert!(result.verify.is_some_and(|v| v.passed));

@@ -23,6 +23,7 @@ export const toolAbout = {
   render_video: 'アニメーションを動画にします。',
   edit_video: '動画を切り、つなぎ、編集します。',
   review_3d: '3Dモデルをあらゆる方向から見て、おかしな所を伝えます。',
+  try_page: '作ったWebページを見えないブラウザで開き、人のように使って確かめます。',
   image_generation: '言葉から画像を作ります。',
   video_generation: '言葉から短い AI 動画を作ります。',
   audio_generation: '言葉から音楽や音を作ります。',

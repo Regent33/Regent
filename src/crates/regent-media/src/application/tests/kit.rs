@@ -147,3 +147,57 @@ async fn kit_helpers_land_where_the_clock_says() {
         "data-in near its end at 1.9 s, got {h}"
     );
 }
+
+/// How bright each frame of `script`'s two scenes is round their cut at 1 s,
+/// 0 to 255: two bright grounds over a black page.
+async fn brightness_at_the_cut(script: &str) -> Option<Vec<f64>> {
+    let _env = crate::infra::test_support::env_read().await;
+    if discover_browser().is_err() {
+        eprintln!("skipped: no Chrome/Edge/Chromium found");
+        return None;
+    }
+    let page = format!(
+        "<!doctype html><script src=\"kit/regent.js\"></script>\
+         <style>body{{margin:0;background:#000}} section{{position:absolute;inset:0;opacity:0}}</style>\
+         <section id=\"a\" style=\"background:#fff\"></section>\
+         <section id=\"b\" style=\"background:#fd0\"></section><script>{script}</script>"
+    );
+    let home = tempfile::tempdir().unwrap();
+    let p = write(home.path(), Some("cut"), "Cut", &page, MOTION, &[]).unwrap();
+    let s = PageSession::open(&p.dir, &p.comp).await.expect("opens");
+    let mut seen = Vec::new();
+    for frame in 15..45 {
+        s.seek(f64::from(frame) * 1000.0 / 30.0).await.unwrap();
+        let png = s.capture_small(64).await.unwrap();
+        let grey = image::load_from_memory(&png).unwrap().to_luma8();
+        let sum: u64 = grey.pixels().map(|p| u64::from(p.0[0])).sum();
+        seen.push(sum as f64 / f64::from(grey.width() * grey.height()));
+    }
+    Some(seen)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_never_dips_into_the_background() {
+    // White is 255 bright, the yellow 211; the page behind them is 0.
+    let hard = "Regent.show('#a', 0, 1); Regent.show('#b', 1);";
+    let Some(seen) = brightness_at_the_cut(hard).await else {
+        return;
+    };
+    assert!(seen[..15].iter().all(|b| *b > 250.0), "scene one: {seen:?}");
+    assert!(
+        seen[15..].iter().all(|b| (200.0..220.0).contains(b)),
+        "scene two: {seen:?}"
+    );
+    // A dissolve: only the next scene fades, over one that stays as long.
+    let dissolve = "Regent.show('#a', 0, 1.3); Regent.show('#b', 1, undefined, 0.3);";
+    let seen = brightness_at_the_cut(dissolve).await.unwrap();
+    assert!(seen.iter().all(|b| *b > 200.0), "{seen:?}");
+    assert!(
+        seen.iter().any(|b| (215.0..250.0).contains(b)),
+        "it blends: {seen:?}"
+    );
+    // Asked for, the fade to the page behind is still there.
+    let breath = "Regent.show('#a', 0, 1, 0.3); Regent.show('#b', 1, undefined, 0.3);";
+    let seen = brightness_at_the_cut(breath).await.unwrap();
+    assert!(seen.iter().any(|b| *b < 20.0), "{seen:?}");
+}

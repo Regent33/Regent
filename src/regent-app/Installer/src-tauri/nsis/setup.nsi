@@ -29,6 +29,18 @@ VIAddVersionKey "ProductVersion" "{{version}}"
 
 Page instfiles
 
+; A second double-click, because nothing seemed to happen yet.
+Function .onInit
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "RegentSetupIsOpen") p .r0 ?e'
+  Pop $1
+  StrCmp $1 183 0 first
+  FindWindow $0 "" "{{product_name}}"
+  IntCmp $0 0 +2
+  System::Call 'user32::SetForegroundWindow(p r0)'
+  Abort
+first:
+FunctionEnd
+
 Section
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
@@ -47,6 +59,12 @@ Section
   StrCmp $0 "" 0 has_webview
   File "/oname=webview2.exe" "{{webview2_bootstrapper_path}}"
   ExecWait '"$PLUGINSDIR\webview2.exe" /silent /install'
+  ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${WEBVIEW2}" "pv"
+  StrCmp $0 "" 0 has_webview
+  ReadRegStr $0 HKCU "SOFTWARE\${WEBVIEW2}" "pv"
+  StrCmp $0 "" 0 has_webview
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Regent's windows need Microsoft Edge WebView2, and Windows could not get it. Connect this computer to the internet and open Setup again."
+  Quit
 has_webview:
 
   ; What a Setup up to 0.2.1 left when it could not write to the folder it was
@@ -72,5 +90,8 @@ still_open:
   Sleep 500
   Goto still_open
 closed:
+  ; What its window kept (40 MB). Its helpers end a moment after it.
+  Sleep 1000
+  RMDir /r "$LOCALAPPDATA\com.serveai.regent.setup"
   SetOutPath "$TEMP"
 SectionEnd

@@ -136,16 +136,17 @@ impl SessionManager {
         let (mut catalog, review_catalog, mut ledger) = self
             .make_catalogs_and_prompt(&provider, &sid_cell, key, overlay, light, kind)
             .await?;
-        // Plan-mode (the `code.plan` read-only phase): restrict to the read-only
-        // subset so the plan turn physically cannot edit — write/terminal tools
-        // are absent from its catalog, not merely discouraged by the prompt.
-        if kind == SessionKind::CodePlan {
+        // A plan only reads and a check edits nothing: the other tools are
+        // absent from the catalog, not merely discouraged by the prompt.
+        let phase = match kind {
+            SessionKind::CodePlan => regent_code::Phase::Plan,
+            SessionKind::CodeCheck => regent_code::Phase::Check,
+            _ => regent_code::Phase::Execute,
+        };
+        if phase != regent_code::Phase::Execute {
             // names() not definitions(): the allow-list must see deferred
             // tools too, or they'd be dropped instead of un-deferred.
-            catalog.restrict_to(&regent_code::plan_toolset(
-                regent_code::Phase::Plan,
-                &catalog.names(),
-            ));
+            catalog.restrict_to(&regent_code::plan_toolset(phase, &catalog.names()));
         }
         // Gap T4: a question needs a tool. Registered AFTER the plan
         // restriction: `ask_user` belongs in the plan phase too. A chat has it

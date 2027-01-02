@@ -176,13 +176,14 @@ pub(crate) async fn run_command(
         process.current_dir(regent_kernel::paths::spawn_cwd(dir));
     }
     process.kill_on_drop(true);
+    #[cfg(unix)]
+    process.process_group(0);
     process.stdout(Stdio::piped()).stderr(Stdio::piped());
     let child = process.spawn().map_err(|io| RegentError::Tool {
         tool: "terminal".into(),
         message: format!("spawn: {io}"),
     })?;
     // What it starts ends with it on a timeout or on Stop (this future dropped).
-    #[cfg(windows)]
     let started = regent_sandbox::KillTree::of(&child);
     let result = tokio::time::timeout(timeout, child.wait_with_output())
         .await
@@ -197,7 +198,6 @@ pub(crate) async fn run_command(
             tool: "terminal".into(),
             message: format!("wait: {io}"),
         })?;
-    #[cfg(windows)]
     started.leave();
     Ok(CommandOutput {
         exit_code: result.status.code(),

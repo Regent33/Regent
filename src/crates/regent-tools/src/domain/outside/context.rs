@@ -25,6 +25,12 @@ impl Outside {
         *self.picture() = Some(picture);
     }
 
+    /// The same for one that Regent made of the project's own page, which loads
+    /// nothing from elsewhere but its libraries: nothing outside was read.
+    pub fn show(&self, picture: Picture) {
+        *self.picture() = Some(picture);
+    }
+
     /// Every place from here on is one in this picture; `None`: on the screen.
     pub fn look_through(&self, view: Option<View>) {
         *self.view.lock().unwrap_or_else(PoisonError::into_inner) = view;

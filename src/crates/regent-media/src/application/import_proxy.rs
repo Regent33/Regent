@@ -2,12 +2,12 @@
 //! composition's frame rate, turned upright, no bigger than twice the
 //! composition, and stopped at the room the project has left (critic I1).
 
-use super::edit_run::ffmpeg_run;
 use super::import::{Imported, ext_of};
 use super::output::step_limit;
 use crate::domain::composition::{Composition, Kind};
 use crate::domain::error::MediaError;
 use crate::domain::export::LOCAL_ONLY;
+use crate::infra::ffmpeg_run::ffmpeg_run;
 use crate::infra::probe_run::probe;
 use std::path::Path;
 

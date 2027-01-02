@@ -88,8 +88,7 @@ pub(crate) fn launch_app(app: AppHandle, install_dir: String) -> Result<(), Stri
     // a deacon has no business starting life as administrator, and UIPI blocks
     // drag-and-drop into elevated windows besides. Explorer launches it with
     // the normal desktop token instead. The deacon pin still arrives:
-    // pin_deacon's SetEnvironmentVariable broadcast WM_SETTINGCHANGE, which
-    // Explorer honours, so its children see the fresh user environment.
+    // pin_deacon tells Explorer that the variables have changed, so its children see the fresh user environment.
     //
     // If Explorer itself cannot be spawned, fall back to a direct (elevated)
     // launch with the pin passed explicitly — a child inherits OUR stale

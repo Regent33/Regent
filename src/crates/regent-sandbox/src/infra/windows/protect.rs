@@ -21,8 +21,10 @@
 
 use super::journal::Holder;
 use super::restore::{Report, refresh, restore};
+use super::restore_git::tame_those_below;
 use super::store::{Manifest, Root, Store};
 use crate::infra::nested::{Nested, git};
+use crate::infra::own_git::{links, without_links};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -54,6 +56,12 @@ fn roots(units: &[PathBuf]) -> Vec<Root> {
     out
 }
 
+/// The repositories among them.
+fn gits(roots: &[Root]) -> impl Iterator<Item = PathBuf> {
+    let git = roots.iter().map(|(root, _)| root.join(".git"));
+    git.filter(|git| git.is_dir())
+}
+
 /// Starts a command on `workspace`: puts back what a command that never
 /// finished left, takes in what changed while none ran, and records this
 /// one, all before it starts. Returns a notice for the model (empty when
@@ -80,10 +88,12 @@ pub(super) fn begin(
         let rebuilt = m.roots != roots;
         if rebuilt {
             store.clear().map_err(fail)?;
-            m = Manifest::new(roots);
+            m = Manifest::new(roots.clone());
         }
-        let noted = m.nested != nested;
-        m.nested = nested;
+        let links = gits(&roots).flat_map(|git| links(&git).unwrap_or_default());
+        let links: Vec<PathBuf> = links.collect();
+        let noted = m.nested != nested || m.links != links;
+        (m.nested, m.links) = (nested, links);
         if refresh(&store, &mut m)? || rebuilt || crashed || noted {
             store.save_manifest(&m).map_err(fail)?;
         }
@@ -178,7 +188,11 @@ fn put_back(store: &Store, m: &mut Manifest, home: &Path, who: &str) -> (String,
         .map_or(0, |d| d.as_millis())
         .to_string();
     let displaced = home.join("sandbox").join("displaced");
+    let links: String = gits(&m.roots)
+        .map(|git| without_links(&git, &m.links))
+        .collect();
     let mut r: Report = restore(store, m, &displaced, &stamp);
+    tame_those_below(m, &displaced, &stamp, &mut r);
     for root in std::mem::take(&mut r.git) {
         if let Some(why) = git_check(&root) {
             r.failed.push(why);
@@ -188,8 +202,8 @@ fn put_back(store: &Store, m: &mut Manifest, home: &Path, who: &str) -> (String,
     if !r.put_back.is_empty() {
         tracing::warn!(paths = ?r.put_back, "sandbox: protected paths put back");
         out += &said(&format!(
-            "{who} changed paths that are not the sandbox's to change; they were put back: {}. \
-             What stood there instead is in $REGENT_HOME/sandbox/displaced/{stamp} (or \
+            "{who} changed paths that are not the sandbox's to change; they were put back: {}. If \
+             the task needs one of them, make it with write_file. What stood there instead is in $REGENT_HOME/sandbox/displaced/{stamp} (or \
              .regent-displaced in the workspace).",
             r.put_back.join(", ")
         ));
@@ -202,7 +216,7 @@ fn put_back(store: &Store, m: &mut Manifest, home: &Path, who: &str) -> (String,
             r.failed.join("; ")
         ));
     }
-    (out + &m.nested.put_back(), r.changed)
+    (out + &links + &m.nested.put_back(), r.changed)
 }
 
 /// After `.git` was put back: git must still find its folder, and its

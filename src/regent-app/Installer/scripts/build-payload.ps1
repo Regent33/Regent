@@ -2,8 +2,7 @@
 #   pwsh src/regent-app/Installer/scripts/build-payload.ps1
 # Produces src-tauri/payload/, which tauri.conf.json bundles as resources:
 #   regent-windows-<arch>.zip  deacon + CLI, same shape as the GitHub release
-#                              asset, so install.ps1's offline path just works
-#   install.ps1                the one-line installer, run with REGENT_LOCAL_ARCHIVE
+#                              asset; Setup unpacks it itself (src/place.rs)
 #   app/Regent.exe             the desktop app, copied to <install_dir>\app
 # Skip the slow parts with -SkipCore / -SkipApp when iterating on one of them.
 [CmdletBinding()]
@@ -22,7 +21,7 @@ New-Item -ItemType Directory -Force $payload, (Join-Path $payload "app") | Out-N
 # .fastembed_cache behind. Keep the directory to exactly what we stage.
 # -LiteralPath, not positional: Remove-Item's -Path globs, so a checkout under a
 # directory containing [ or ] would silently prune nothing.
-Get-ChildItem -Force $payload -Exclude "README.md", "regent-*", "install.ps1", "install.sh", "app" |
+Get-ChildItem -Force $payload -Exclude "README.md", "regent-*", "app" |
   ForEach-Object { Write-Host "  pruning stray $($_.Name)"; Remove-Item -LiteralPath $_.FullName -Recurse -Force }
 
 if (-not $SkipCore) {
@@ -96,8 +95,6 @@ if (-not $SkipApp) {
   Copy-Item (Join-Path $repo "src\regent-app\Desktop\src-tauri\target\release\regent-desktop.exe") `
     (Join-Path $payload "app\Regent.exe") -Force
 }
-
-Copy-Item (Join-Path $repo "scripts\install.ps1") $payload -Force
 
 Write-Host "`npayload ready: $payload"
 Get-ChildItem -Recurse -File $payload | ForEach-Object {

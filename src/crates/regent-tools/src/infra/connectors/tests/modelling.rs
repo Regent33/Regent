@@ -181,22 +181,26 @@ fn it_is_for_blender_and_for_nothing_that_costs() {
     };
     let (ours, other) = (blender(r"C:\a\mcp-for-blender.exe"), blender("/opt/other"));
     let code = |code: &str| serde_json::json!({ "code": code });
+    let ctx = ToolContext::new(std::env::temp_dir(), std::sync::Arc::new(crate::DenyAll));
     assert!(only_looks(&ours, "get_scene_info") && only_looks(&ours, "look"));
     assert!(!only_looks(&ours, "execute_blender_code") && !only_looks(&other, "look"));
     assert_eq!(
-        beyond_the_scene(&ours, "execute_blender_code", &code("import math")),
+        beyond_the_scene(&ours, "execute_blender_code", &code("import math"), &ctx),
         Some(None)
     );
-    let found = beyond_the_scene(&ours, "execute_blender_code", &code("import os"));
+    let found = beyond_the_scene(&ours, "execute_blender_code", &code("import os"), &ctx);
     assert!(found.unwrap().unwrap().contains("os"));
     assert_eq!(
-        beyond_the_scene(&other, "execute_blender_code", &code("import math")),
+        beyond_the_scene(&other, "execute_blender_code", &code("import math"), &ctx),
         None
     );
-    assert_eq!(beyond_the_scene(&ours, "render_cloud", &code("")), None);
+    assert_eq!(
+        beyond_the_scene(&ours, "render_cloud", &code(""), &ctx),
+        None
+    );
     let more = serde_json::json!({ "code": "x = 1", "file": "C:/x" });
     assert!(
-        beyond_the_scene(&ours, "execute_blender_code", &more)
+        beyond_the_scene(&ours, "execute_blender_code", &more, &ctx)
             .unwrap()
             .is_some()
     );

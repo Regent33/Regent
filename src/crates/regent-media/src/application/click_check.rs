@@ -40,6 +40,7 @@ pub(super) async fn poster_clicked(dir: &Path, comp: &Composition) -> Result<Che
         png,
         blocked,
         warnings: warnings(clicks),
+        ..Checked::default()
     })
 }
 

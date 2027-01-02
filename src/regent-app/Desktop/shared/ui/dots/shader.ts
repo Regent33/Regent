@@ -55,10 +55,11 @@ export function drawnAt(gl: WebGLRenderingContext, x: number, y: number): boolea
   return seen.some((part) => part > 0);
 }
 
-export function dotsProgram(gl: WebGLRenderingContext): WebGLProgram | undefined {
+/** `vertex`: another way to place them, with the same `radius` and `sheen` for the dot. */
+export function dotsProgram(gl: WebGLRenderingContext, vertex = VERTEX): WebGLProgram | undefined {
   const program = gl.createProgram();
   const said: (string | null)[] = [];
-  for (const [kind, code] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
+  for (const [kind, code] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
     const shader = gl.createShader(kind);
     if (shader === null) return noCard('no room for the program');
     gl.shaderSource(shader, code);

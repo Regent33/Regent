@@ -1,6 +1,8 @@
 pub mod allowlist;
 pub mod defaults;
 pub mod git_index;
+pub(crate) mod git_settings;
+mod may;
 pub mod open_roots;
 pub mod paths;
 pub mod policy;
