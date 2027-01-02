@@ -87,3 +87,71 @@ fn a_program_lying_in_the_work_folder_is_never_started() {
     std::env::set_current_dir(std::env::temp_dir()).unwrap();
     std::fs::remove_dir_all(&top).unwrap();
 }
+
+/// The engine is started with the keys in its variables, and another program of
+/// the same person could read them off it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn what_it_was_started_with_is_out_of_sight() {
+    const NAME: &str = "REGENT_TEST_STARTED_WITH";
+    if let Ok(value) = std::env::var(NAME) {
+        let before = started_with();
+        assert!(before.contains(&value), "the look itself is broken");
+        regent_kernel::helper::first_thing();
+        assert!(!started_with().contains(&value), "still there");
+        // It and what it starts have it as before.
+        assert_eq!(std::env::var(NAME).as_deref(), Ok(&*value));
+        let child = std::process::Command::new("/bin/sh")
+            .args(["-c", &format!("printf %s \"${NAME}\"")])
+            .output();
+        assert_eq!(String::from_utf8_lossy(&child.unwrap().stdout), value);
+        return;
+    }
+    let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+    // Alone: the other tests here would be other threads.
+    again.args(["what_it_was_started_with", "--test-threads=1"]);
+    assert!(
+        again
+            .env(NAME, "made-up-key-4711")
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn started_with() -> String {
+    let all = std::fs::read("/proc/self/environ").unwrap();
+    String::from_utf8_lossy(&all).into_owned()
+}
+
+/// `sysctl kern.procargs2.<id>`, as any program may ask it.
+#[cfg(target_os = "macos")]
+fn started_with() -> String {
+    use std::ffi::{c_int, c_void};
+    unsafe extern "C" {
+        fn sysctl(
+            name: *mut c_int,
+            parts: u32,
+            to: *mut c_void,
+            size: *mut usize,
+            new: *mut c_void,
+            new_size: usize,
+        ) -> c_int;
+    }
+    let (mut name, mut all) = ([1, 49, std::process::id() as c_int], vec![0u8; 1 << 20]);
+    let (mut size, none) = (all.len(), std::ptr::null_mut());
+    // SAFETY: each pointer is to a live value of the size given.
+    let asked = unsafe {
+        sysctl(
+            name.as_mut_ptr(),
+            3,
+            all.as_mut_ptr().cast(),
+            &mut size,
+            none,
+            0,
+        )
+    };
+    assert_eq!(asked, 0);
+    String::from_utf8_lossy(&all[..size]).into_owned()
+}

@@ -24,8 +24,15 @@ def fresh(name):
 - Final renders, simulations and anything heavy: a second Blender, from the saved file,
   one at a time. Never several at once: they share the graphics memory with the person's own
   window and take it down.
-- "Could not connect": Blender is closed, or its add-on isn't connected. Say so, once.
-  Don't retry in a loop.
+- **"Could not connect" before you began:** Blender is closed, or its add-on isn't connected.
+  Say so, once. Don't retry in a loop.
+- **The connection is lost while you work:** Blender has crashed or was closed, and what wasn't
+  saved is gone. Open the version you saved last, once (`computer_use`, `open` with its path),
+  and ask for `get_scene_info`. When it answers, compare `bpy.data.filepath` with the version
+  you meant, build again what came after it, in smaller steps, and go on. When it doesn't
+  answer, don't open a second window: say which version is saved and what is missing in it.
+  `review_3d` works without the connection.
+- A call ends after a minute. Whatever takes longer goes to `review_3d` with `render`.
 
 ## What changed, and breaks older code
 

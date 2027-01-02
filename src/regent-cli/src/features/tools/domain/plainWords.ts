@@ -38,6 +38,7 @@ export const PLAIN: Readonly<Record<string, string>> = {
   create_project: "makes a motion, a mockup or a prototype",
   edit_video: "cuts and changes videos",
   review_3d: "looks at a 3D model from all sides",
+  try_page: "uses a web page it built, in a hidden browser",
   export_project: "saves a creation as a file",
   find_sounds: "finds a sound effect",
   image_generation: "makes a picture",

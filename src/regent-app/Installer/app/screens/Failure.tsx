@@ -11,7 +11,11 @@ function advice(mode: Mode, stage: string | undefined, dir: string): string[] {
   if (mode === "uninstall") return [close, "Then try again. If a file is still in use, restart the computer first."];
   if (stage === "wire")
     return ["Regent itself is in place. Only its shortcuts and settings are missing.", "Try again to finish them."];
-  return [close, `Check that Setup may write to ${dir}, or go back and pick another folder.`, "Then try again."];
+  return [
+    close,
+    "Look whether your virus scanner has stopped something of Regent's. If so, allow it there.",
+    `Check that Setup may write to ${dir}, or go back and pick another folder. Then try again.`,
+  ];
 }
 
 export function Failure({

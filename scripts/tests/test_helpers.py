@@ -37,7 +37,8 @@ RUST_ALLOWED = {
     # The sandbox itself, and what runs inside it. `index.rs`: git by its full
     # path on macOS and Linux, where this crate leaves the kernel's helper out.
     "crates/regent-sandbox/src/infra/nested/index.rs": 1,
-    "crates/regent-sandbox/src/infra/linux/bubblewrap.rs": 2,
+    "crates/regent-sandbox/src/infra/linux/bubblewrap.rs": 1,
+    "crates/regent-sandbox/src/infra/linux/setup.rs": 1,
     "crates/regent-sandbox/src/infra/macos/seatbelt.rs": 1,
     "crates/regent-sandbox/src/bin/regent-guest/boot.rs": 2,
     "crates/regent-sandbox/src/bin/regent-guest/commands.rs": 1,
@@ -49,13 +50,10 @@ RUST_ALLOWED = {
     "regent-app/Desktop/src-tauri/src/update/setup.rs": 1,
     # Setup: Windows' tools by full path (`windows_program`). It never stands
     # in a project.
-    "regent-app/Installer/src-tauri/src/elevate.rs": 1,
-    "regent-app/Installer/src-tauri/src/install.rs": 2,
+    "regent-app/Installer/src-tauri/src/install.rs": 1,
     "regent-app/Installer/src-tauri/src/launch.rs": 2,
-    "regent-app/Installer/src-tauri/src/flow.rs": 1,
     "regent-app/Installer/src-tauri/src/uninstall.rs": 3,
     "regent-app/Installer/src-tauri/src/wire.rs": 1,
-    "regent-app/Installer/src-tauri/src/wire/uninstall.rs": 4,
 }
 
 # Node's and Bun's ways to start one, called or handed on, unless the call has

@@ -1,6 +1,7 @@
-//! A project's own builds and tests run outside the Windows sandbox once a
-//! person said yes, and only then (ADR-059). `node --test` can't start its test
-//! files in there, and this one writes where a sandboxed program can't.
+//! A project's own builds and tests run in the Windows sandbox (ADR-066). One
+//! that it stops runs outside once a person said yes, and only then (ADR-059).
+//! This one writes where a sandboxed program can't, and says what a stopped one
+//! says.
 #![cfg(windows)]
 
 use async_trait::async_trait;
@@ -71,7 +72,8 @@ fn rig(says: bool, there: bool) -> Rig {
     let proof = dir.path().join("proof.txt");
     let test = format!(
         "import {{ appendFileSync }} from 'node:fs';\nimport {{ test }} from 'node:test';\n\
-         test('it folds', () => appendFileSync({:?}, 'ran\\n'));\n",
+         test('it folds', () => {{ try {{ appendFileSync({:?}, 'ran\\n'); }} \
+         catch {{ throw new Error('spawn node EPERM'); }} }});\n",
         proof.display().to_string()
     );
     std::fs::write(shop.join("fold.test.mjs"), test).unwrap();
@@ -119,6 +121,21 @@ impl Rig {
     fn asked(&self) -> usize {
         self.owner.asked.load(Ordering::SeqCst)
     }
+}
+
+/// What `node --test` does starts a second Node and reads it: in the sandbox,
+/// and nobody is asked. In Auto mode nobody could answer.
+#[tokio::test]
+async fn tests_run_in_the_sandbox_without_a_question() {
+    let rig = rig(false, true);
+    let easy = "import { test } from 'node:test';\ntest('it adds', () => {});\n";
+    std::fs::write(rig.dir.path().join("shop").join("fold.test.mjs"), easy).unwrap();
+    let said = rig.run(&rig.tool, &rig.ctx(), "node --test").await;
+    assert!(
+        said.contains("pass 1") && said.contains("sandbox"),
+        "{said}"
+    );
+    assert_eq!(rig.asked(), 0);
 }
 
 #[tokio::test]

@@ -28,7 +28,7 @@ pub(super) async fn to_change(
         return ctx.ask_person(label, detail, reason).await;
     }
     // Building in Blender or Roblox Studio, and whether this call can do more than that.
-    let scene = modelling::beyond_the_scene(source, tool, args);
+    let scene = modelling::beyond_the_scene(source, tool, args, ctx);
     let same = format!("{label} {}", but_for_ids(args));
     // In a program `m@v.co` is a matrix times a point, and nobody's address.
     let stranger = match scene {

@@ -1,10 +1,9 @@
-//! The bits the install scripts don't do: shortcuts and an uninstall entry.
-//! Per-user only — nothing here needs elevation. PATH is left to install.ps1 /
-//! install.sh so there is exactly one place that owns it.
+//! Shortcuts and an uninstall entry. Per-user only — nothing here needs
+//! elevation. PATH belongs to the core stage (`place.rs`, `install.sh`).
 //!
 //! This file owns the shared boundary and orchestration: the deacon pin, the
-//! PowerShell-literal escaper (`ps_lit`) and the `powershell` runner that every
-//! Windows side effect flows through, plus `run`. The side effects themselves
+//! PowerShell-literal escaper (`ps_lit`) and the runner that the scheduled task
+//! needs, plus `run`. The side effects themselves
 //! live in the submodules — `shortcuts` writes the Desktop / Start Menu /
 //! `.desktop` entries; `uninstall` registers the uninstaller and reverses
 //! everything — so no single file here exceeds the size budget.
@@ -31,7 +30,11 @@ mod uninstall;
 // side, re-exported so callers keep a single import path.
 #[cfg(target_os = "linux")]
 pub(crate) use desktop_entry::dir_from_desktop_entry;
+#[cfg(windows)]
+pub(crate) use sign_in::follow;
 pub(crate) use uninstall::unwire;
+#[cfg(windows)]
+pub(crate) use uninstall::LISTED;
 
 /// The uninstaller is this same binary under another name — `main` routes on it.
 /// Copying ourselves keeps one design, one progress UI, and one set of screens
@@ -64,6 +67,8 @@ pub fn deacon_path(install_dir: &str) -> PathBuf {
 
 pub fn run(app: &AppHandle, options: &InstallOptions) -> Result<(), String> {
     pin_deacon(app, options)?;
+    // Before the shortcuts: whatever they run into, Regent can be removed.
+    uninstall::entry(app, options)?;
     // Always discoverable: the Start Menu entry is what Windows Search indexes,
     // so it goes in regardless of the optional Desktop shortcut. No-op off
     // Windows (Linux's app-menu entry is the `.desktop` shortcut below), so
@@ -83,23 +88,23 @@ pub fn run(app: &AppHandle, options: &InstallOptions) -> Result<(), String> {
             );
         }
     }
-    uninstall::entry(app, options)
+    Ok(())
 }
 
 /// Point the desktop app at the deacon explicitly.
 ///
 /// Its `find_deacon()` falls back to PATH, which is wrong for us twice over:
-/// PATH is optional (the checkbox), and a PATH written by install.ps1 is not
+/// PATH is optional (the checkbox), and one that was just written is not
 /// visible to any process that already exists — including the app we launch
 /// from the finish screen. A persisted user env var is read by every later
 /// launch (shortcut, Start menu) regardless of the PATH choice.
 #[cfg(windows)]
+const PIN: &str = "REGENT_DEACON_PATH";
+
+#[cfg(windows)]
 fn pin_deacon(app: &AppHandle, options: &InstallOptions) -> Result<(), String> {
     let deacon = deacon_path(&options.install_dir);
-    powershell(&format!(
-        "[Environment]::SetEnvironmentVariable('REGENT_DEACON_PATH', {}, 'User')",
-        ps_lit(&deacon.display().to_string())
-    ))?;
+    crate::user_env::set(PIN, &deacon.display().to_string()).map_err(|e| format!("{PIN}: {e}"))?;
     log(app, format!("  deacon: {}", deacon.display()));
     Ok(())
 }
@@ -115,8 +120,7 @@ fn pin_deacon(_app: &AppHandle, _options: &InstallOptions) -> Result<(), String>
 /// curly quotes ‘ ’ ‚ ‛, and reads any of them doubled as one, so all five are
 /// doubled. The install directory comes from a user-editable text field, so a
 /// path like `C:\Users\O'Brien\Regent` would otherwise break out of the
-/// quoting — this is the boundary where that gets neutralised. Shared by
-/// `pin_deacon`, the shortcut writers, and `unwire`.
+/// quoting — this is the boundary where that gets neutralised.
 #[cfg(windows)]
 fn ps_lit(s: &str) -> String {
     let mut out = String::from("'");
@@ -130,14 +134,8 @@ fn ps_lit(s: &str) -> String {
     out
 }
 
-#[cfg(windows)]
-fn powershell(script: &str) -> Result<(), String> {
-    powershell_out(script).map(|_| ())
-}
-
-/// `powershell`, keeping stdout. Windows is the authority on where its own
-/// special folders live (OneDrive moves them), so the shortcut writer asks
-/// rather than composes — and asking means reading an answer back.
+/// Only for the scheduled task (`sign_in.rs`): a company may not allow
+/// PowerShell, and nothing that Setup needs depends on it.
 #[cfg(windows)]
 fn powershell_out(script: &str) -> Result<String, String> {
     let out = std::process::Command::new(crate::launch::windows_program("powershell.exe"))

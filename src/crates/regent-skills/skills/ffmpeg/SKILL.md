@@ -24,7 +24,7 @@ look inside it first.
    lower thirds, a whole video drawn as a web page.
 3. **Raw ffmpeg in the `terminal`** only for what those cannot do: stabilising,
    curves and LUTs, a speed ramp, silence removal, a contact sheet, a hardware
-   encoder, a two-pass loudness match. Say in one line why the tools could not.
+   encoder. Say in one line why the tools could not.
 
 ### What `edit_video` already does
 
@@ -35,6 +35,7 @@ Operations run in order, one ffmpeg run each. Times are seconds.
 | keep one span | `{"op":"trim","start":12,"end":20}` |
 | remove one span | `{"op":"cut","start":30,"end":34.5}` |
 | join clips | `{"op":"concat"}` first, with two or more `inputs` |
+| numbered pictures (Blender) to a film | `{"op":"fps","fps":24}` first, the folder as the one input; then `audio_replace` for its sound |
 | reframe | `crop {x,y,width,height}`, `resize {width,height}` (even sizes) |
 | faster or slower | `speed {factor}`, 0.25 to 4; the sound follows |
 | another frame rate | `fps {fps}`, 1 to 60 |
@@ -173,7 +174,7 @@ The `create` skill makes compositions; this one handles the footage around them.
   `references/cut-and-join.md`, "All-intra proxy".
 - **The audio mix.** A composition's `audio` tracks (`start_s`, `volume`, and
   where the `create` skill lists them `from_s`, `to_s`, `fade_in_s`,
-  `fade_out_s`, `loop`, `duck`) are mixed with one loudness pass on the master.
+  `fade_out_s`, `loop`, `duck`) are mixed and mastered to -14 LUFS.
   Hand Create clean files, not mastered ones: cut the silences, keep the part
   that is spoken, convert odd formats. Normalise only a file that leaves
   without Create.

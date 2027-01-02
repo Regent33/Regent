@@ -43,14 +43,17 @@ impl Sandbox {
         self.tier == tier && self.generation == generation && self.workspace == workspace
     }
 
+    /// The names the proxy refused since then.
+    pub(super) fn refused(&self, since: SystemTime) -> Vec<String> {
+        let all = self.proxy.iter().flat_map(|p| p.blocked());
+        all.filter(|b| b.at >= since).map(|b| b.host).collect()
+    }
+
     /// What the model is told with a result: how the command was sandboxed,
     /// the network ceiling (the first time, and whenever something was
     /// refused) and what the proxy refused since `since`.
     pub fn note(&self, since: SystemTime) -> String {
-        let blocked: Vec<String> = (self.proxy.iter().flat_map(|p| p.blocked()))
-            .filter(|b| b.at >= since)
-            .map(|b| format!("{}:{}", b.host, b.port))
-            .collect();
+        let blocked = self.refused(since);
         let mut note = match self.tier {
             Tier::Vm => VM_NOTE.to_owned(),
             _ => NATIVE_LIMITS.to_owned(),
@@ -94,7 +97,7 @@ impl Drop for Sandbox {
         let release = move || {
             drop(wrap);
             if !tmp.as_os_str().is_empty() {
-                let _ = std::fs::remove_dir_all(&tmp);
+                super::temp::remove(&tmp);
             }
         };
         match tokio::runtime::Handle::try_current() {
@@ -136,7 +139,7 @@ pub(super) async fn native(
 ) -> Result<Sandbox, String> {
     let addr = proxy.addr();
     let build = move || {
-        std::fs::create_dir_all(&roots.turn_tmp)
+        super::temp::make_private(&roots.turn_tmp)
             .map_err(|e| format!("the sandbox's temp folder could not be made: {e}"))?;
         super::backend::hand_over_identity(&roots.home, &roots.turn_tmp);
         let Some(tier) = super::native_tier() else {

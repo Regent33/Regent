@@ -46,7 +46,7 @@ use windows_sys::Win32::System::StationsAndDesktops::{
 const WINSTA_CREATEDESKTOP: u32 = 0x8;
 const WINSTA_READATTRIBUTES: u32 = 0x2;
 /// Our own moves of the process between window stations, one at a time.
-static MOVE: Mutex<()> = Mutex::new(());
+pub(super) static MOVE: Mutex<()> = Mutex::new(());
 
 pub(super) struct Desktop {
     station: HWINSTA,
@@ -69,7 +69,7 @@ impl Desktop {
         // station() reads the process station's DACL. It must never see
         // another thread's temporary station, which lacks READ_CONTROL.
         let _one = MOVE.lock().unwrap_or_else(PoisonError::into_inner);
-        let station = station()?;
+        let station = station(WINSTA_CREATEDESKTOP | WINSTA_READATTRIBUTES)?;
         let mut made = Self {
             station,
             desktop: null_mut(),
@@ -77,7 +77,7 @@ impl Desktop {
         };
         let sddl = format!("D:P(A;;GA;;;SY)(A;;GA;;;{user})(A;;GA;;;{own})S:(ML;;NW;;;LW)");
         let sd = from_sddl(&sddl)?;
-        let desktop = format!("regent-{own}");
+        let desktop = format!("{}{own}", super::screens::OURS);
         made.desktop = desktop_in(station, &desktop, sd.0)?;
         made.name = wide(format!(r"{}\{desktop}", name_of(station)?));
         Ok(made)
@@ -86,7 +86,7 @@ impl Desktop {
 
 /// The logon session's window station, opened or made with the DACL of the
 /// one Regent runs on (as Chromium's sandbox makes it).
-fn station() -> io::Result<HWINSTA> {
+pub(super) fn station(access: u32) -> io::Result<HWINSTA> {
     let mut sd = Local(null_mut());
     // SAFETY: the system's handle to our station, never closed; `sd` owns
     // the descriptor the DACL points into.
@@ -104,9 +104,7 @@ fn station() -> io::Result<HWINSTA> {
     })?;
     let sa = attributes(sd.0);
     // SAFETY: no name (the logon session's); valid attributes.
-    let station = unsafe {
-        CreateWindowStationW(null(), 0, WINSTA_CREATEDESKTOP | WINSTA_READATTRIBUTES, &sa)
-    };
+    let station = unsafe { CreateWindowStationW(null(), 0, access, &sa) };
     match station.is_null() {
         true => Err(io::Error::last_os_error()),
         false => Ok(station),

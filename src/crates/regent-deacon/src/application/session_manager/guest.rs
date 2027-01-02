@@ -61,7 +61,10 @@ impl SessionManager {
             return agent;
         }
         let agent = agent.with_graph_memory(Arc::clone(&self.graph));
-        if matches!(kind, SessionKind::CodePlan | SessionKind::CodeTask) {
+        if matches!(
+            kind,
+            SessionKind::CodePlan | SessionKind::CodeTask | SessionKind::CodeCheck
+        ) {
             return agent;
         }
         agent.with_background_review(self.review_setup(review_catalog))

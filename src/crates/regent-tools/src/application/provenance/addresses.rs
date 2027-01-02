@@ -23,6 +23,8 @@ const KEEPS: &[&str] = &[
     "ask_user",
     // Looks at the addresses in a command itself (`terminal::asked`).
     "terminal",
+    // The same for its command, and its page is on this computer.
+    "try_page",
 ];
 
 /// These take an address without its `https://`.

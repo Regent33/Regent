@@ -93,3 +93,45 @@ pub fn task_prompt(task: &str) -> String {
          - {STANDARD}"
     )
 }
+
+/// All that a look at the work says when it found nothing wrong.
+pub const NOTHING: &str = "NOTHING";
+
+/// For a session that didn't write the work and looks at it before the user does
+/// (ADR-067). The ends it tries are where a blind judge broke Regent's own.
+pub fn check_prompt(task: &str) -> String {
+    format!(
+        "You didn't write what is in this folder. Someone else did, for the task below, and says \
+         that it is done. Find what is wrong with it before the person who asked for it does. You \
+         change nothing in the project: what you need for trying goes into a temporary folder, \
+         with data of its own.\n\n\
+         Task: {task}\n\n\
+         - Go through the task sentence by sentence and try each one as that person would: start \
+         it, use it, stop it, start it again. What you have only read you don't know.\n\
+         - Then the ends: nothing, one, very many; a text where a number belongs; an error as \
+         input; the last row and the farthest cell; names with spaces and other letters; two at \
+         once; one that never finishes; stopped hard while it saves, and started again over what \
+         that left behind.\n\
+         - A page people use: open it with `try_page`, every control, by keyboard too, past its \
+         edges, in a narrow window, in the dark; typing where much hangs on it, and how long the \
+         page takes.\n\
+         - Read the code as the one who takes it over: one thing done in two places, parts that \
+         guess each other's names, leftovers nobody calls, work repeated for every item, a README \
+         that promises what isn't there, a test that would pass with the thing broken.\n\
+         - Only what you saw or can show counts. No taste, and no wishes beyond the task.\n\n\
+         Reply with what is wrong, the worst first, at most 15 points: how to see it, what comes, \
+         what should come. If nothing is, reply with {NOTHING} and no other word."
+    )
+}
+
+/// What `check_prompt` brought, for the session that did the work.
+pub fn found_prompt(found: &str) -> String {
+    format!(
+        "Someone who didn't write it has tried your work the way the user will, and found \
+         this:\n\n{found}\n\n\
+         Hold each point against the task. Where it is right, put it right at its cause, with a \
+         test that fails without the repair, and look for the same mistake elsewhere. Where it is \
+         wrong or beyond the task, leave it and say why. Then reply with the report on the whole \
+         task, for the user: they have seen neither your first report nor this list."
+    )
+}

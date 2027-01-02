@@ -1,7 +1,8 @@
-//! Which commands build or test a project and do nothing else. They may run
-//! outside the Windows sandbox once the owner said yes for that project
-//! (ADR-059), so anything unclear is a no: it stays in the sandbox.
+//! Which commands build or test a project and do nothing else. Where the
+//! Windows sandbox stops one, it may run outside once the owner said yes for
+//! that project (ADR-059), so anything unclear is a no: it stays in there.
 
+use super::contracts::CommandOutput;
 use super::guard_outside::only_looks;
 use regent_kernel::paths::on_another_computer;
 use std::path::Path;
@@ -29,6 +30,30 @@ const SCRIPTS: &[&str] = &[
 const SHELL: &[char] = &[
     '\n', '\r', ';', '>', '<', '`', '$', '%', '^', '(', ')', '!', '{', '}',
 ];
+
+/// Why the sandbox, and not the project, made this fail, if it did. Since
+/// ADR-066 builds work in there, but not on every computer.
+/// ponytail: a list of three. Add to it, or drop one that no computer has left.
+#[must_use]
+pub fn stopped(out: &CommandOutput) -> Option<&'static str> {
+    // `Error: spawn EPERM`, `Error: spawnSync C:\...\node.exe EPERM`.
+    let refused = |text: &String| {
+        (text.lines()).any(|line| line.contains("spawn") && line.contains(" EPERM"))
+    };
+    if out.sandbox.is_none() || out.exit_code == Some(0) {
+        None
+    } else if out.stderr.contains("failed to create jobserver") {
+        Some("Cargo can't start inside the sandbox on this computer")
+    } else if out.stderr.contains("SEC_E_NO_CREDENTIALS") {
+        Some(
+            "Windows gives a program in the sandbox no encrypted connection, so cargo can't download",
+        )
+    } else if refused(&out.stdout) || refused(&out.stderr) {
+        Some("one program can't start another and read it inside the sandbox on this computer")
+    } else {
+        None
+    }
+}
 
 /// Whether `command`, run in `cwd`, builds or tests `project` and at most
 /// shortens what that says: `cd app && cargo test 2>&1 | findstr error`.

@@ -47,6 +47,12 @@ pub(super) struct Entry {
     pub path: PathBuf,
     pub sid: String,
     pub holders: Vec<Holder>,
+    /// The folder a session works in, not its temp or tool cache.
+    #[serde(default)]
+    pub workspace: bool,
+    /// What in it was marked besides (`own_rights.rs`); `None`: not looked at.
+    #[serde(default)]
+    pub own_rights: Option<Vec<PathBuf>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +112,8 @@ impl Journal {
                     path: path.to_path_buf(),
                     sid: sid.to_string(),
                     holders: Vec::new(),
+                    workspace: false,
+                    own_rights: None,
                 });
                 self.grants.len() - 1
             }

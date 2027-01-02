@@ -26,12 +26,14 @@ pub(super) fn definition() -> ToolDefinition {
             kit/regent.css and kit/regent.js (installed for you). Give `slug` to edit an \
             existing project: the old files are kept as a version. The poster is rendered \
             right away; a page that throws fails the call with its error and the previous \
-            version stays. Returns {slug, dir, poster, version, blocked}; blocked lists URLs \
+            version stays. Returns {slug, dir, poster, stills?, version, blocked}; stills is \
+            one picture of nine moments of a motion, each with its second; blocked lists URLs \
             the page may not load. poster is null when this machine could not render one \
             (no browser, renders busy): the project is saved and poster_error says why. \
             A motion's timeline is checked and a prototype's controls are clicked: \
-            `warnings`, when present, says what stands still, does nothing or throws; fix \
-            them before exporting. Bring clips, \
+            `warnings`, when present, says which frames are empty, what stands still, does \
+            nothing or throws, and which words a phone app would cover or nobody could read \
+            there; fix them before exporting. Bring clips, \
             music and pictures in with assets [{path, from: <file path>}]: Regent copies \
             them, and each video becomes a frame-exact proxy (`imported` gives its fps and \
             frames). On an edit, send only new or changed assets: the ones you leave out \
@@ -110,20 +112,20 @@ fn composition_text(raw: &Value, kind: &str) -> Result<String, String> {
 }
 
 /// The result, with the slug first so a truncated summary still holds it.
-/// `warnings` is there only when there are some.
+/// `stills` is there only for a motion, `warnings` only when there are some.
 fn result_json(project: &Project, version: u32, poster: &Result<PosterReport, String>) -> String {
     let s = |v: &str| serde_json::to_string(v).expect("a string");
     let (path, blocked, why) = match poster {
-        Ok(r) if r.warnings.is_empty() => (
-            s(&r.path.to_string_lossy()),
-            json!(r.blocked),
-            String::new(),
-        ),
-        Ok(r) => (
-            s(&r.path.to_string_lossy()),
-            json!(r.blocked),
-            format!(",\"warnings\":{}", json!(r.warnings)),
-        ),
+        Ok(r) => {
+            let mut more = String::new();
+            if let Some(stills) = &r.stills {
+                more += &format!(",\"stills\":{}", s(&stills.to_string_lossy()));
+            }
+            if !r.warnings.is_empty() {
+                more += &format!(",\"warnings\":{}", json!(r.warnings));
+            }
+            (s(&r.path.to_string_lossy()), json!(r.blocked), more)
+        }
         Err(why) => (
             "null".into(),
             json!([]),

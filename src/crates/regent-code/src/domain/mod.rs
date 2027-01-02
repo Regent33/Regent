@@ -88,6 +88,8 @@ pub fn npm_check(package_json: &str) -> Option<&'static str> {
 pub enum Phase {
     Plan,
     Execute,
+    /// Someone else tries the work: reads and runs, edits nothing.
+    Check,
 }
 
 /// Tools allowed in plan-mode: read-only only — never write, edit, or run
@@ -110,18 +112,22 @@ const PLAN_READ_ONLY: &[&str] = &[
 ];
 
 /// The tool subset for `phase`, derived from the agent's `full` toolset.
-/// `Execute` keeps everything; `Plan` keeps only the read-only allowlist that is
+/// `Execute` keeps everything; `Check` can run things besides; `Plan` keeps only the read-only allowlist that is
 /// actually present (so a missing read tool isn't conjured, and a write tool
 /// can never leak into plan-mode).
 #[must_use]
 pub fn plan_toolset(phase: Phase, full: &[String]) -> Vec<String> {
+    let only = |keep: &dyn Fn(&str) -> bool| -> Vec<String> {
+        full.iter().filter(|tool| keep(tool)).cloned().collect()
+    };
     match phase {
         Phase::Execute => full.to_vec(),
-        Phase::Plan => full
-            .iter()
-            .filter(|t| PLAN_READ_ONLY.contains(&t.as_str()))
-            .cloned()
-            .collect(),
+        Phase::Plan => only(&|tool| PLAN_READ_ONLY.contains(&tool)),
+        Phase::Check => only(&|tool| {
+            PLAN_READ_ONLY.contains(&tool)
+                || matches!(tool, "terminal" | "try_page")
+                || tool.starts_with("browser_")
+        }),
     }
 }
 

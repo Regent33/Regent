@@ -32,7 +32,9 @@ pub(super) fn definition() -> ToolDefinition {
             window.__regentSound returning an AudioBuffer (rendered offline, up to 120 s). \
             Returns {ok, path, frames, elapsed_ms, \
             blocked, page_errors, probe}; probe is what ffprobe read back (codec, size, fps, \
-            frames, pixel format, alpha). The file goes to artifacts/video and never replaces \
+            frames, pixel format, alpha), and `sound`, when there is any, what it measures: \
+            faults (the worst first), lufs, peak_db, silences, and for each hard cut how far \
+            the nearest sound starts from it. The file goes to artifacts/video and never replaces \
             another."
             .into(),
         parameters: json!({
@@ -89,6 +91,9 @@ async fn run(args: Value, ctx: &ToolContext) -> Result<Value, String> {
     let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
     value["ok"] = json!(true);
     value["path"] = json!(path_text(&report.path));
+    if let Some(probe) = &report.probe {
+        super::add_sound(&mut value, &report.path, probe).await;
+    }
     Ok(value)
 }
 

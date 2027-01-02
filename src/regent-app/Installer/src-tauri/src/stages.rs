@@ -4,6 +4,7 @@
 
 use super::ipc::{log, stage, InstallOptions};
 use super::{install, uninstall, wire};
+use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
 pub(crate) async fn run_stages(app: &AppHandle, options: &InstallOptions) -> Result<(), String> {
@@ -15,10 +16,15 @@ pub(crate) async fn run_stages(app: &AppHandle, options: &InstallOptions) -> Res
         ),
     );
 
+    // Asked before the last stage writes the new folder down.
+    let old = moves_from(&options.install_dir);
+
     stage(app, "core", "running");
-    install::core(app, options).await.inspect_err(|_| {
-        stage(app, "core", "failed");
-    })?;
+    install::core(app, options, old.clone())
+        .await
+        .inspect_err(|_| {
+            stage(app, "core", "failed");
+        })?;
     stage(app, "core", "done");
 
     stage(app, "app", "running");
@@ -31,9 +37,25 @@ pub(crate) async fn run_stages(app: &AppHandle, options: &InstallOptions) -> Res
     wire::run(app, options).inspect_err(|_| {
         stage(app, "wire", "failed");
     })?;
+    #[cfg(windows)]
+    if let Some(old) = old {
+        crate::place::moved(app, &old, Path::new(&options.install_dir));
+    }
     stage(app, "wire", "done");
 
     Ok(())
+}
+
+/// The folder that Regent is in so far, when it isn't the one he goes to.
+fn moves_from(dir: &str) -> Option<PathBuf> {
+    let plain = |dir: &Path| {
+        let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+        PathBuf::from(dir.to_string_lossy().to_lowercase())
+    };
+    let old = PathBuf::from(super::flow::installed_dir()?);
+    // One inside the other is no move: what is left there would be the new one.
+    let (from, to) = (plain(&old), plain(Path::new(dir)));
+    (!to.starts_with(&from) && !from.starts_with(&to)).then_some(old)
 }
 
 pub(crate) async fn run_uninstall_stages(app: &AppHandle) -> Result<(), String> {
@@ -42,7 +64,7 @@ pub(crate) async fn run_uninstall_stages(app: &AppHandle) -> Result<(), String> 
     log(app, "your ~/.regent data will be left untouched".into());
 
     stage(app, "app", "running");
-    uninstall::stop_processes(app)
+    uninstall::stop_processes(app, &dir)
         .and_then(|()| uninstall::remove_dir(app, &dir, "app"))
         .inspect_err(|_| stage(app, "app", "failed"))?;
     stage(app, "app", "done");

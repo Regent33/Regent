@@ -31,17 +31,31 @@ const NO_CALLS_JS: &str = include_str!("no_calls.js");
 /// interception cannot see: WebSockets and IP literals. `<-loopback>` removes
 /// Chrome's built-in exemption, so a page cannot reach services on this machine
 /// either. WebRTC goes past any proxy unless told not to; Chrome 159 listens
-/// only to the first of the two names, older ones to the second.
-pub(super) fn lock_flags() -> [String; 4] {
+/// only to the first of the two names, older ones to the second. `own`: the port
+/// of the one server here that may be reached; a later rule wins over an earlier.
+pub(super) fn lock_flags(own: Option<u16>) -> [String; 4] {
+    let own = own.map_or(String::new(), |port| {
+        format!(";localhost:{port};127.0.0.1:{port};[::1]:{port}")
+    });
     [
         "--webrtc-ip-handling-policy=disable_non_proxied_udp".into(),
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".into(),
         "--proxy-server=socks5://127.0.0.1:9".into(),
         format!(
-            "--proxy-bypass-list={};<-loopback>",
+            "--proxy-bypass-list={};<-loopback>{own}",
             ALLOWED_HOSTS.join(";")
         ),
     ]
+}
+
+/// Whether `url` belongs to the server on `port` of this computer. Pure.
+#[must_use]
+pub fn of_server(url: &str, port: u16) -> bool {
+    Url::parse(url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "ws")
+            && url.port_or_known_default() == Some(port)
+            && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    })
 }
 
 /// Whether a composition rooted at `root` may load `url`. Pure.
@@ -104,6 +118,13 @@ pub struct NetworkGuard {
 
 impl NetworkGuard {
     pub async fn install(page: &Cdp, root: PathBuf) -> Result<NetworkGuard, MediaError> {
+        Self::install_with(page, move |url| allowed(url, &root)).await
+    }
+
+    pub async fn install_with(
+        page: &Cdp,
+        may: impl Fn(&str) -> bool + Send + 'static,
+    ) -> Result<NetworkGuard, MediaError> {
         let blocked: Arc<Mutex<Vec<String>>> = Arc::default();
         let mut events = page.subscribe();
         let (cdp, list) = (page.clone(), blocked.clone());
@@ -121,7 +142,7 @@ impl NetworkGuard {
                     e.params["requestId"].clone(),
                     e.params["request"]["url"].as_str().unwrap_or(""),
                 );
-                let (method, params) = if allowed(url, &root) {
+                let (method, params) = if may(url) {
                     ("Fetch.continueRequest", json!({"requestId": id}))
                 } else {
                     note(&list, url);

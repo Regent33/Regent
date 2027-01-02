@@ -179,6 +179,8 @@ function reduceEvent(
       const passed = params.passed === true;
       return withEntry(s, { kind: "note", text: COPY.codeChecked(passed, str(params, "summary")) });
     }
+    case "code.checking":
+      return withEntry(s, { kind: "note", text: COPY.codeTried });
     case "code.reverted":
       return withEntry(s, { kind: "note", text: COPY.codeReverted });
     case "turn.interrupted":

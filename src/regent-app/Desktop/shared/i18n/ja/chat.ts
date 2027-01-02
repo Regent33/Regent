@@ -96,6 +96,7 @@ export const chat = {
       thoughtFor: (time: string): string => `${time}考えました`,
       codePlanning: 'コードのタスク：計画中（読むだけ）',
       codeExecuting: 'コードのタスク：計画を実行中',
+      codeChecking: 'コードのタスク：書いていない者が試しています',
       verifyPassed: '確認に合格',
       verifyFailed: '確認に失敗',
       codeReverted: 'タスクの前の状態に戻しました',
