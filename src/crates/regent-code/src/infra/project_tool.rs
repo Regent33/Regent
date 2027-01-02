@@ -4,6 +4,7 @@
 //! its sandbox, and none of Regent's keys.
 
 use regent_kernel::RegentError;
+use regent_tools::domain::builds::stopped;
 use regent_tools::infra::terminal::may_start;
 use regent_tools::{CommandOutput, TerminalBackend, ToolContext};
 use std::path::Path;
@@ -13,22 +14,6 @@ fn couldnt(program: &str, message: String) -> RegentError {
     RegentError::Tool {
         tool: program.to_owned(),
         message,
-    }
-}
-
-/// The sandbox limits known to fail a healthy project.
-/// ponytail: a list of two. Add to it, or drop one once it works in there.
-fn stopped(out: &CommandOutput) -> Option<&'static str> {
-    // `Error: spawn EPERM`, `Error: spawnSync C:\...\node.exe EPERM`.
-    let refused = |text: &String| {
-        (text.lines()).any(|line| line.contains("spawn") && line.contains(" EPERM"))
-    };
-    if out.stderr.contains("jobserver") {
-        Some("Cargo can't start inside the sandbox on this computer")
-    } else if refused(&out.stdout) || refused(&out.stderr) {
-        Some("one program can't start another and read it inside the sandbox on this computer")
-    } else {
-        None
     }
 }
 
@@ -52,7 +37,7 @@ pub(super) async fn run(
     if out.exit_code == Some(0) {
         return Ok(out);
     }
-    if let Some(why) = out.sandbox.is_some().then(|| stopped(&out)).flatten() {
+    if let Some(why) = stopped(&out) {
         return Err(couldnt(program, why.to_owned()));
     }
     // A shell's own "not found" is an exit code like any other.

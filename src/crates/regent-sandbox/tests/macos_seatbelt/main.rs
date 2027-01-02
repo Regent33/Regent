@@ -4,8 +4,14 @@
 //! test ends.
 #![cfg(target_os = "macos")]
 
+mod critic;
+mod critic_reach;
+mod critic_work;
+mod killed;
 mod processes;
 mod protected;
+mod repositories;
+mod servers;
 mod support;
 
 use std::os::unix::net::UnixListener;
@@ -87,14 +93,15 @@ async fn only_the_proxy_reaches_the_network_and_only_for_listed_hosts() {
     let (f, proxy) = (fixture(), proxy().await);
     let sb = sandbox(&f, &proxy);
     let (port, hits) = server().await;
-    let cmd = format!("curl -sS -p --max-time 5 http://127.0.0.1:{port}/");
+    // `NO_PROXY` names this computer, so the proxy has to be asked for.
+    let cmd = format!("curl -sS --noproxy '' -p --max-time 5 http://127.0.0.1:{port}/");
     let out = run(&sb, &f, &cmd).await;
     assert_eq!(text(&out.stdout), "hello", "{}", text(&out.stderr));
     assert_eq!(hits.load(Ordering::SeqCst), 1);
     // Straight there, ignoring the proxy: Seatbelt allows only its port.
     let cmd = format!("curl -sS --noproxy '*' --max-time 5 http://127.0.0.1:{port}/");
     assert_ne!(run(&sb, &f, &cmd).await.code, Some(0));
-    let cmd = format!("curl -sS -p --max-time 5 http://localhost:{port}/");
+    let cmd = format!("curl -sS --noproxy '' -p --max-time 5 http://localhost:{port}/");
     assert_ne!(run(&sb, &f, &cmd).await.code, Some(0));
     assert_eq!(
         hits.load(Ordering::SeqCst),

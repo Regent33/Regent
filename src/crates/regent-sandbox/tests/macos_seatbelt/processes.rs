@@ -1,5 +1,5 @@
-//! Review Focus probe 3 (a child that forks a grandchild), the ceiling (a
-//! daemon in a session of its own), and the overhead budget.
+//! Review Focus probe 3 (a child that forks a grandchild), a daemon in a
+//! session of its own, and the overhead budget.
 
 use super::support::*;
 use regent_sandbox::Wrap;
@@ -41,28 +41,33 @@ async fn dropping_a_running_command_kills_its_tree() {
     );
 }
 
-/// The documented ceiling (`MACOS_LIMITS`): a program that starts a
-/// session of its own leaves the process group, so it outlives the
-/// command. If this starts failing, the ceiling moved: update the limits.
+/// A program that starts a session of its own leaves the process group. It
+/// outlived every command until 2027-01-02.
 #[tokio::test]
-async fn the_ceiling_a_daemon_in_its_own_session_outlives_the_command() {
+async fn a_daemon_in_its_own_session_ends_with_the_command() {
     let (f, proxy) = (fixture(), proxy().await);
     let sb = sandbox(&f, &proxy);
-    let mark = mark("daemon");
-    let daemon = format!(
-        "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' {}",
-        looping(&mark)
-    );
-    let out = run(&sb, &f, &format!("{daemon} & sleep 1; echo started")).await;
-    assert_eq!(text(&out.stdout).trim(), "started", "{out:?}");
-    let survived = until(Duration::from_secs(1), || alive(&mark) > 0).await;
-    let _ = std::process::Command::new("pkill")
-        .args(["-f", &mark])
-        .status();
+    let (mark, other) = (mark("daemon"), mark("beside"));
+    let daemon = own_session(&looping(&mark));
+    let beside = format!("{} & sleep 4; echo done", own_session(&looping(&other)));
+    let long = run(&sb, &f, &beside);
+    let short = async {
+        assert!(
+            until(Duration::from_secs(3), || alive(&other) > 0).await,
+            "no second command"
+        );
+        let out = run(&sb, &f, &format!("{daemon} & sleep 1; echo started")).await;
+        assert_eq!(text(&out.stdout).trim(), "started", "{out:?}");
+        (alive(&mark), alive(&other))
+    };
+    let (out, (left, others)) = tokio::join!(long, short);
+    assert_eq!(left, 0, "it outlived its command");
     assert!(
-        survived,
-        "the ceiling moved: update MACOS_LIMITS and this test"
+        others > 0,
+        "the same session's other command lost its program"
     );
+    assert_eq!(text(&out.stdout).trim(), "done", "{out:?}");
+    assert_eq!(alive(&other), 0);
 }
 
 /// At most 100 ms a command over a plain spawn (p50 of 20). The H plan said

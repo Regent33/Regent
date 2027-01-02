@@ -141,11 +141,14 @@ export function PromptInputBar({
   const measureRef = useRef(measure);
 
   useLayoutEffect(() => {
-    const el = textareaRef.current;
-    if (el === null) return;
     measureRef.current = measure;
-    measure(el);
   });
+  // Only when what it holds changes. Measuring lays out the whole page, and
+  // every word of an answer that comes in draws the bar anew. Another width is
+  // the observer's below.
+  useLayoutEffect(() => {
+    if (textareaRef.current !== null) measureRef.current(textareaRef.current);
+  }, [value, placeholder, maxRows, collapsibleWidth, textareaRef]);
 
   useLayoutEffect(() => {
     const el = textareaRef.current;

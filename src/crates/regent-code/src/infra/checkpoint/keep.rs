@@ -6,6 +6,30 @@ use crate::infra::git_ops::scratch;
 use regent_kernel::RegentError;
 
 impl GitCheckpoint {
+    /// How many files here differ from the last commit, or were never in one.
+    /// `None` outside a git repo.
+    pub async fn open_files(&self) -> Option<usize> {
+        let status = ["status", "--porcelain", "-uall", "--ignore-submodules=all"];
+        Some(self.git(&status).await.ok()?.lines().count())
+    }
+
+    /// The state since snapshot `id`, for [`Checkpoint::bring_back`]. The folder
+    /// stays as it is.
+    ///
+    /// [`Checkpoint::bring_back`]: crate::application::Checkpoint::bring_back
+    pub async fn keep_as_it_is(&self, id: &str) -> Result<Option<String>, RegentError> {
+        let new = self.new_since_snapshot().await?;
+        self.keep(id, &new).await
+    }
+
+    /// A kept state nobody needs any more.
+    pub async fn forget(&self, kept: &str) {
+        let at = format!("refs/{kept}");
+        if let Err(why) = self.git(&["update-ref", "-d", &at]).await {
+            tracing::warn!(%why, kept, "a kept state stays");
+        }
+    }
+
     /// The folder as it is now, under `regent/kept-…`: a name git knows, that
     /// isn't a branch and so never goes along with a push. `None` when nothing
     /// changed since `id`. `new` are the run's own new files; the owner's stay

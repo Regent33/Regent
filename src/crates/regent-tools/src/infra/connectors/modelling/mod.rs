@@ -5,11 +5,14 @@
 //! allowed. Whatever it doesn't know, or can't read, asks.
 
 use super::{Server, roblox};
+use crate::ToolContext;
 use serde_json::Value;
 
+mod kept;
 mod made;
 mod names;
 mod read;
+use kept::without_keeping;
 use made::made_here;
 use names::beyond;
 use read::read;
@@ -151,6 +154,7 @@ pub(super) fn beyond_the_scene(
     server: &Server,
     tool: &str,
     args: &Value,
+    ctx: &ToolContext,
 ) -> Option<Option<String>> {
     if roblox::is_studio(server) {
         return roblox::beyond_the_place(tool, args);
@@ -167,7 +171,7 @@ pub(super) fn beyond_the_scene(
             let code = args.get("code").and_then(Value::as_str).unwrap_or_default();
             Some(
                 more.map(|key| format!("`{key}`"))
-                    .or_else(|| more_than_modelling(code)),
+                    .or_else(|| more_than_modelling(&without_keeping(code, ctx))),
             )
         }
         _ => None,

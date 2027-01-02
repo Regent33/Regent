@@ -37,6 +37,7 @@ const SHOW: &[&str] = &[
     "vision_analyze",
     "video_analyze",
     "review_3d",
+    "try_page",
     "computer_use",
     "control_app",
     "web_fetch",
@@ -93,6 +94,7 @@ impl ToolCatalog {
                     false => Step::Changed,
                 }
             }
+            "review_3d" if args["render"].is_string() => Step::Changed,
             _ if SHOW.contains(&name) => Step::Looked,
             _ => Step::Beside,
         }

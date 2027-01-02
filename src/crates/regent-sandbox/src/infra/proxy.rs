@@ -1,11 +1,8 @@
 //! The host-side allow-only proxy every sandbox tier routes its network
-//! through. One listener on 127.0.0.1 speaks HTTP `CONNECT` and SOCKS5 (the
-//! first byte says which). A target is tunnelled only if the allowlist names
-//! it; every other request is refused and written to the blocked log.
-//!
-//! ponytail: plain `GET http://...` forwarding is not implemented (a
-//! non-CONNECT request gets a 405); add it when a tool needs http:// through
-//! HTTP_PROXY. An allowed name is resolved on every connect, and only its
+//! through. One listener on 127.0.0.1 speaks HTTP (`CONNECT`, and plain
+//! requests for `http://` addresses) and SOCKS5 (the first byte says which). A
+//! target is reached only if the allowlist names it; every other request is
+//! refused and written to the blocked log. An allowed name is resolved on every connect, and only its
 //! public addresses that aren't this machine's own (or one listed itself)
 //! are dialled: see `is_public` and `own`.
 
@@ -204,6 +201,9 @@ fn own(ip: IpAddr) -> bool {
     source.is_ok_and(|a| a.ip() == ip)
 }
 
+#[cfg(test)]
+#[path = "tests/proxy_http.rs"]
+mod http_tests;
 #[cfg(test)]
 #[path = "tests/proxy_own.rs"]
 mod own_tests;

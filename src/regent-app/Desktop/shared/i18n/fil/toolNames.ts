@@ -22,6 +22,7 @@ export const toolNames = {
   render_video: 'Gumawa ng video',
   edit_video: 'I-edit ang video',
   review_3d: 'Suriin ang 3D model',
+  try_page: 'Subukan ang web page',
   image_generation: 'Gumawa ng larawan',
   video_generation: 'Gumawa ng clip',
   audio_generation: 'Gumawa ng tunog',

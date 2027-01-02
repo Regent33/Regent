@@ -24,9 +24,10 @@
 //! 100 µs a file), so a cold grant of a huge workspace delays other
 //! processes' grants and drops; a per-root lock if that ever shows.
 
+use super::apart::{Marks, Of};
 use super::journal::{self, Holder, Journal};
 use super::program_parts;
-use super::security::{label_of, set};
+use super::security::{MODIFY, label_of, set};
 use super::spec::{DENIED_DIR_LABEL, DENIED_FILE_LABEL, LISTABLE_DIR_LABEL, WRITABLE_LABEL};
 use super::sys::{Sid, wide};
 use std::io;
@@ -45,7 +46,7 @@ impl Grants {
     /// granting those no live sandbox holds yet. Paths that do not exist are
     /// skipped: nothing there to protect or open.
     pub fn apply(
-        writable: &[(&str, &[PathBuf])],
+        writable: &[(Of, &str, &[PathBuf])],
         denied: &[PathBuf],
         listable: &[PathBuf],
         once_closed: &[PathBuf],
@@ -61,7 +62,15 @@ impl Grants {
             holder: Holder::mine(),
             held: Vec::new(),
         };
-        let mut hold = |root: &PathBuf, sid_text: &str, sid: &Sid| -> io::Result<()> {
+        let mut hold = |root: &PathBuf, of: Of, sid_text: &str, sid: &Sid| -> io::Result<()> {
+            // One that two sandboxes use says no to neither.
+            let used = |e: &journal::Entry| {
+                e.path == *root && e.sid != sid_text && e.holders.iter().any(Holder::alive)
+            };
+            let marks = match locked.journal.grants.iter().any(used) {
+                true => Marks::gone()?,
+                false => Marks::others(of, sid_text)?,
+            };
             let entry = locked.journal.entry(root, sid_text);
             entry.holders.retain(Holder::alive);
             let first = entry.holders.is_empty();
@@ -70,13 +79,17 @@ impl Grants {
             // Recorded before the grant, so a crash mid-walk is swept.
             locked.save()?;
             match first {
-                true => set(&wide(root), Some((sid, GRANT_ACCESS)), Some(WRITABLE_LABEL)),
+                true => {
+                    let its = marks.entries().chain([(sid, MODIFY, GRANT_ACCESS)]);
+                    set(&wide(root), &its.collect::<Vec<_>>(), Some(WRITABLE_LABEL))
+                }
                 false => Ok(()),
             }
         };
-        let held = writable.iter().try_for_each(|(sid_text, roots)| {
+        let held = writable.iter().try_for_each(|(of, sid_text, roots)| {
             let sid = Sid::parse(sid_text)?;
-            (roots.iter().filter(|p| p.exists())).try_for_each(|root| hold(root, sid_text, &sid))
+            let mut roots = roots.iter().filter(|p| p.exists());
+            roots.try_for_each(|root| hold(root, *of, sid_text, &sid))
         });
         drop(locked);
         // On an error, dropping `grants` releases what it holds.
@@ -130,13 +143,12 @@ fn release(
         // another SID still holds the folder (a turn temp two sandboxes
         // share keeps the label the other one writes through).
         let shared = (journal.grants.iter()).any(|e| e.path.as_os_str().eq_ignore_ascii_case(path));
-        if let Ok(sid) = Sid::parse(sid) {
-            let _ = set(
-                &wide(path),
-                Some((&sid, REVOKE_ACCESS)),
-                (!shared).then_some("S:"),
-            );
-        }
+        let (Ok(sid), Ok(marks)) = (Sid::parse(sid), Marks::gone()) else {
+            continue;
+        };
+        let mut its = vec![(&sid, MODIFY, REVOKE_ACCESS)];
+        its.extend(marks.entries().filter(|_| !shared));
+        let _ = set(&wide(path), &its, (!shared).then_some("S:"));
     }
     undone.len()
 }
@@ -156,7 +168,7 @@ pub(super) fn label_denied(paths: &[PathBuf], listable: &[PathBuf]) -> io::Resul
         };
         // `S:(ML;...)` minus the `S:`, so an `S:AI(...)` reading matches too.
         if !label_of(&path)?.contains(&want[2..]) {
-            set(&path, None, Some(want))?;
+            set(&path, &[], Some(want))?;
         }
     }
     Ok(())
@@ -171,7 +183,7 @@ fn open_again(folders: &[PathBuf]) {
         let path = wide(p);
         let opened =
             label_of(&path).and_then(|label| match label.contains(&DENIED_DIR_LABEL[2..]) {
-                true => set(&path, None, Some("S:")),
+                true => set(&path, &[], Some("S:")),
                 false => Ok(()),
             });
         if let Err(error) = opened {
@@ -186,7 +198,7 @@ pub(super) fn unlabel(paths: &[PathBuf]) -> io::Result<()> {
         let path = wide(p);
         let label = label_of(&path)?;
         if label.contains("NWNR;;;ME)") {
-            set(&path, None, Some("S:"))?;
+            set(&path, &[], Some("S:"))?;
         }
     }
     Ok(())

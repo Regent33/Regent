@@ -42,6 +42,7 @@ mod run;
 mod said;
 mod sandbox;
 mod scheduled;
+mod second_look;
 mod session_ctx;
 mod side_models;
 mod superpowers;
@@ -229,8 +230,7 @@ impl SessionManager {
         }
     }
 
-    /// The durable job ledger (W1) — shared with the `background_task` tool and
-    /// the turn paths that relay finished work.
+    /// The durable job ledger (W1), shared with the `background_task` tool.
     #[must_use]
     pub fn jobs(&self) -> Arc<regent_jobs::JobLedger> {
         Arc::clone(&self.jobs)

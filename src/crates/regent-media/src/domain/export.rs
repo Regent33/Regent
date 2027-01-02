@@ -1,10 +1,10 @@
 //! Export formats and the exact ffmpeg arguments for each. Pure: the model
 //! never writes ffmpeg arguments, it picks a format and these are built here.
 
-use super::audio_mix::{audio_graph, input_args};
 use super::composition::{Composition, Kind};
 use super::error::MediaError;
 use super::export_video::video_options;
+use super::loudness::Master;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -63,6 +63,17 @@ impl ExportFormat {
         })
     }
 
+    /// The encoder of the sound, in a format that has any.
+    #[must_use]
+    pub fn audio_codec(self) -> Option<&'static str> {
+        match self {
+            Self::Mp4(_) => Some("aac"),
+            Self::Mov => Some("pcm_s16le"),
+            Self::Webm => Some("libopus"),
+            Self::Gif | Self::PngSequence => None,
+        }
+    }
+
     #[must_use]
     pub fn extension(self) -> &'static str {
         match self {
@@ -91,11 +102,12 @@ pub fn parse_encoders(text: &str) -> BTreeSet<String> {
 }
 
 /// The full ffmpeg command line for one export; frames arrive as PNGs on stdin.
-/// `comp.audio[..].file` must already be a usable path (the renderer resolves them).
+/// `sound` is the finished mix, as long as the film, and how it is mastered.
 pub fn encoder_args(
     fmt: &ExportFormat,
     comp: &Composition,
     encoders: &BTreeSet<String>,
+    sound: Option<(&Path, Master)>,
     out: &Path,
 ) -> Result<Vec<String>, MediaError> {
     if comp.kind != Kind::Motion {
@@ -105,7 +117,7 @@ pub fn encoder_args(
     }
     let fps = comp.fps.unwrap_or(30);
     let opts = video_options(fmt, (comp.width, comp.height, fps), encoders)?;
-    let audio_codec = opts.audio_codec;
+    let sound = opts.audio_codec.zip(sound);
     let s = |x: &str| x.to_owned();
     let mut a: Vec<String> = [
         "-hide_banner",
@@ -128,21 +140,21 @@ pub fn encoder_args(
         s("-i"),
         s("-"),
     ]);
-    let audio_codec = audio_codec.filter(|_| !comp.audio.is_empty());
-    if audio_codec.is_some() {
-        comp.audio.iter().for_each(|t| a.extend(input_args(t)));
+    if let Some((_, (mix, _))) = sound {
+        a.extend(LOCAL_ONLY.map(String::from));
+        a.extend([s("-i"), mix.to_string_lossy().into_owned()]);
     }
     // Exactly the rendered frames long, so a longer soundtrack is cut to fit.
     let secs = f64::from(comp.frames()) / f64::from(fps);
     a.extend([s("-t"), format!("{secs:.6}")]);
-    match audio_codec {
-        Some(codec) => a.extend([
-            s("-filter_complex"),
-            audio_graph(&comp.audio, secs),
+    match sound {
+        Some((codec, (_, master))) => a.extend([
             s("-map"),
             s("0:v"),
             s("-map"),
-            s("[aout]"),
+            s("1:a"),
+            s("-af"),
+            master.filters(),
             s("-c:a"),
             s(codec),
         ]),

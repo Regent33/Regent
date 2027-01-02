@@ -225,7 +225,10 @@ impl CodeHarness {
 }
 
 pub use ports::{Checkpoint, Verifier};
-pub use prompts::{execute_prompt, fix_prompt, next_task_prompt, plan_prompt, task_prompt};
+pub use prompts::{
+    NOTHING, check_prompt, execute_prompt, fix_prompt, found_prompt, next_task_prompt, plan_prompt,
+    task_prompt,
+};
 
 mod ports;
 mod prompts;
