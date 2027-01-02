@@ -79,8 +79,9 @@ jobs:
 
   # The Linux sandbox tier's live probes (Part H, Task 3), ignored elsewhere
   # because they need bubblewrap. Ubuntu 24.04's AppArmor keeps unprivileged
-  # user namespaces from bwrap until told otherwise; the tier's refusal text
-  # names the same switch.
+  # user namespaces from bwrap until told otherwise. They run twice: with
+  # Ubuntu's own rule for it, which the tier's refusal text tells people to
+  # switch on, and without the limit, as on other systems.
   sandbox-linux:
     name: sandbox (linux) — bubblewrap probes
     runs-on: ubuntu-latest
@@ -105,14 +106,24 @@ jobs:
       - name: Install bubblewrap
         run: |
           sudo apt-get update
-          sudo apt-get install -y bubblewrap curl git
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-      - name: Live probes
-        run: cargo test -p regent-sandbox --test linux_bwrap -- --ignored --skip overhead
+          sudo apt-get install -y bubblewrap curl git python3 make gcc apparmor-profiles
+      - name: Live probes, with Ubuntu's own AppArmor rule for bubblewrap
+        run: |
+          rule=/etc/apparmor.d/bwrap-userns-restrict
+          [ -e $rule ] || sudo ln -s /usr/share/apparmor/extra-profiles/bwrap-userns-restrict $rule
+          sudo apparmor_parser -r $rule
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          cargo test -p regent-sandbox --test linux_bwrap --no-fail-fast -- --ignored --skip overhead
+      - name: Live probes, without AppArmor's limit
+        if: always()
+        run: |
+          sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cargo test -p regent-sandbox --test linux_bwrap --no-fail-fast -- --ignored --skip overhead
       - name: Overhead budget (run alone)
         run: cargo test -p regent-sandbox --test linux_bwrap -- --ignored --test-threads=1 --nocapture overhead
+      - name: The proxy's budgets (run alone)
+        run: cargo test -p regent-sandbox --test proxy_budget -- --ignored --test-threads=1 --nocapture
 
   # The Windows sandbox tier's live probes. They ran on one computer only until
   # 2027-01-01, when a sandbox run stopped the owner's browser from starting.
@@ -126,11 +137,29 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
       - name: Live probes
         run: cargo test -p regent-sandbox --lib --test windows_restricted --no-fail-fast
+      # The machine's own account has every right, so nothing is refused to it.
+      - name: As an ordinary person, in folders like a second drive's
+        run: |
+          $built = cargo test -p regent-sandbox --test windows_restricted --no-run --message-format json | ConvertFrom-Json
+          Copy-Item ($built | Where-Object executable).executable C:\Users\Public\rights.exe
+          $word = ConvertTo-SecureString "Aa1!$(New-Guid)" -AsPlainText -Force
+          New-LocalUser ordinary -Password $word | Add-LocalGroupMember -Group Users
+          $env:REGENT_TEST_FOREIGN = (New-Item -ItemType Directory C:\Users\Public\regent-foreign).FullName
+          icacls $env:REGENT_TEST_FOREIGN /inheritance:r /grant '*S-1-5-11:(OI)(CI)M' '*S-1-5-18:(OI)(CI)F'
+          icacls $env:REGENT_TEST_FOREIGN /setowner '*S-1-5-18'
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory C:\Users\Public\regent-temp).FullName
+          icacls $env:TEMP /grant 'ordinary:(OI)(CI)M'
+          $them = [pscredential]::new('ordinary', $word)
+          $run = Start-Process C:\Users\Public\rights.exe 'rights::' -Credential $them -LoadUserProfile -WorkingDirectory C:\Users\Public -RedirectStandardOutput "$env:RUNNER_TEMP\rights.txt" -RedirectStandardError "$env:RUNNER_TEMP\rights.err" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\rights.txt", "$env:RUNNER_TEMP\rights.err"
+          exit $run.ExitCode
       - name: A real browser starts after the sandbox (run alone)
         run: cargo test -p regent-sandbox --test windows_restricted -- --ignored --exact browsers::a_real_browser_still_starts
 
   # The macOS sandbox tier's live probes (Part H, Task 2): Seatbelt through
-  # sandbox-exec, which every Mac has. No Mac runs them anywhere else.
+  # sandbox-exec, which every Mac has. No Mac runs them anywhere else. They use
+  # the image's own python3, node, clang and openssl. A few tests print whether
+  # their control worked: without it a pass proves nothing.
   sandbox-macos:
     name: sandbox (macos) — Seatbelt probes
     runs-on: macos-15
@@ -140,7 +169,7 @@ jobs:
         run: rustup show
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
       - name: Live probes
-        run: cargo test -p regent-sandbox --lib --test macos_seatbelt -- --skip overhead
+        run: cargo test -p regent-sandbox --lib --test macos_seatbelt --no-fail-fast -- --skip overhead --show-output
       - name: Overhead budget (run alone)
         run: cargo test -p regent-sandbox --test macos_seatbelt -- --ignored --test-threads=1 --nocapture overhead
 

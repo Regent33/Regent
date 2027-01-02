@@ -1,7 +1,7 @@
 //! The pure half of the Windows default tier: what the restricted process is
 //! given, built without touching the OS so every platform can test it.
 
-use crate::infra::env::passed;
+use crate::infra::env::{LOOPBACK, NO_EDITOR, passed};
 use std::hash::{BuildHasher, RandomState};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -23,8 +23,8 @@ pub const NATIVE_LIMITS: &str = "This command ran in the no-admin Windows sandbo
     their temporary folder and a persistent tool cache under Regent's sandbox-cache. \
     Protected file labels restrict reads. A separate desktop isolates screen access. \
     A command can empty the clipboard and end your other programs. \
-    Git Bash and Cargo's jobserver may fail when Windows denies named objects. \
-    A Node program can't start another one and read what it says (spawn EPERM). \
+    What a command starts ends with it: start a server and ask it in one command. \
+    Git's Unix tools (sh, ls, grep) don't start. \
     Chat-platform sessions never use this tier.";
 
 /// Caps on the whole process tree of one command.
@@ -63,10 +63,21 @@ pub const OWN_LABEL: &str = "S:(ML;;NWNRNX;;;ME)";
 /// console and NUL access. It no longer keeps the logon SID.
 pub const RESTRICTING_WELL_KNOWN: &[&str] = &["S-1-1-0"];
 
-/// What goes past the proxy: this computer's own addresses, or `curl` can't ask
-/// the very server that is being written (benchmark, 2026-12-28). Nothing is
-/// given away: this tier can't keep a program from them anyway.
-const LOOPBACK: &str = "localhost,127.0.0.1,::1";
+/// And the Administrators, without whom no build works (ADR-066): Windows lets
+/// only them, the owner and itself write to a named pipe, through which Node,
+/// Rust and .NET read the programs they start. The owner's programs let in the
+/// owner and Windows, so they stay out of reach. What lets the Administrators
+/// in closes itself to sandboxes: `screens.rs`, and `apart.rs` for files. Where
+/// the screens can't be closed, the token goes without.
+pub const BUILDS: &str = "S-1-5-32-544";
+
+/// The folder of a sandbox's cache where Python finds [`PYTHON_FIRST`].
+pub const PYTHON: &str = "python";
+pub const PYTHON_FIRST: (&str, &str) = ("sitecustomize.py", include_str!("sitecustomize.py"));
+
+/// Folders a Windows home has, made in the one a sandbox gets.
+pub const ROAMING: &str = r"AppData\Roaming";
+pub const LOCAL: &str = r"AppData\Local";
 
 /// Labels, as SDDL. The sandbox runs at Low integrity: a writable root wears
 /// Low while granted so it may write there, and a denied path wears Medium
@@ -104,6 +115,7 @@ pub fn sandbox_env(
 ) -> Vec<(String, String)> {
     let http = format!("http://{proxy}");
     let tmp = turn_tmp.display().to_string();
+    let in_home = |folder: &str| turn_tmp.join(folder).display().to_string();
     let base: Vec<(String, String)> = base
         .into_iter()
         .filter(|(k, _)| !k.is_empty() && !k.contains('=') && !k.contains('\0'))
@@ -118,6 +130,8 @@ pub fn sandbox_env(
         .map(|(_, v)| v.clone())
         .or_else(profile_rustup);
     let in_cache = |tool: &str| cache.join(tool).display().to_string();
+    let own = var("PYTHONPATH").map(|(_, v)| format!(";{v}"));
+    let python = in_cache(PYTHON) + &own.unwrap_or_default();
     let mut env: Vec<(String, String)> =
         (base.iter()).filter(|(k, _)| passed(k)).cloned().collect();
     env.extend(
@@ -134,6 +148,20 @@ pub fn sandbox_env(
             ("CARGO_HOME", in_cache("cargo")),
             ("PIP_CACHE_DIR", in_cache("pip")),
             ("npm_config_cache", in_cache("npm")),
+            ("GOCACHE", in_cache("go")),
+            ("UV_CACHE_DIR", in_cache("uv")),
+            // Where a program keeps its settings. The owner's own folder can't
+            // be written to, and `next build` stopped there.
+            ("APPDATA", in_home(ROAMING)),
+            ("PYTHONPATH", python),
+            // Windows' own encryption refuses a restricted token, so git takes
+            // the one it brings (`http.sslBackend`).
+            ("GIT_CONFIG_COUNT", "1".to_owned()),
+            ("GIT_CONFIG_KEY_0", "http.sslBackend".to_owned()),
+            ("GIT_CONFIG_VALUE_0", "openssl".to_owned()),
+            ("npm_config_update_notifier", "false".to_owned()),
+            ("GIT_EDITOR", NO_EDITOR.to_owned()),
+            ("GIT_TERMINAL_PROMPT", "0".to_owned()),
         ]
         .map(|(k, v)| (k.to_string(), v)),
     );

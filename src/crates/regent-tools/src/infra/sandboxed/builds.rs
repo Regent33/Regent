@@ -1,6 +1,6 @@
 //! A project's own builds and tests, outside the Windows sandbox (ADR-059).
-//! cargo, rustc and every test runner that starts a second Node can't work in
-//! it. The owner is asked once for each project, by a card that only a person
+//! They work inside since ADR-066. Where the sandbox stops one all the same,
+//! the owner is asked once for each project, by a card that only a person
 //! answers: not Auto mode, not `--yes`. What was read from outside is asked
 //! about before this, for every program (`terminal::may_start`).
 
@@ -38,21 +38,29 @@ impl SandboxHost {
     }
 }
 
+fn could(host: &SandboxHost, command: &str, cwd: &Path, ctx: &ToolContext) -> bool {
+    cfg!(windows)
+        && !ctx.is_untrusted()
+        && !ctx.outside().unattended()
+        && builds(command, cwd, &ctx.cwd)
+        && !host.is_regents_own(&ctx.cwd)
+}
+
 impl SandboxedBackend {
-    /// Whether this command runs without the sandbox, which it is asked about
-    /// the first time. Regent's own folder and work nobody watches never do.
+    /// Whether the owner lets this command run without the sandbox. Regent's
+    /// own folder and work nobody watches never do.
+    pub(super) fn builds_outside(&self, command: &str, cwd: &Path, ctx: &ToolContext) -> bool {
+        could(&self.host, command, cwd, ctx) && self.host.may_build(&spawn_cwd(&ctx.cwd))
+    }
+
+    /// The same, and it is asked about the first time.
     pub(super) async fn may_build_outside(
         &self,
         command: &str,
         cwd: &Path,
         ctx: &ToolContext,
     ) -> bool {
-        if !cfg!(windows)
-            || ctx.is_untrusted()
-            || ctx.outside().unattended()
-            || !builds(command, cwd, &ctx.cwd)
-            || self.host.is_regents_own(&ctx.cwd)
-        {
+        if !could(&self.host, command, cwd, ctx) {
             return false;
         }
         let project = spawn_cwd(&ctx.cwd);
@@ -64,7 +72,7 @@ impl SandboxedBackend {
             return false;
         }
         let why = format!(
-            "Builds and tests can't run in the Windows sandbox. Your yes lets those of {} run \
+            "The Windows sandbox stopped this build. Your yes lets builds and tests of {} run \
              outside it from now on, with all your rights on this computer, as if you had started \
              them. You can take it back in Settings, Safety.",
             project.display()

@@ -4,10 +4,10 @@
 //! whitelisted demuxers, and real clips and sound still open.
 
 use super::*;
-use crate::application::edit_run::ffmpeg_run;
 use crate::application::import_proxy::{codec_args, proxy_args};
 use crate::domain::audio_mix::input_args;
 use crate::domain::composition::AudioTrack;
+use crate::infra::ffmpeg_run::ffmpeg_run;
 use crate::infra::probe_run::probe;
 use std::process::Command;
 use std::time::Duration;
@@ -49,7 +49,8 @@ async fn read_track(track: &AudioTrack, dir: &Path) -> Result<(), String> {
         .into();
     args.extend(input_args(track));
     args.extend(["-f", "null", "-"].map(String::from));
-    ffmpeg_run(&args, dir, Duration::from_secs(60)).await
+    let run = ffmpeg_run(&args, dir, Duration::from_secs(60)).await;
+    run.map(drop)
 }
 
 #[tokio::test(flavor = "multi_thread")]

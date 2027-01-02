@@ -7,7 +7,7 @@ import { type DeaconEvent, subscribe } from '@/shared/state/deaconBus';
 import { isInner } from '@/shared/ui/toolName';
 import { askedFrom, clip, codeFromArgs, detailFromResult, detailFromStart } from './eventDetails';
 
-const METHODS = ['code.planning', 'code.started', 'code.verify', 'code.reverted'] as const;
+const METHODS = ['code.planning', 'code.started', 'code.checking', 'code.verify', 'code.reverted'] as const;
 
 /** Where the following stands, for whoever goes on with it. */
 export interface CodeWork {
@@ -61,7 +61,8 @@ export function followCode(
     } else if (method === 'code.reverted') {
       dispatch({ type: 'notice', text: s.codeReverted, tone: 'warn' });
     } else if (typeof p.session_id === 'string') {
-      dispatch({ type: 'notice', text: method === 'code.planning' ? s.codePlanning : s.codeExecuting, tone: 'ok' });
+      const text = { 'code.planning': s.codePlanning, 'code.checking': s.codeChecking }[method] ?? s.codeExecuting;
+      dispatch({ type: 'notice', text, tone: 'ok' });
       follow(p.session_id);
     }
   };

@@ -64,6 +64,12 @@ body.clear { background: transparent; }
 .accent { color: var(--accent); }
 .muted { color: var(--muted); }
 
+/* A vertical film: <section class="fill for-phone">. Apps lay their buttons and
+   captions over the top 14%, the bottom 35% and 6% at each side, and letters
+   under 55 px (on a film 1080 wide) can't be read on a phone. */
+.for-phone { padding: 14vh 6vw 35vh; font-size: 5.2vmin; }
+.for-phone :is(.body, .caption) { font-size: 5.2vmin; }
+
 /* Surfaces */
 .card { background: color-mix(in srgb, var(--fg) 6%, transparent); border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); border-radius: 2.4vmin; padding: 4vmin; }
 .pill { display: inline-block; padding: .8vmin 2vmin; border-radius: 99vmin; background: var(--accent); color: var(--bg); font-weight: 700; }

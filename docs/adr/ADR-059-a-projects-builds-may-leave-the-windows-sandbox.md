@@ -1,6 +1,6 @@
 # ADR-059: A project's own builds may leave the Windows sandbox
 
-**Status:** accepted (the owner, 30 December 2026) · Windows only (`regent-tools`, `infra/sandboxed/builds.rs`).
+**Status:** accepted (the owner, 30 December 2026), since ADR-066 only for a build that the sandbox stopped · Windows only (`regent-tools`, `infra/sandboxed/builds.rs`).
 
 ## Context
 

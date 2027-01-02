@@ -45,6 +45,7 @@ fn timeline_warnings_reach_the_model_and_keep_the_write() {
     let project = save(home.path(), None, "<h1>fine</h1>");
     let report = |warnings: Vec<String>| PosterReport {
         path: project.dir.join("poster.png"),
+        stills: Some(project.dir.join("stills.jpg")),
         blocked: Vec::new(),
         warnings,
     };
@@ -54,6 +55,8 @@ fn timeline_warnings_reach_the_model_and_keep_the_write() {
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["warnings"], serde_json::json!([still]), "{v}");
     assert!(text.starts_with(r#"{"slug":""#), "{text}");
+    let stills = v["stills"].as_str().unwrap();
+    assert!(stills.ends_with("stills.jpg"), "{v}");
     // None to report: no field that is always empty.
     let text = settle(home.path(), &project, Ok(report(Vec::new()))).expect("kept");
     let v: Value = serde_json::from_str(&text).unwrap();
