@@ -6,8 +6,9 @@
 use super::SessionManager;
 use super::code_checks::take_back;
 use super::lifecycle::SessionKind;
+use super::second_look::Run;
 use crate::domain::errors::DeaconError;
-use regent_code::{Checkpoint, Verifier};
+use regent_code::Checkpoint;
 use regent_kernel::SessionId;
 use std::path::PathBuf;
 
@@ -36,9 +37,6 @@ pub enum CodeRun<'a> {
         after: Option<SessionId>,
     },
 }
-
-/// Gap H4: bounded fix turns after a red verify before the revert backstop.
-const MAX_FIX_ATTEMPTS: u32 = 2;
 
 impl SessionManager {
     /// `code.plan` — a read-only session researches the task and returns a PLAN.
@@ -136,6 +134,7 @@ impl SessionManager {
             checkpoint = checkpoint.with_sandbox(sandbox);
         }
         let snapshot = checkpoint.snapshot().await.map_err(DeaconError::Core)?;
+        let open_before = checkpoint.open_files().await;
         // Announce the run session BEFORE the (minutes-long) execute turn: the
         // client planned in a different, read-only session, and without this id
         // its Stop / approval / streaming bindings all target the wrong one.
@@ -157,51 +156,26 @@ impl SessionManager {
         // session for a bounded fix turn (the session's context holds what it
         // just did); the pre-execute snapshot still backstops the whole run.
         let verifier = self.code_verifier(&session_id).await?;
-        // `Err` = the tests could not be run here: no verdict, nothing undone.
-        let (mut verify, mut unchecked) = match verifier.verify(&cwd).await {
-            Ok(verify) => (verify, None),
-            Err(why) => (None, Some(why)),
+        let tested = self.until_green(&session_id, &verifier, &cwd, &mut report);
+        let tested = tested.await?;
+        let run = Run {
+            writer: &session_id,
+            task,
+            folder: &cwd,
+            workspace: workspace.clone(),
+            checkpoint: &checkpoint,
+            snapshot: snapshot.as_deref(),
+            open_before,
+            tests: &verifier,
         };
-        let mut fix_attempts = 0;
-        loop {
-            if let Some(outcome) = &verify {
-                self.emit_event(
-                    "code.verify",
-                    serde_json::json!({
-                        "session_id": session_id.to_string(),
-                        "passed": outcome.passed,
-                        "summary": outcome.summary,
-                        "fix_attempts": fix_attempts,
-                    }),
-                );
-            }
-            match &verify {
-                Some(outcome) if !outcome.passed && fix_attempts < MAX_FIX_ATTEMPTS => {}
-                _ => break,
-            }
-            fix_attempts += 1;
-            let red = verify.clone().unwrap_or_default();
-            tracing::info!(fix_attempts, "verify red — running a fix turn");
-            let asked = regent_code::fix_prompt(&red);
-            let fix = self.run_turn(&session_id, &asked);
-            report = self.to_the_end(&session_id, fix).await?;
-            match verifier.verify(&cwd).await {
-                Ok(again) => verify = again,
-                Err(why) => {
-                    // The red verdict stands: nothing has shown a fix.
-                    unchecked = Some(why);
-                    break;
-                }
-            }
-        }
-        if let Some(why) = unchecked {
+        let tested = self.look_again(run, &mut report, tested).await?;
+        if let Some(why) = &tested.unchecked {
             tracing::warn!(session = %session_id, %why, "the tests could not be run");
             report.push_str(&format!("\n\nNot checked: the tests weren't run. {why}"));
         }
 
-        let red = verify.as_ref().is_some_and(|outcome| !outcome.passed);
         let mut reverted = false;
-        if let Some(id) = snapshot.filter(|_| red) {
+        if let Some(id) = snapshot.filter(|_| tested.red()) {
             let (back, said) = take_back(checkpoint, id, verifier, cwd.clone()).await;
             report.push_str(&format!("\n\n{said}"));
             reverted = back;
@@ -238,8 +212,8 @@ impl SessionManager {
             from,
             session_id,
             report,
-            verify,
-            fix_attempts,
+            verify: tested.verify,
+            fix_attempts: tested.fix_attempts,
             reverted,
         })
     }

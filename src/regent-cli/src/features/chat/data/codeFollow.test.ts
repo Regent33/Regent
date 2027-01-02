@@ -20,12 +20,17 @@ test("the steps and the code of this chat's coding session are shown, and nobody
     child("mine", "fold.ts");
     done("mine");
     done("other");
+    rig.say("code.checking", { session_id: "tester" });
+    rig.say("tool.start", { session_id: "tester", tool: "try_page", args_summary: "{}" });
+    rig.say("tool.complete", { session_id: "tester", tool: "try_page" });
     rig.say("code.verify", { session_id: "mine", passed: true, summary: "12 passed" });
     await Bun.sleep(80);
     const seen = rig.look();
     expect(seen).toContain("fold.ts +1");
     expect(seen).toContain("+ const FEW = 3;");
     expect(seen).toContain("the tests pass: 12 passed");
+    expect(seen).toContain("tries it out");
+    expect(seen).toContain("Try the page");
     expect(seen).not.toContain("theirs.ts");
     rig.say("tool.complete", { tool: "code_task" });
     child("mine", "late.ts");

@@ -9,7 +9,7 @@ use windows_sys::Win32::Security::{EqualSid, TOKEN_GROUPS, TokenLogonSid, TokenR
 #[test]
 fn the_logon_sid_is_not_a_restricting_sid() {
     let sid = || Sid::parse(&synthetic_sid(fresh_seed())).unwrap();
-    let token = restricted(&sid(), &sid()).unwrap();
+    let token = restricted(&sid(), &sid(), &[]).unwrap();
     let logon = Info::of(&own_token().unwrap(), TokenLogonSid).unwrap();
     // SAFETY: TokenLogonSid fills a TOKEN_GROUPS with one group.
     let logon = unsafe { (*logon.0.as_ptr().cast::<TOKEN_GROUPS>()).Groups[0].Sid };

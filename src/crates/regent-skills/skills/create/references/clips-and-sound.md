@@ -38,8 +38,9 @@ in-point (`from_s`) as its `<video>`.
 
 `from_s`/`to_s` pick the part of the file, `fade_in_s`/`fade_out_s` fade it
 on its own span, `loop` repeats it to the end (not with `to_s`), `duck` dips
-it under the other tracks (music under speech). The master is levelled to
--14 LUFS once. Preview plays the files plainly; exports mix them.
+it under the other tracks (music under speech). The export brings the whole mix
+to -14 LUFS with one gain, peaks under -1 dB, and says what it measured. Preview
+plays the files plainly; exports mix them.
 
 ## Sound effects
 
@@ -51,20 +52,51 @@ it under the other tracks (music under speech). The master is levelled to
    as `sound:<id>`. Use a path such as `assets/whoosh.ogg` and list the effect
    in `audio` at its cue. When updating the project send only new assets.
 
-Sound made in the page, rendered offline (repeats exactly, up to 120 s):
+## A bed with a tempo, made in the page
 
-```js
+No file, no service, nothing to pay: kick, hat and chords, a sweep into each cut,
+and the scenes cut by the same numbers. Change `BPM`, `LENGTH`, `CUTS` and `BARS`.
+
+```html
+<script>
+const BPM = 120, LENGTH = 12, beat = 60 / BPM;
+const CUTS = [0, 4, 8, 14, 20];  // where #s1, #s2... start, in beats
+const BARS = [[220, 261.6, 329.6], [174.6, 220, 261.6], [261.6, 329.6, 392], [196, 246.9, 293.7]];
+CUTS.forEach((b, i) => Regent.show('#s' + (i + 1), b * beat, i + 1 < CUTS.length ? CUTS[i + 1] * beat : undefined));
 window.__regentSound = async () => {
-  const c = new OfflineAudioContext(2, 48000 * 3, 48000);
-  const o = c.createOscillator(); o.frequency.value = 220;
-  const g = c.createGain(); g.gain.setValueAtTime(0.4, 0);
-  g.gain.exponentialRampToValueAtTime(0.001, 1.5);
-  o.connect(g).connect(c.destination); o.start(0); o.stop(1.5);
+  const c = new OfflineAudioContext(2, 48000 * LENGTH, 48000);
+  // A source through a filter, from its start to its end, as loud as `loud` says: [seconds, level]...
+  const play = (source, kind, hz, at, loud) => {
+    const f = c.createBiquadFilter(), g = c.createGain();
+    f.type = kind; f.frequency.value = hz; g.gain.setValueAtTime(loud[0][1], at);
+    for (const [s, v] of loud.slice(1)) g.gain.linearRampToValueAtTime(v, at + s);
+    source.connect(f).connect(g).connect(c.destination);
+    source.start(at); source.stop(at + loud.at(-1)[0]);
+  };
+  const tone = (type, hz) => { const o = c.createOscillator(); o.type = type; o.frequency.value = hz; return o; };
+  const hiss = c.createBuffer(1, 48000, 48000);
+  hiss.getChannelData(0).forEach((_, i, d) => { d[i] = Math.random() * 2 - 1; });
+  const noise = () => { const n = c.createBufferSource(); n.buffer = hiss; n.loop = true; return n; };
+  for (let b = 0; b * beat < LENGTH; b++) {
+    const at = b * beat, kick = tone('sine', 150);
+    kick.frequency.setValueAtTime(150, at); kick.frequency.exponentialRampToValueAtTime(45, at + .12);
+    play(kick, 'lowpass', 400, at, [[0, .8], [.25, 0]]);
+    play(noise(), 'highpass', 7000, at + beat / 2, [[0, .12], [.05, 0]]);
+    if (b % 4) continue;
+    const chord = BARS[b / 4 % BARS.length];
+    for (const hz of chord) play(tone('triangle', hz), 'lowpass', 900, at, [[0, 0], [.05, .1], [4 * beat, .04], [4 * beat + .05, 0]]);
+    play(tone('sawtooth', chord[0] / 4), 'lowpass', 220, at, [[0, 0], [.02, .3], [4 * beat, .15], [4 * beat + .03, 0]]);
+  }
+  for (const b of CUTS.slice(1)) {
+    play(noise(), 'bandpass', 1500, b * beat - .35, [[0, 0], [.33, .15], [.35, .5], [.9, 0]]);
+  }
   return c.startRendering();
 };
+</script>
 ```
 
-The export runs this on a virtual clock. Avoid timers such as `setTimeout`,
+It is rendered offline, up to 120 s, and repeats exactly. Under speech, turn the
+levels down by half. The export runs this on a virtual clock. Avoid timers such as `setTimeout`,
 which never advance here. The preview does not play page-generated sound.
 It must return an `AudioBuffer`; one that throws, takes over 60 s or is
 longer than 120 s fails the export before any frame.

@@ -100,6 +100,7 @@ export const chat = {
       thoughtFor: (time: string): string => `Pensó ${time}`,
       codePlanning: 'Tarea de código: planificando (solo lee)',
       codeExecuting: 'Tarea de código: ejecutando el plan',
+      codeChecking: 'Tarea de código: la prueba alguien que no la escribió',
       verifyPassed: 'Comprobación superada',
       verifyFailed: 'Comprobación fallida',
       codeReverted: 'Todo volvió a como estaba antes de la tarea',

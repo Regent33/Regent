@@ -3,38 +3,46 @@
 //! can make a sandbox here); each `run` reads the mounts from the disk,
 //! opens the host end of the bridge and starts bwrap.
 
-use super::argv::{self, INSTALL_HINT, ISOLATION};
-use super::mounts::{Watch, plan};
-use super::seccomp::NATIVE;
+use super::argv::{self, Cage};
+use super::host_end::{HostEnd, Tree};
+use super::leftovers::{Left, Record, sweep};
+use super::mounts::{Ground, plan, sockets};
+use super::setup::tools;
+use super::watch::repositories;
 use crate::domain::policy::Resolved;
 use crate::domain::run::{CommandOutput, SandboxError, Wrap};
 use crate::domain::tier::NativeStatus;
-use crate::infra::{env::posix_env, nested::Nested, posix};
+use crate::infra::{env::posix_env, git_home::git_folders, nested::Nested, posix};
 use async_trait::async_trait;
-use std::fs::DirBuilder;
+use std::fs::{self, DirBuilder};
 use std::net::SocketAddr;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use tokio::net::{TcpStream, UnixListener};
 use tokio::process::Command;
-use tokio::task::{JoinHandle, JoinSet};
 
-/// The bridge's file name, beside Regent's own binaries.
-pub const BRIDGE: &str = "regent-sandbox-bridge";
+/// How often a running command's record is touched (`leftovers.rs`).
+const BEAT: Duration = Duration::from_secs(5);
+/// So many projects side by side are guarded: each costs some mounts.
+const SIDE_BY_SIDE: usize = 20;
+/// A sandbox that couldn't be made is made again so often.
+const TRIES: u8 = 10;
 
 pub struct Bubblewrap {
     bwrap: PathBuf,
     bridge: PathBuf,
     env: Vec<(String, String)>,
     proxy: SocketAddr,
+    /// Without the temp folder.
     writable: Vec<PathBuf>,
     denied: Vec<PathBuf>,
     protected: Vec<PathBuf>,
     regent_home: PathBuf,
+    /// The temp folder, and where a command finds it.
+    temp: (PathBuf, PathBuf),
+    /// Says that the temp folder is in use.
+    _in_use: Record,
 }
 
 impl Bubblewrap {
@@ -47,7 +55,8 @@ impl Bubblewrap {
     /// Refuses, with the reason and the fix, when the policy's folders are
     /// unsafe, the CPU has no seccomp filter here, bwrap is missing or can't
     /// make a sandbox, or the bridge isn't installed. Only allowlisted names
-    /// of `env` reach a command ([`posix_env`]).
+    /// of `env` reach a command ([`posix_env`]). Finishes first what a killed
+    /// Regent left ([`sweep`]).
     ///
     /// Blocking: the first build in a process runs bwrap once. Call it on a
     /// blocking thread (`spawn_blocking`).
@@ -60,146 +69,144 @@ impl Bubblewrap {
             return Err(SandboxError::Refused(why));
         }
         let (bwrap, bridge) = tools(policy.writable()).map_err(SandboxError::Unavailable)?;
+        let (temp, regent_home) = (policy.turn_tmp(), policy.regent_home());
+        let state = regent_home.join("sandbox");
+        (DirBuilder::new().recursive(true).mode(0o700).create(state))?;
+        fs::create_dir_all(temp)?;
+        sweep(regent_home);
+        let left = Left {
+            temp: Some(temp.to_path_buf()),
+            ..Left::default()
+        };
+        let mut writable = policy.writable().to_vec();
+        writable.retain(|w| w != temp);
+        // It is `/tmp` itself: agents write there in one command and read in
+        // the next. Not when the project lies in the computer's `/tmp`: a
+        // command could then put a link where the way to it starts.
+        let in_tmp = |p: &&PathBuf| p.starts_with("/tmp");
+        let inside = match writable.iter().find(in_tmp) {
+            None => "/tmp",
+            Some(_) => "/tmp/.regent-temp",
+        };
+        // No command sees the computer's own `/tmp`.
+        let within = |d: &PathBuf| writable.iter().any(|w| d.starts_with(w));
+        let denied = (policy.denied_reads().iter()).filter(|d| !in_tmp(d) || within(d));
         Ok(Self {
             bwrap,
             bridge,
-            env: posix_env(env, proxy, policy.turn_tmp()),
+            env: posix_env(env, proxy, Path::new(inside)),
             proxy,
-            writable: policy.writable().to_vec(),
-            denied: policy.denied_reads().to_vec(),
+            denied: denied.cloned().collect(),
             protected: policy.protected().to_vec(),
-            regent_home: policy.regent_home().to_path_buf(),
+            writable,
+            regent_home: regent_home.to_path_buf(),
+            temp: (temp.to_path_buf(), inside.into()),
+            _in_use: Record::write(regent_home, "temp", &left)?,
         })
     }
-}
 
-/// bwrap and the bridge, once bwrap is known to make a sandbox here.
-fn tools(writable: &[PathBuf]) -> Result<(PathBuf, PathBuf), String> {
-    if NATIVE.is_none() {
-        return Err(
-            "the Linux sandbox blocks Unix sockets with a seccomp filter written for \
-                    x86-64 and ARM64 only, so it won't run on this CPU. Switch the sandbox off \
-                    for your own sessions in Settings, Safety, \
-                    or with `regent config set sandbox.enabled false`."
-                .into(),
-        );
-    }
-    let bwrap = posix::on_path("bwrap").ok_or(INSTALL_HINT)?;
-    let bwrap = super::helper::resolve(&bwrap, writable)?;
-    let bridge = super::helper::resolve(&bridge()?, writable)?;
-    probe(&bwrap)?;
-    Ok((bwrap, bridge))
-}
-
-/// Beside Regent's binary; or where cargo keeps binaries when Regent is a
-/// test, in `target/*/deps` or (newer cargo) `target/*/build/*/*/out`.
-fn bridge() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dir = exe.parent().unwrap_or(Path::new("/"));
-    let built = dir.ancestors().nth(3).filter(|_| dir.ends_with("out"));
-    let dev = match built.filter(|d| d.ends_with("build")) {
-        Some(build) => build.parent(),
-        None => dir.parent().filter(|_| dir.ends_with("deps")),
-    };
-    let found = [Some(dir), dev].into_iter().flatten();
-    found.map(|d| d.join(BRIDGE)).find(|p| p.is_file()).ok_or_else(|| {
-        format!(
-            "Regent's sandbox network helper ({BRIDGE}) is missing beside {}. Reinstall Regent, \
-             or switch the sandbox off for your own sessions in Settings, Safety, \
-             or with `regent config set sandbox.enabled false`.",
-            exe.display()
-        )
-    })
-}
-
-/// Runs bwrap once with the real isolation: user namespaces can be off, or
-/// held back (AppArmor on Ubuntu 23.10 and later), and that shows only here.
-fn probe(bwrap: &Path) -> Result<(), String> {
-    static RESULT: OnceLock<Result<(), String>> = OnceLock::new();
-    let run = || {
-        let out = std::process::Command::new(bwrap)
-            .args(ISOLATION)
-            .args(["/bin/sh", "-c", ":"])
-            .env_clear()
-            .stdin(Stdio::null())
-            .output();
-        match out {
-            Ok(o) if o.status.success() => Ok(()),
-            Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().to_string()),
-            Err(e) => Err(e.to_string()),
-        }
-    };
-    let why = |e: &String| {
-        format!(
-            "bubblewrap is installed ({}) but can't make a sandbox here: {e}. It needs \
-             unprivileged user namespaces: the kernel must allow them \
-             (kernel.unprivileged_userns_clone, user.max_user_namespaces), and on Ubuntu 23.10 \
-             and later AppArmor must let bwrap use them \
-             (kernel.apparmor_restrict_unprivileged_userns). Or switch the sandbox off for your \
-             own sessions in Settings, Safety, \
-             or with `regent config set sandbox.enabled false`.",
-            bwrap.display()
-        )
-    };
-    RESULT.get_or_init(run).as_ref().map(|_| ()).map_err(why)
-}
-
-/// The host end of the bridge for one command: a Unix socket in
-/// `$REGENT_HOME/sandbox` (a folder only the owner can open), each
-/// connection to it piped to the proxy. Closed and removed on drop.
-struct HostEnd {
-    path: PathBuf,
-    task: JoinHandle<()>,
-}
-
-impl HostEnd {
-    fn open(regent_home: &Path, proxy: SocketAddr) -> std::io::Result<Self> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = regent_home.join("sandbox");
-        DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = dir.join(format!("net-{}-{n}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path)?;
-        let task = tokio::spawn(async move {
-            // Dropped with the task, which aborts every open pipe.
-            let mut pipes = JoinSet::new();
-            while let Ok((mut inside, _)) = listener.accept().await {
-                pipes.spawn(async move {
-                    if let Ok(mut proxy) = TcpStream::connect(proxy).await {
-                        let _ = tokio::io::copy_bidirectional(&mut inside, &mut proxy).await;
-                    }
-                });
-                while pipes.try_join_next().is_some() {}
-            }
+    /// Runs `cmd` in a new sandbox. Also says whether that stood: if not, the
+    /// command never started.
+    async fn once(
+        &self,
+        cmd: &str,
+        cwd: &Path,
+        timeout: Duration,
+    ) -> Result<(CommandOutput, bool), SandboxError> {
+        let homes = |root: &PathBuf| {
+            let folders = git_folders(root).into_iter();
+            folders.map(|git| (root.clone(), git)).collect::<Vec<_>>()
+        };
+        let git_homes: Vec<_> = self.writable.iter().flat_map(homes).collect();
+        let mut protected = self.protected.clone();
+        // The policy knows the repositories that were there when it was made; an
+        // earlier command may have made one since.
+        let since = |root: &PathBuf| repositories(root).into_iter().take(SIDE_BY_SIDE);
+        protected.extend(self.writable.iter().flat_map(since));
+        // A project inside a repository has its index up there.
+        let above = git_homes.iter().map(|(_, git)| git.clone());
+        let nested = Nested::now(&[protected.clone(), above.collect()].concat());
+        protected.extend(nested.units());
+        let theirs = fs::read_to_string("/proc/net/unix").unwrap_or_default();
+        let (mounts, watch) = plan(&Ground {
+            writable: &self.writable,
+            denied: &self.denied,
+            protected: &protected,
+            git_homes: &git_homes,
+            sockets: &sockets(&theirs),
         });
-        Ok(Self { path, task })
+        let cant = |e| {
+            let why = format!("the Linux sandbox could not open its network bridge: {e}");
+            SandboxError::Unavailable(why)
+        };
+        let left = Left {
+            watch,
+            nested,
+            temp: None,
+        };
+        let record = Record::write(&self.regent_home, "net", &left).map_err(cant)?;
+        let host = HostEnd::open(record.socket(), self.proxy).map_err(cant)?;
+        let mut after = After {
+            regent_home: &self.regent_home,
+            left: Some((left, record)),
+            tree: host.tree(),
+        };
+        // Windows' disks are slow to list, and its programs save into files
+        // that a mount stays on.
+        let closed = self.denied.iter().filter(|d| !d.starts_with("/mnt"));
+        let args = argv::args(
+            &Cage {
+                mounts: &mounts,
+                temp: (&self.temp.0, &self.temp.1),
+                bridge: &self.bridge,
+                socket: host.path(),
+                port: self.proxy.port(),
+                closed: &closed.cloned().collect::<Vec<_>>(),
+                open: &self.writable,
+            },
+            cwd,
+            cmd,
+        );
+        let mut bwrap = Command::new(&self.bwrap);
+        // stdin: the bridge ends the sandbox when this pipe closes, so the
+        // tree dies with Regent too.
+        (bwrap.args(args).env_clear().envs(self.env.iter().cloned())).stdin(Stdio::piped());
+        let running = posix::run(bwrap, timeout);
+        tokio::pin!(running);
+        let mut out = loop {
+            tokio::select! {
+                out = &mut running => break out?,
+                () = tokio::time::sleep(BEAT) => after.beat(),
+            }
+        };
+        out.stderr.extend(after.finish().bytes());
+        Ok((out, after.tree.stood()))
     }
 }
 
-impl Drop for HostEnd {
-    fn drop(&mut self) {
-        self.task.abort();
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
-/// Moves away what the command planted, also when its future is dropped.
-struct Sweep<'a> {
-    watch: Option<(Watch, Nested)>,
+/// Looks after what the command did ([`Left`]), also when its future is
+/// dropped.
+struct After<'a> {
     regent_home: &'a Path,
+    left: Option<(Left, Record)>,
+    tree: Tree,
 }
 
-impl Sweep<'_> {
+impl After<'_> {
+    fn beat(&self) {
+        self.left.iter().for_each(|(_, record)| record.beat());
+    }
+
     fn finish(&mut self) -> String {
-        let watch = self.watch.take();
-        watch
-            .map(|(w, nested)| w.sweep(self.regent_home) + &nested.put_back())
-            .unwrap_or_default()
+        let Some((left, _record)) = self.left.take() else {
+            return String::new();
+        };
+        self.tree.wait();
+        left.watch.finish(self.regent_home, None) + &left.nested.put_back()
     }
 }
 
-impl Drop for Sweep<'_> {
+impl Drop for After<'_> {
     fn drop(&mut self) {
         self.finish();
     }
@@ -213,28 +220,15 @@ impl Wrap for Bubblewrap {
         cwd: &Path,
         timeout: Duration,
     ) -> Result<CommandOutput, SandboxError> {
-        let nested = Nested::now(&self.protected);
-        let protected = [self.protected.clone(), nested.units()].concat();
-        let (mounts, watch) = plan(&self.writable, &self.denied, &protected);
-        // Declared before the command, so it drops after its tree is dead.
-        let mut sweep = Sweep {
-            watch: Some((watch, nested)),
-            regent_home: &self.regent_home,
-        };
-        let host = HostEnd::open(&self.regent_home, self.proxy).map_err(|e| {
-            SandboxError::Unavailable(format!(
-                "the Linux sandbox could not open its network bridge: {e}"
-            ))
-        })?;
-        let port = self.proxy.port();
-        let args = argv::args(&mounts, &self.bridge, &host.path, port, cwd, cmd);
-        let mut bwrap = Command::new(&self.bwrap);
-        // stdin: the bridge ends the sandbox when this pipe closes, so the
-        // tree dies with Regent too.
-        (bwrap.args(args).env_clear().envs(self.env.iter().cloned())).stdin(Stdio::piped());
-        let mut out = posix::run(bwrap, timeout).await?;
-        drop(host);
-        out.stderr.extend(sweep.finish().bytes());
-        Ok(out)
+        let mut tries = 1;
+        loop {
+            let (out, stood) = self.once(cmd, cwd, timeout).await?;
+            // bwrap gives up when a file comes or goes while it is at work: the
+            // owner's git, their shell saving its history. No command has run.
+            if stood || out.timed_out || tries == TRIES {
+                return Ok(out);
+            }
+            tries += 1;
+        }
     }
 }

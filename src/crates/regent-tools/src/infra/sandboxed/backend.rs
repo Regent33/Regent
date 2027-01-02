@@ -1,6 +1,7 @@
 //! The terminal backend that runs each command in its session's sandbox.
 
 use super::{SandboxHost, session_key};
+use crate::domain::builds::stopped;
 use crate::domain::contracts::{CommandOutput, TerminalBackend};
 use crate::domain::entities::ToolContext;
 use crate::infra::backends::LocalBackend;
@@ -10,6 +11,7 @@ use regent_kernel::helper::helper;
 use regent_sandbox::{SandboxError, SessionTrust, Wrap};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -21,6 +23,10 @@ pub struct SandboxedBackend {
     own: String,
     /// Projects this session was told no for. Held while it is asked.
     pub(super) said_no: tokio::sync::Mutex<HashSet<PathBuf>>,
+    /// And for package stores.
+    pub(super) no_stores: AtomicBool,
+    /// And for servers on this computer.
+    pub(super) no_servers: AtomicBool,
 }
 
 impl SandboxedBackend {
@@ -32,6 +38,8 @@ impl SandboxedBackend {
             session,
             own,
             said_no: tokio::sync::Mutex::default(),
+            no_stores: AtomicBool::new(false),
+            no_servers: AtomicBool::new(false),
         }
     }
 }
@@ -81,7 +89,7 @@ impl TerminalBackend for SandboxedBackend {
         let Some(sandbox) = sandbox else {
             return LocalBackend.run(command, cwd, timeout).await;
         };
-        if self.may_build_outside(command, cwd, ctx).await {
+        if self.builds_outside(command, cwd, ctx) {
             return LocalBackend.run(command, cwd, timeout).await;
         }
         let since = SystemTime::now();
@@ -101,12 +109,23 @@ impl TerminalBackend for SandboxedBackend {
                 "command timed out after {secs}s (its whole process tree was killed)"
             )));
         }
-        Ok(CommandOutput {
+        let out = CommandOutput {
             exit_code: out.code,
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
             sandbox: Some(sandbox.note(since)),
-        })
+        };
+        if stopped(&out).is_some() && self.may_build_outside(command, cwd, ctx).await {
+            return LocalBackend.run(command, cwd, timeout).await;
+        }
+        let refused = sandbox.refused(since);
+        if self.may_ask_servers(&out, command, ctx).await
+            || out.exit_code != Some(0) && self.may_fetch(&refused, command, ctx).await
+        {
+            // Each time at least one more of them is open, so this ends.
+            return self.run_for(command, cwd, timeout, ctx).await;
+        }
+        Ok(out)
     }
 }
 
@@ -116,6 +135,14 @@ impl TerminalBackend for SandboxedBackend {
 /// repo's own config is never read) and written to the temp folder's
 /// `.gitconfig`, quoted for git's parser: never on a command line.
 pub(super) fn hand_over_identity(home: &Path, tmp: &Path) {
+    // On a Mac without its tools `git` only asks to install them, in a window,
+    // each time.
+    if cfg!(target_os = "macos") {
+        let tools = helper("xcode-select").arg("-p").output();
+        if !tools.is_ok_and(|ran| ran.status.success()) {
+            return;
+        }
+    }
     let mut git = helper("git");
     git.args(["config", "--global", "--includes", "-z", "--get-regexp"])
         .arg(r"^user\.(name|email)$")

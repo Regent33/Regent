@@ -61,6 +61,33 @@ fn a_command_that_may_reach_further_is_one() {
     }
 }
 
+/// A helper tried the server it had just written. From then on every test run
+/// waited for a yes, in Auto mode too, and nobody was there (2027-01-01).
+#[test]
+fn a_script_that_tries_your_own_server_is_no_download() {
+    for own in [
+        r#"node -e "s.listen(0, () => fetch('http://127.0.0.1:' + s.address().port))""#,
+        r#"node -e "fetch(`http://localhost:${port}/api/items`)""#,
+        r#"python -c "import requests; print(requests.get('http://localhost:8000').text)""#,
+        r#"python -c "get(f'http://[::1]:{port}/a')""#,
+        "set DATABASE_URL=postgres://me:word@localhost:5432/test && npm test",
+        "npm run e2e -- --url http://localhost:3000/",
+    ] {
+        assert_eq!(command(own), None, "{own}");
+    }
+    for further in [
+        r#"node -e "fetch('https://example.com')""#,
+        r#"node -e "fetch('http://localhost:3000'); fetch('https://example.com')""#,
+        r#"node -e "fetch('http://localhost.example.com')""#,
+        r#"node -e "fetch('http://localhost@example.com')""#,
+        r#"node -e "fetch('http://localhost:3000@example.com')""#,
+        r#"node -e "fetch(`http://localhost:${word}@example.com`)""#,
+        r#"node -e "fetch('http://127.0.0.10.example.com')""#,
+    ] {
+        assert_eq!(command(further), Some("a download"), "{further}");
+    }
+}
+
 /// It opens the page for the owner and answers with the address alone.
 #[test]
 fn opening_a_page_for_the_owner_reads_nothing() {

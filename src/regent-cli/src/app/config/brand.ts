@@ -82,6 +82,7 @@ export const COPY = {
       : toolWords(tool),
   codeChecked: (passed: boolean, summary: string) =>
     `${passed ? "✓ the tests pass" : "✗ the tests don't pass"}${summary ? `: ${summary}` : ""}`,
+  codeTried: "⌕ big work: someone who didn't write it tries it out",
   codeReverted: "↶ the tests stayed red, so the files are as they were before",
   moreLines: (n: number) => `… ${n} more ${n === 1 ? "line" : "lines"}; /diff shows all`,
   toolSnag: (tool: string) => `✗ ${toolWords(tool)}: that didn't work`,

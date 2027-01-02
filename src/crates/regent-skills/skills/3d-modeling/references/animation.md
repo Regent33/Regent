@@ -26,6 +26,12 @@
   the repeat. Step over the seam and look.
 - Curves ease in and out (`BEZIER`), except for mechanical things and a ball in the air.
 - A camera with one slow move is better than none, and much better than three.
+- Read `motion` in the review. A plane flies with its nose: when the nose lies on -Y and the
+  line says that its +X side goes first, it flies sideways. "Doesn't turn to where it goes" is
+  right for a ball and wrong for a bird. "From the last frame back to the first" is about one
+  step long in a loop.
+- `faults` names jumps and what the thing flies through, with the frames. Go to those frames,
+  correct the key that is wrong, and look at the tile of its path.
 
 ## Fire, smoke, sparks
 

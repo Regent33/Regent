@@ -22,6 +22,7 @@ export const toolNames = {
   render_video: '制作视频',
   edit_video: '剪辑视频',
   review_3d: '检查3D模型',
+  try_page: '试用网页',
   image_generation: '制作图片',
   video_generation: '制作短片',
   audio_generation: '制作声音',

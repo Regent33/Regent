@@ -1,6 +1,6 @@
 //! Turning a project into something `render` can play: a prototype becomes a
-//! walkthrough (each screen held 2 s, 400 ms crossfade), and a preview is
-//! clipped to 5 s and shrunk to 1280 px on its long side.
+//! walkthrough (each screen held 2 s, 400 ms crossfade), and a preview is the
+//! whole film in few frames, shrunk to 1280 px on its long side.
 
 use super::output::{step_limit, within};
 use crate::domain::composition::Composition;
@@ -17,8 +17,10 @@ use tokio::process::Command;
 pub const HOLD_MS: u32 = 2000;
 const FADE_MS: u32 = 400;
 pub const PREVIEW_LONG_SIDE: u32 = 1280;
-pub const PREVIEW_MAX_S: f64 = 5.0;
 const PREVIEW_FPS: u64 = 30;
+/// What a preview may cost: 5 s at 30 fps. A longer film gets fewer a second,
+/// and never under one.
+const PREVIEW_FRAMES: f64 = 150.0;
 
 fn screen_count(html: &str) -> usize {
     Regex::new(r"(?i)<section\b[^>]*\bdata-screen\b")
@@ -81,16 +83,13 @@ pub(super) fn prepare_walkthrough(dir: &Path, comp: &Composition) -> Result<(), 
     })
 }
 
-/// Caps a motion folder at 5 s and 30 fps.
-pub(super) fn clip_for_preview(dir: &Path) -> Result<(), MediaError> {
+/// Lowers a motion folder's rate so that all of it fits in a preview.
+pub(super) fn thin_for_preview(dir: &Path) -> Result<(), MediaError> {
     edit_comp(dir, |c| {
         let fps = c.get("fps").and_then(Value::as_u64).unwrap_or(PREVIEW_FPS);
-        let secs = c
-            .get("duration_s")
-            .and_then(Value::as_f64)
-            .unwrap_or(PREVIEW_MAX_S);
-        c.insert("fps".into(), json!(fps.min(PREVIEW_FPS)));
-        c.insert("duration_s".into(), json!(secs.min(PREVIEW_MAX_S)));
+        let secs = c.get("duration_s").and_then(Value::as_f64).unwrap_or(1.0);
+        let fits = (PREVIEW_FRAMES / secs).floor() as u64;
+        c.insert("fps".into(), json!(fps.min(PREVIEW_FPS).min(fits).max(1)));
     })
 }
 

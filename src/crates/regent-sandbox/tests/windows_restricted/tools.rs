@@ -68,16 +68,9 @@ async fn rustup_finds_the_owners_toolchain() {
     assert!(text(&out.stdout).contains("rustc "), "{out:?}");
 }
 
-/// Blocked (measured 2026-12-16): rustc creates a named semaphore for its
-/// jobserver, and since the logon SID stopped being a restricting SID
-/// (r2 I2) no Win32 named object can be created or opened in the sandbox:
-/// the session's object directory grants create only to the user and the
-/// logon SID, and its `Restricted` fallback grants it to no one. Opening
-/// that up lets a sandbox plant names the owner's programs open, so it
-/// waits on the lead's ruling. Three ways around it don't work
-/// (docs/backlog/builds-in-the-windows-sandbox.md).
+/// rustc makes a named semaphore for its jobserver. Until 2027-01-01 nothing
+/// with a name could be made in the sandbox (ADR-066).
 #[tokio::test]
-#[ignore = "blocked: no named kernel objects in the sandbox (rustc's jobserver)"]
 async fn cargo_builds_and_runs_a_crate() {
     if !installed("cargo --version") {
         return eprintln!("skipped: cargo is not installed");
@@ -131,12 +124,10 @@ async fn npm_ci_installs_a_package_without_dependencies() {
 /// `node --test` starts a Node for each test file and reads it through a pipe.
 /// Refused, every project tested that way looked broken, and a finished change
 /// was "repaired" or taken back (2026-12-29, 5 of 6 benchmark runs).
-/// Blocked: Node reads a child through a named pipe, and Windows gives such a
-/// pipe to its owner, the admins and SYSTEM alone, whatever the token's own
-/// default says. None of them can be a restricting SID without letting the
-/// sandbox write wherever they may.
+/// Node reads a child through a named pipe, and Windows gives such a pipe to
+/// its owner, the admins and SYSTEM alone, whatever the token's own default
+/// says: the admins are a restricting SID for it (ADR-066).
 #[tokio::test]
-#[ignore = "blocked: a sandboxed program can't write to a Node pipe"]
 async fn node_starts_children_and_reads_what_they_say() {
     if !installed("node --version") {
         return eprintln!("skipped: Node is not installed");

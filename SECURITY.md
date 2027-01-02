@@ -75,6 +75,11 @@ More detail: [where commands run](docs/architecture-design/README.md#where-comma
   text. If you allow that (`regent sandbox jobs on`), a page it reads can have a script send your files out.
 - **On Windows the sandbox can't fully block the network,** and a command in it can end your other
   programs, though not Regent. On macOS and Linux, commands reach only the websites you allowed.
+- **On a Mac, two ways lead past that list.** Once you have allowed a website, macOS checks certificates for
+  commands, because Go programs such as `gh` can't connect without it. A certificate can name an address that
+  macOS then opens, and a harmful command could hide words in one. And if you say yes to local servers
+  (`sandbox.local_servers`), commands reach every server on your Mac, such as your own database, not only
+  those they started.
 - **A USB stick or memory card is open on Windows.** Most are formatted as exFAT or FAT32, which know
   no file rights, so a command in the sandbox can read and change everything on them. Regent can't
   close that without administrator rights. Take the stick out while Regent works, or format it as NTFS.
@@ -84,6 +89,9 @@ More detail: [where commands run](docs/architecture-design/README.md#where-comma
 - **While a command runs on Windows, programs in the folder it works in start with low rights,** also when
   you start them: they can't save their settings then. A minute after the last command that is over. Programs
   anywhere else on your computer are never affected.
+- **On Windows a command can delete files in a few places that Windows keeps open for low rights:** `LocalLow` in your
+  AppData, where some games keep their saves, and the folder of another chat while that one works. It can't read more or
+  change anything there.
 - **On Windows a command can ask for logins that other programs saved there,** such as git's. Regent
   asks you first when he sees one try, but a script can hide it.
 - **An online model sees what you send it,** including parts of files and your screen when you ask

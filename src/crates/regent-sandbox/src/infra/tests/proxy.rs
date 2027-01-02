@@ -197,15 +197,10 @@ async fn the_blocked_log_keeps_only_the_latest() {
 #[tokio::test]
 async fn other_requests_are_refused_without_a_tunnel() {
     let p = proxy(LOCAL).await;
-    let mut s = TcpStream::connect(p.addr()).await.unwrap();
-    s.write_all(b"GET http://localhost/ HTTP/1.1\r\nHost: localhost\r\n\r\n")
-        .await
-        .unwrap();
-    let mut out = String::new();
-    s.read_to_string(&mut out).await.unwrap();
-    assert!(out.starts_with("HTTP/1.1 405"), "{out}");
-
     for bad in [
+        "GET https://localhost/ HTTP/1.1\r\n\r\n",
+        "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        "GET http://me:word@localhost/ HTTP/1.1\r\n\r\n",
         "CONNECT localhost HTTP/1.1\r\n\r\n",
         "CONNECT a b c d\r\n\r\n",
         "CONNECT ex\u{0}.com:1 HTTP/1.1\r\n\r\n",

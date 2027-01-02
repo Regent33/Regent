@@ -181,7 +181,7 @@ pub(super) fn plan(op: &EditOp, p: &ProbeReport) -> Result<Step, MediaError> {
             *saturation,
             *gamma,
         )?),
-        EditOp::Loudnorm { target } => s.af = edit_key::loudnorm(*target, p)?,
+        EditOp::Loudnorm { target, master } => s.af = edit_key::loudnorm(*target, *master, p)?,
         // Runs frame by frame through the model (application::matte_run).
         EditOp::Matte { .. } => return Err(invalid("matte is not one ffmpeg run".into())),
         EditOp::Transcode { .. } => {}

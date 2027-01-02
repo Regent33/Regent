@@ -1,5 +1,107 @@
 # Changelog
 
+## 2027-01-02 — Big coding work gets a second look
+
+Two judges who didn't know whose program was whose gave Regent's 61 and 41 points, Claude Code's 86 and 85, and Codex' 54 and 39 (ADR-067).
+
+- **Someone who didn't write it tries big work before you get it:** a fresh session with the order in hand, which reads, runs
+  and uses it and can't change a file. What it finds goes back to the writer once. If the repair breaks the tests, the files
+  are as they were before it.
+- **Regent has a screen of his own for web pages** (`try_page`). He starts the project's server, clicks, types and presses keys in
+  a browser you don't see, looks at the pictures, also in a phone's size, in the dark and with two people at once, and is told
+  how long each step took. It reaches that one server and nothing else on your computer.
+- **A new program is begun differently:** one hand, the data and the interfaces first, then the thinnest path from end to end.
+  Helpers who wrote parts at the same time made parts that didn't fit.
+
+## 2027-01-02 — The sandbox, after three harsh testers
+
+One for each system. The one for Windows worked in it for an hour, the other two read every line.
+
+- **All systems: Regent's own clean-up could be made to start a program.** A prepared repository inside a project had his `git`
+  fetch something through the program it named, outside the sandbox. It fetches nothing any more.
+- **`git init` in an empty project stays,** and so do a remote and a name you ask for. Everything was put back before, so a new
+  project could never get a repository. What could start a program still goes.
+- **A rebase, a cherry-pick or a bisect goes on with the next command.** Its state was put back each time.
+- **`python -m venv`, `pip install ./folder`, `next build`, Go and uv work on Windows.**
+- **Endless output no longer fills your memory.** The first and last 8 MB are kept.
+- **On macOS and Linux a program asks its own server directly,** and a command has no way to the terminal window that Regent was
+  started in.
+- **A stopped command says more often why, and what works instead.**
+
+## 2027-01-02 — The hidden browser starts on more computers
+
+- **An old Edge no longer stops films, posters and PDFs.** A fresh Windows brings one that is too old and ends at once, and Regent
+  took it although a newer browser was there. Now he tries the next one, and knows Brave.
+
+## 2027-01-02 — Films cut clean, fit a phone and sound right
+
+Measured on two films made through Regent's own tools, once with the old code and once with the new.
+
+- **A cut is a cut.** Between two scenes the picture sank into the background for 17 frames, at every one of seven cuts. Now no
+  frame does. `Regent.show` takes a fourth number where a fade is meant. A film made before keeps its fades until it is
+  edited: an edit brings the new kit.
+- **Regent sees the film before he exports it.** Nine moments of it come back as one small picture, each with its second, and an
+  empty frame is named. That found an empty last scene in the first test film.
+- **Words on a vertical film are measured.** What lies under a phone app's buttons (the top 14%, the bottom 35%, 6% at the sides)
+  or is smaller than 55 px is named with its pixels. The class `for-phone` has the right margins and sizes.
+- **Pictures a 3D program rendered become a film:** give `edit_video` the folder and how many make a second. Missing or broken
+  pictures are named, where ffmpeg would have made a shorter film without a word.
+- **The sound keeps its balance.** One gain for the whole film, tried out on the encoded sound, brings it to -14 LUFS with its
+  peaks under -1 dB. Before, soft music sank by 26 dB once something loud had passed; now by less than 1. `loudnorm` does the
+  same.
+- **The export says what it heard:** loudness, peak, silences, and for each cut how far its sound is from it.
+- **Music with a tempo, free.** The `create` skill has a bed made in the page, with the scenes cut on its beats.
+- **The preview shows the whole film,** in at most 150 frames, and not its first 5 seconds.
+
+## 2027-01-02 — The 3D review finds what is wrong
+
+Measured with 16 small scenes with one fault each, five clean ones, and twelve models by artists (ADR-061).
+
+- **Sixteen of sixteen faults are found; before, not one was named for what it is.** A part that hovers a millimetre, sank into the desk, goes right
+  through another or can't be seen; faces that flicker or look inwards; a scale that isn't applied; a jump; a plane that
+  flies through a desk; a black or burnt-out picture. The worst stands first. The five clean scenes get no complaint.
+- **A plane may fly.** Regent is told what has air around it and how far it is from the rest. He fixes what should be attached,
+  and names what flies on purpose.
+- **Several reference pictures in one look.** For each, the review finds the side it was taken from and shows the model from
+  there, with how much of the outline is the same and head and feet up close.
+- **Motion in numbers:** speed, jumps, which side goes first, how low it flies, how big it is in the picture, and its path.
+- **The last look is the real one:** the scene's own camera, in its own shape, 1280 points wide.
+- **Regent renders stills and films from the saved file** in a Blender of its own, frame by frame. After a stop or a crash he
+  goes on with the first frame that is missing.
+- A scene that was set up to save a film could not be reviewed at all. Now it can.
+- The 3D skill says how metal gets something to reflect, and what to do when Blender is gone in the middle of the work.
+
+## 2027-01-01 — Tests and builds run in the Windows sandbox
+
+- **`npm test`, `node --test`, Vitest, Vite, `cargo` and `pytest` work in there** (ADR-066). One program couldn't start
+  another and read what it says. So Regent wrote code on Windows that he couldn't test when nobody was there to let the
+  build out. The question "may this project build outside the sandbox?" now comes only when one is stopped all the same.
+- **And it got tighter.** Every desktop of yours now says no to sandboxes, and so do the folder of another chat at work and
+  `LocalLow`, where games keep their saves. Each is tested by an attack that has to fail.
+- **Python's temp folders work in there,** so tests with `tmp_path` or `tempfile` do.
+- **Packages come when a project needs them.** `npm install` and `pip install` stood still until you allowed each address by
+  hand. Now Regent asks as he needs npm, PyPI, crates.io or another public package store, and Auto mode may say yes. After
+  he read something from outside only you can. Every other address stays closed.
+
+## 2027-01-01 — Projects on a second drive, and a lighter App
+
+Found in the first long coding test (Regent wrote it blind: 114 of 117 checks, without running one command).
+
+- **Commands run in projects on other drives.** On Windows a second drive lets you change things, but not mark a folder, and
+  the sandbox marks the folder it works in. So on `D:` no command ran at all: no test, no build. In a folder of your own
+  Regent now gives your account the missing right. Where the folder belongs to another Windows account, often the one from
+  before Windows was installed again, he says so, with the one command that puts it right.
+- **Trying your own server is no download.** A test script that asked `http://127.0.0.1` counted as text from the internet,
+  and from then on every command waited for your yes, in Auto mode too. `curl` to your own computer was free already.
+- **The App has less to do.** Measured on a 165 Hz screen, in milliseconds of work for each second:
+  - A new chat that nobody touches: 463 before, 53 now. The glint on the glasses made the whole page draw itself again and
+    again, also behind Settings and the startup screen.
+  - Another page in Settings: 804 before, 338 now.
+  - The startup screen: 901 before, 698 now. The graphics card draws its dots.
+  - Opening a long chat holds the App up for 63 ms, and not for 263. Its code gets its colours block by block.
+  - The message box measures itself when its words change, and no longer with every word of an answer.
+- The Windows sandbox is tested as an ordinary person too. GitHub's own account has every right, so it never saw this.
+
 ## 2027-01-01 — English is heard by Parakeet again
 
 - **New installs get the faster listener for English.** Its publisher replaced the file on 25 December, and Regent takes only

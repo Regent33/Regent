@@ -15,6 +15,7 @@ mod engine;
 mod live;
 mod mcp;
 mod routing;
+mod shell_path;
 mod startup;
 
 use boot::{regent_home, spawn_cron};
@@ -27,6 +28,7 @@ fn main() {
     if regent_tools::was_to_read_a_pdf() {
         return;
     }
+    shell_path::take_over();
     startup::until_done(start());
 }
 

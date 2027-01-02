@@ -78,6 +78,7 @@ const OWN: &[&str] = &[
     "export_project",
     "render_video",
     "review_3d",
+    "try_page",
     "image_generation",
     "video_generation",
     "audio_generation",
@@ -135,7 +136,8 @@ fn by_call(tool: &str, toolset: Option<&str>, args: &Value) -> Option<&'static s
             method if method.starts_with("job.") => Some("another task"),
             _ => Some("Regent's records"),
         },
-        ("terminal", _) if reaches_out(args) => Some("a download"),
+        ("terminal", _) if reaches_out(&args["command"]) => Some("a download"),
+        ("try_page", _) if reaches_out(&args["start"]) => Some("a download"),
         _ => (!OWN.contains(&tool)).then_some("another tool"),
     }
 }
@@ -168,8 +170,8 @@ fn by_result(tool: &str, result: &str) -> Option<&'static str> {
 }
 
 /// A command that fetches something from elsewhere.
-fn reaches_out(args: &Value) -> bool {
-    let command = args["command"].as_str().unwrap_or_default();
+fn reaches_out(command: &Value) -> bool {
+    let command = command.as_str().unwrap_or_default();
     fetches(command) && !home::asks_this_computer(command, fetches)
 }
 
@@ -187,7 +189,7 @@ fn fetches(command: &str) -> bool {
         "remote",
     ];
     let words = || command.split(|c: char| !c.is_alphanumeric() && c != '-');
-    command.contains("://")
+    home::names_another(&command)
         || words().any(|word| fetchers.contains(&word) || word == "invoke-webrequest")
         || (words().any(|word| word == "git") && words().any(|word| git_fetches.contains(&word)))
 }
