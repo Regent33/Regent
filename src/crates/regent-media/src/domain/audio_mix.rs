@@ -1,12 +1,10 @@
 //! The soundtrack: each track's ffmpeg input options, and the one filter graph
-//! that fades, levels, ducks and masters the tracks. Pure, like the rest of the
-//! export arguments; the model never writes any of it.
+//! that fades, levels and ducks the tracks. Pure, like the rest of the export
+//! arguments; the model never writes any of it. `loudness` masters the mix.
 
 use super::composition::AudioTrack;
 use super::export::LOCAL_ONLY;
 
-/// Loudness on the master: the streaming target, true peak under −1 dBTP.
-const MASTER: &str = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000";
 /// Gentle enough not to pump: a fast attack, a slow release.
 pub(super) const DUCK: &str = "sidechaincompress=threshold=0.03:ratio=6:attack=20:release=500";
 
@@ -48,11 +46,10 @@ fn mix(labels: &str, n: usize, out: &str) -> String {
     }
 }
 
-/// The `-filter_complex` for `tracks` (inputs 1..), ending in `[aout]`, exactly
+/// The `-filter_complex` for `tracks` (inputs 0..), ending in `[aout]`, exactly
 /// `secs` long. Each track is delayed to its start, faded on its own span and
 /// levelled; a ducked track is compressed under the mix of the others (kept
-/// going with silence, so the ducked track never stops with them); then one
-/// mix and one loudness pass on the master.
+/// going with silence, so the ducked track never stops with them); then one mix.
 #[must_use]
 pub fn audio_graph(tracks: &[AudioTrack], secs: f64) -> String {
     let (mut parts, mut plain, mut ducked) = (Vec::new(), Vec::new(), Vec::new());
@@ -70,7 +67,7 @@ pub fn audio_graph(tracks: &[AudioTrack], secs: f64) -> String {
             chain.push(format!("afade=t=out:st={at:.6}:d={}", t.fade_out_s));
         }
         chain.push(format!("volume={}", t.volume));
-        parts.push(format!("[{}:a]{}[t{i}]", i + 1, chain.join(",")));
+        parts.push(format!("[{i}:a]{}[t{i}]", chain.join(",")));
         if t.duck { &mut ducked } else { &mut plain }.push(format!("[t{i}]"));
     }
     if ducked.is_empty() || plain.is_empty() {
@@ -92,7 +89,7 @@ pub fn audio_graph(tracks: &[AudioTrack], secs: f64) -> String {
         }
         parts.push(mix(&down, ducked.len() + 1, "mix"));
     }
-    parts.push(format!("[mix]{MASTER},apad,atrim=end={secs:.6}[aout]"));
+    parts.push(format!("[mix]apad,atrim=end={secs:.6}[aout]"));
     parts.join(";")
 }
 

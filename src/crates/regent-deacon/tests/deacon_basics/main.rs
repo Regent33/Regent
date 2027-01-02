@@ -70,6 +70,7 @@ mod rpc_types;
 mod sandbox_git;
 mod sandbox_rpc;
 mod sandbox_terminal;
+mod second_look;
 mod session_rpc;
 mod sessions;
 mod settings_follow;

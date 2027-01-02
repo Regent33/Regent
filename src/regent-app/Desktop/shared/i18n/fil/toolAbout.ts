@@ -23,6 +23,7 @@ export const toolAbout = {
   render_video: 'Ginagawang video file ang animation.',
   edit_video: 'Pinuputol, pinagdudugtong at binabago ang mga video.',
   review_3d: 'Tinitingnan ang 3D model sa lahat ng panig at sinasabi ang mali.',
+  try_page: 'Binubuksan sa nakatagong browser ang web page na ginawa nito, ginagamit na parang tao at tinitingnan.',
   image_generation: 'Gumagawa ng larawan mula sa mga salita.',
   video_generation: 'Gumagawa ng maikling AI clip mula sa mga salita.',
   audio_generation: 'Gumagawa ng musika o tunog mula sa mga salita.',

@@ -35,6 +35,9 @@ pub(super) struct Manifest {
     /// The repositories noted inside the workspace's own by then.
     #[serde(default)]
     pub nested: Nested,
+    /// The links in the workspace's `.git` by then.
+    #[serde(default)]
+    pub links: Vec<PathBuf>,
 }
 
 impl Manifest {
@@ -44,6 +47,7 @@ impl Manifest {
             roots,
             trees,
             nested: Nested::default(),
+            links: Vec::new(),
         }
     }
 }

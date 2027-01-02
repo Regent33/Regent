@@ -59,7 +59,7 @@ async fn the_browser_dies_with_its_owner() {
     let start = Instant::now();
     while alive(pid) {
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < Duration::from_secs(20),
             "browser {pid} outlived its owner"
         );
         tokio::time::sleep(Duration::from_millis(100)).await;

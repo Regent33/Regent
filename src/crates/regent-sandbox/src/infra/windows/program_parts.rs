@@ -34,7 +34,7 @@ fn label(part: &Path) -> io::Result<()> {
     let path = wide(part);
     match label_of(&path)?.contains(&PROGRAM_DIR_LABEL[2..]) {
         true => Ok(()),
-        false => set(&path, None, Some(PROGRAM_DIR_LABEL)),
+        false => set(&path, &[], Some(PROGRAM_DIR_LABEL)),
     }
 }
 

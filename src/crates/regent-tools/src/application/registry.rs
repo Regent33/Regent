@@ -39,7 +39,7 @@ pub fn core_catalog_with_terminal(backend: Arc<dyn TerminalBackend>) -> ToolCata
     catalog
         .register(
             terminal::definition(),
-            Arc::new(terminal::TerminalTool::with_backend(backend)),
+            Arc::new(terminal::TerminalTool::with_backend(Arc::clone(&backend))),
         )
         .expect("core tool 'terminal' registers once");
     catalog
@@ -147,6 +147,8 @@ pub fn core_catalog_with_terminal(backend: Arc<dyn TerminalBackend>) -> ToolCata
     // Render and edit video through regent-media; deferred in the deacon.
     crate::infra::video::register_video_tools(&mut catalog).expect("video tools register once");
     // Look at a 3D file from all sides; deferred too.
+    crate::infra::try_page::register(&mut catalog, backend)
+        .expect("tool 'try_page' registers once");
     crate::infra::review_3d::register(&mut catalog).expect("tool 'review_3d' registers once");
     // Make and export Regent Create projects; deferred in the deacon too.
     crate::infra::create::register_create_tools(&mut catalog).expect("create tools register once");

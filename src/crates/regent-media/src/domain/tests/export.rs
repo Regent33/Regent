@@ -1,17 +1,11 @@
 use super::*;
 use crate::domain::composition::Composition;
-use std::path::PathBuf;
 
 fn comp(w: u32, h: u32, fps: u32, extra: &str) -> Composition {
-    let mut c = Composition::parse(&format!(
+    Composition::parse(&format!(
         r#"{{"kind":"motion","width":{w},"height":{h},"fps":{fps},"duration_s":2{extra}}}"#
     ))
-    .unwrap();
-    // render() makes soundtrack paths absolute before building arguments.
-    for t in &mut c.audio {
-        t.file = PathBuf::from("/m").join(&t.file);
-    }
-    c
+    .unwrap()
 }
 
 fn all() -> BTreeSet<String> {
@@ -28,7 +22,17 @@ fn all() -> BTreeSet<String> {
 }
 
 fn args(fmt: ExportFormat, c: &Composition, enc: &BTreeSet<String>) -> Result<String, MediaError> {
-    encoder_args(&fmt, c, enc, &PathBuf::from("out.bin")).map(|a| a.join(" "))
+    // render() mixes a composition's tracks into one file before this.
+    let sound = (!c.audio.is_empty()).then(|| {
+        (
+            Path::new("mix.wav"),
+            Master {
+                gain_db: 3.5,
+                ceiling_db: -2.0,
+            },
+        )
+    });
+    encoder_args(&fmt, c, enc, sound, Path::new("out.bin")).map(|a| a.join(" "))
 }
 
 fn h264() -> ExportFormat {
@@ -153,38 +157,18 @@ fn gif_uses_a_palette_and_above_50_fps_is_refused() {
 }
 
 #[test]
-fn audio_tracks_are_offset_and_mixed() {
-    let tracks = r#","audio":[{"file":"a.mp3","start_s":1.5,"volume":0.5},{"file":"b it's.wav"}]"#;
+fn the_finished_mix_is_one_input_with_one_gain() {
+    let tracks = r#","audio":[{"file":"a.mp3","start_s":1.5},{"file":"b.wav"}]"#;
     let a = args(h264(), &comp(640, 360, 30, tracks), &all()).unwrap();
-    let m = |f: &str| PathBuf::from("/m").join(f).display().to_string();
-    let want = format!(
-        "{0} -i {1} {0} -i {2}",
-        LOCAL_ONLY.join(" "),
-        m("a.mp3"),
-        m("b it's.wav")
-    );
+    let want = format!("{} -i mix.wav -t 2.000000 ", LOCAL_ONLY.join(" "));
     assert!(a.contains(&want), "{a}");
-    assert!(
-        a.contains("[1:a]adelay=delays=1500:all=1,volume=0.5[t0]")
-            && a.contains("[2:a]volume=1[t1]"),
-        "{a}"
-    );
-    assert!(a.contains("[t0][t1]amix=inputs=2:normalize=0[mix]"), "{a}");
-    assert!(a.contains("-map 0:v -map [aout] -c:a aac"), "{a}");
-    assert!(!a.contains("-an"));
-    // One track needs no mix; a GIF has no sound at all.
-    let one = args(
-        ExportFormat::Mov,
-        &comp(640, 360, 30, r#","audio":[{"file":"a.mp3"}]"#),
-        &all(),
-    )
-    .unwrap();
-    assert!(
-        one.contains("[t0]anull[mix]") && !one.contains("amix") && one.contains("-c:a pcm_s16le"),
-        "{one}"
-    );
+    assert!(a.contains("-map 0:v -map 1:a -af volume=3.50dB,"), "{a}");
+    assert!(a.contains("-c:a aac") && !a.contains("-an"), "{a}");
+    let mov = args(ExportFormat::Mov, &comp(640, 360, 30, tracks), &all()).unwrap();
+    assert!(mov.contains("-c:a pcm_s16le"), "{mov}");
+    // A GIF has no sound at all.
     let gif = args(ExportFormat::Gif, &comp(640, 360, 30, tracks), &all()).unwrap();
-    assert!(!gif.contains("itsoffset"));
+    assert!(gif.contains("-an") && !gif.contains("mix.wav"), "{gif}");
 }
 
 #[test]

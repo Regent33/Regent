@@ -9,6 +9,9 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(any(target_os = "linux", test))]
+mod elsewhere;
+
 const PLACES: &[&str] = &[
     // Keys, and the sign-ins of command line programs.
     ".ssh",
@@ -55,6 +58,16 @@ const PLACES: &[&str] = &[
     ".ngrok2",
     ".config/ngrok",
     "AppData/Local/ngrok",
+    ".config/glab-cli",
+    "Library/Application Support/glab-cli",
+    ".config/hcloud",
+    ".config/sops",
+    "Library/Application Support/sops",
+    ".config/age",
+    ".config/pypoetry/auth.toml",
+    "Library/Application Support/pypoetry/auth.toml",
+    ".cloudflared",
+    ".s3cfg",
     // Databases, and servers files are copied to.
     ".pgpass",
     "AppData/Roaming/postgresql",
@@ -88,12 +101,15 @@ const PLACES: &[&str] = &[
     // What was typed into a shell, keys too.
     ".bash_history",
     ".zsh_history",
+    ".zsh_sessions",
     ".local/share/fish/fish_history",
     "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
     // Mail and chat.
     ".thunderbird",
     "AppData/Roaming/Thunderbird",
     "Library/Thunderbird",
+    "Library/Mail",
+    "Library/Messages",
     ".local/share/TelegramDesktop",
     // Browser profiles: cookies, saved logins and session tokens. Windows' are
     // in `BROWSERS`.
@@ -117,6 +133,11 @@ const PLACES: &[&str] = &[
     ".config/opera",
     ".config/chromium",
     ".mozilla",
+    // Firefox 147 and later.
+    ".config/mozilla",
+    // What the Mac keeps for programs from its store: mail, chats, notes.
+    "Library/Containers",
+    "Library/Group Containers",
     // The same programs from Flatpak and Snap.
     ".var/app",
     "snap/firefox",
@@ -187,7 +208,7 @@ const APPS: &[&str] = &[
 /// other two don't mind.
 const NOT_ON_A_MAC: [&str; 3] = ["AppData/", "snap/", ".var/"];
 
-/// All of them in the home folder `home`.
+/// All of them in the home folder `home`, and the computer's own.
 pub fn signins(home: &Path) -> Vec<PathBuf> {
     let here = |place: &PathBuf| {
         let rest = place.strip_prefix(home).unwrap_or(place);
@@ -199,5 +220,11 @@ pub fn signins(home: &Path) -> Vec<PathBuf> {
     let local = home.join("AppData/Local");
     let profiles = BROWSERS.iter().map(|b| local.join(b).join("User Data"));
     let places = PLACES.iter().map(|p| home.join(p));
-    places.chain(profiles).chain(apps).filter(here).collect()
+    let all = places.chain(profiles).chain(apps).filter(here);
+    #[cfg(target_os = "linux")]
+    // SAFETY: a plain syscall that can't fail.
+    let all = all.chain(elsewhere::elsewhere(Path::new("/mnt"), unsafe {
+        libc::getuid()
+    }));
+    all.collect()
 }

@@ -4,10 +4,10 @@
 //! command changed. Both work from the metadata walk; bytes are read only to
 //! confirm a file whose metadata changed, and nothing is ever deleted.
 
-use super::security::set;
-use super::spec::PROTECTED_FILE_LABEL;
+use super::restore_git::{
+    GIT, NOT_THEIRS, SETTINGS, changed_settings, keep_settings, label, tamed,
+};
 use super::store::{Manifest, Store};
-use super::sys::wide;
 use super::walk::{Node, Tree, at, walk};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -24,13 +24,6 @@ pub(super) struct Report {
     pub changed: bool,
 }
 
-/// A protected file wears Medium no-write-up, so a Low command can't write
-/// it in place (or reset its times): it can only replace it, which gives
-/// it a new file ID.
-fn label(path: &Path) -> io::Result<()> {
-    set(&wide(path), None, Some(PROTECTED_FILE_LABEL))
-}
-
 /// Takes what changed since the store was written into it. `Err`: a path
 /// can't be guarded (over a cap, unreadable), so the command must not start.
 pub(super) fn refresh(store: &Store, m: &mut Manifest) -> Result<bool, String> {
@@ -44,6 +37,9 @@ pub(super) fn refresh(store: &Store, m: &mut Manifest) -> Result<bool, String> {
                  levels). Move it out of the workspace, or run this command yourself.",
                 at(root, rel).display()
             ));
+        }
+        if now.contains_key(SETTINGS) {
+            label(&at(root, SETTINGS)).map_err(|e| cant("git's settings", &e))?;
         }
         let old = &m.trees[i];
         if now == *old {
@@ -75,7 +71,7 @@ pub(super) fn restore(store: &Store, m: &mut Manifest, displaced: &Path, stamp: 
     let mut r = Report::default();
     for (i, (root, names)) in m.roots.iter().enumerate() {
         let want = &mut m.trees[i];
-        let now = match walk(root, names) {
+        let mut now = match walk(root, names) {
             Ok(now) => now,
             Err(e) => {
                 r.failed.push(format!("{} ({e})", root.display()));
@@ -86,6 +82,22 @@ pub(super) fn restore(store: &Store, m: &mut Manifest, displaced: &Path, stamp: 
             displaced.join(stamp).join(i.to_string()),
             root.join(".regent-displaced").join(stamp),
         ];
+        // Made by a command in a project that had none. It becomes the owner's
+        // with the next command (`refresh`).
+        let new = !want.contains_key(GIT) && now.contains_key(GIT);
+        let stays = new && tamed(&root.join(GIT), &aside, &mut r);
+        now.retain(|rel, _| !(stays && (rel == GIT || rel.starts_with(".git/"))));
+        if changed_settings(store, i, root, want, &now) {
+            match keep_settings(store, i, root) {
+                true => want.extend(
+                    now.get_key_value(SETTINGS)
+                        .map(|(k, v)| (k.clone(), v.clone())),
+                ),
+                // Another time and number than any file has: it goes.
+                false => drop(now.insert(SETTINGS.to_owned(), NOT_THEIRS)),
+            }
+            r.changed = true;
+        }
         if now == *want {
             continue;
         }
@@ -186,7 +198,7 @@ fn note(r: &mut Report, root: &Path, rel: &str, moved: &[String]) {
 
 /// A rename, never a copy (sandbox critic r2 M3): to `to` under the home,
 /// else to `fallback` in the root (the home is on another volume).
-fn move_aside(from: &Path, to: &Path, fallback: &Path) -> io::Result<()> {
+pub(super) fn move_aside(from: &Path, to: &Path, fallback: &Path) -> io::Result<()> {
     let go = |to: &Path| {
         to.parent().map_or(Ok(()), fs::create_dir_all)?;
         fs::rename(from, to)
@@ -213,7 +225,7 @@ fn junction(path: &Path, target: &Path) -> io::Result<()> {
 }
 
 /// Compared in chunks: never a whole file in memory.
-fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
+pub(super) fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
     let (mut a, mut b) = (File::open(a)?, File::open(b)?);
     let (mut x, mut y) = (vec![0u8; 65536], vec![0u8; 65536]);
     loop {

@@ -9,6 +9,7 @@ mod matting_setup;
 pub(crate) mod paths;
 mod pinned;
 mod render_tool;
+mod sound;
 
 use crate::application::catalog::ToolCatalog;
 use regent_kernel::RegentError;
@@ -17,6 +18,7 @@ use std::sync::Arc;
 pub(crate) use download::{Fetcher, Http, stream_to};
 pub use ffmpeg_setup::{FFMPEG_SHA256, FFMPEG_VERSION};
 pub(crate) use pinned::{Pin, fetch_pinned, refuse_untrusted};
+pub(crate) use sound::add_sound;
 
 /// A file's SHA-256, upper-case hex, for tests that pin a fixture.
 #[cfg(test)]
