@@ -46,8 +46,16 @@ const PASSED: &[&str] = &[
     "CommonProgramFiles(x86)",
     "CommonProgramW6432",
     "LOCALAPPDATA",
-    "APPDATA",
+    // Python's `getpass.getuser` has nothing else to ask.
+    "USERNAME",
 ];
+
+/// This computer, as programs write it.
+pub(crate) const LOOPBACK: &str = "localhost,127.0.0.1,::1";
+
+/// Git takes the words it has: nobody sits in front of an editor in a sandbox,
+/// so `git rebase --continue` waited, and on Windows it can't even start one.
+pub(crate) const NO_EDITOR: &str = ":";
 
 /// Whether the caller's variable `name` may reach a sandboxed command.
 pub fn passed(name: &str) -> bool {
@@ -63,7 +71,10 @@ fn well_formed((k, v): &(String, String)) -> bool {
 /// the caller's, plus the proxy in every spelling tools read (curl reads
 /// only the lowercase `http_proxy`), and the turn temp dir as `TMPDIR` and
 /// as `HOME`, so nothing home-relative of the owner's is read and tools
-/// have somewhere to write. `NO_PROXY` is never set. Sorted by name.
+/// have somewhere to write. Only this computer's own addresses go past the
+/// proxy, which refuses them: a program asks the server it has started, and
+/// what else a command may reach there the sandbox itself decides. Sorted by
+/// name.
 pub fn posix_env(
     base: impl IntoIterator<Item = (String, String)>,
     proxy: SocketAddr,
@@ -100,7 +111,11 @@ pub fn posix_env(
             ("http_proxy", &http),
             ("https_proxy", &http),
             ("all_proxy", &socks),
+            ("NO_PROXY", &LOOPBACK.to_string()),
+            ("no_proxy", &LOOPBACK.to_string()),
             ("NODE_USE_ENV_PROXY", &"1".to_string()),
+            ("GIT_EDITOR", &NO_EDITOR.to_string()),
+            ("GIT_TERMINAL_PROMPT", &"0".to_string()),
             ("TMPDIR", &tmp),
             ("HOME", &tmp),
         ]

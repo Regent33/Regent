@@ -5,29 +5,34 @@
 //! ponytail: one run per op re-encodes at every step (crf 18). Fuse into one
 //! filter graph if quality or time ever matters.
 
+use super::hearing::{hear, mastered};
 use super::matte_run::{MatteJob, check as matte_check, run_matte};
 use super::output::{Partial, slot, step_limit};
+use super::picture_film;
 use crate::domain::edit::{
     EditOp, Target, captions_text, concat_args, default_format, edit_args, staged_captions_name,
 };
 use crate::domain::error::MediaError;
-use crate::domain::export::ExportFormat;
+use crate::domain::export::{ExportFormat, VideoCodec};
+use crate::domain::hearing::Heard;
+use crate::domain::loudness::TARGET;
 use crate::domain::matte::Keep;
 use crate::domain::probe::ProbeReport;
-use crate::infra::encoder::{encoders, ffmpeg};
+use crate::infra::encoder::encoders;
+use crate::infra::ffmpeg_run::ffmpeg_run;
 use crate::infra::probe_run::probe;
-use regent_kernel::helper::helper;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::time::{Duration, Instant};
-use tokio::process::Command;
+use std::time::Instant;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EditReport {
     pub path: PathBuf,
     pub steps: usize,
     pub elapsed_ms: u64,
+    /// What the new sound measures; only when an operation changed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound: Option<Heard>,
     /// What ffprobe read back from the finished file.
     pub probe: ProbeReport,
 }
@@ -58,6 +63,16 @@ fn check_request(inputs: &[PathBuf], ops: &[EditOp], out: &Path) -> Result<(), M
         _ => {}
     }
     for i in inputs {
+        if i.is_dir() {
+            if matches!(ops[0], EditOp::Fps { .. }) {
+                continue;
+            }
+            return Err(invalid(format!(
+                "{} is a folder: for a film of its numbered PNGs put {{\"op\":\"fps\",\"fps\":24}} \
+                 first, how many of them make a second",
+                i.display()
+            )));
+        }
         if !i.is_file() {
             return Err(invalid(format!("input {} was not found", i.display())));
         }
@@ -92,11 +107,14 @@ fn matte_job(op: &EditOp) -> Result<Option<MatteJob>, MediaError> {
 }
 
 /// The format to write when the caller names none: `input`'s own when it has
-/// alpha, else mp4 (see [`default_format`]).
+/// alpha, else mp4 (see [`default_format`]). Pictures become an mp4 too.
 ///
 /// ponytail: `run_edit` probes this input again; pass the report through if
 /// counting a long input's frames twice ever matters.
 pub async fn default_format_of(input: &Path) -> Result<ExportFormat, MediaError> {
+    if input.is_dir() {
+        return Ok(ExportFormat::Mp4(VideoCodec::H264));
+    }
     Ok(default_format(input, &probe(input).await?))
 }
 
@@ -150,15 +168,31 @@ pub async fn run_edit(
             current = vec![target];
             continue;
         }
+        if let (EditOp::Fps { fps }, true) = (op, current[0].is_dir()) {
+            picture_film::film(&current[0], *fps, &target, &Target { fmt, encoders: enc }).await?;
+            current = vec![target];
+            continue;
+        }
         let mut probes = Vec::new();
         for f in &current {
             probes.push(probe(f).await?);
         }
         let t = Target { fmt, encoders: enc };
-        let args = match op {
+        let mut args = match op {
             EditOp::Concat { .. } => concat_args(&current, &probes, op, &target, &t)?,
             _ => edit_args(op, &current[0], &target, &probes[0], &t)?,
         };
+        if let EditOp::Loudnorm { target: lufs, .. } = *op {
+            // Checked above; now as this very sound needs it.
+            let (goal, secs) = (lufs.unwrap_or(TARGET), probes[0].duration_s());
+            let codec = fmt.audio_codec().unwrap_or("pcm_s16le");
+            let master = Some(mastered(&current[0], goal, secs, codec).await?);
+            let op = EditOp::Loudnorm {
+                target: lufs,
+                master,
+            };
+            args = edit_args(&op, &current[0], &target, &probes[0], &t)?;
+        }
         if let (Some(name), EditOp::Captions { file, .. }) = (staged_captions_name(op), op) {
             // Read once, checked, then written: what ffmpeg opens is what was checked.
             let bytes = std::fs::read(file)
@@ -177,40 +211,19 @@ pub async fn run_edit(
         current = vec![target];
     }
     let probed = probe(partial.path()).await?;
+    let sound = if probed.has_audio && ops.iter().any(EditOp::is_sound) {
+        // The film is done: a measurement that fails must not cost it.
+        hear(partial.path(), probed.duration_s()).await.ok()
+    } else {
+        None
+    };
     Ok(EditReport {
+        sound,
         path: partial.keep()?,
         steps: ops.len(),
         elapsed_ms: began.elapsed().as_millis() as u64,
         probe: probed,
     })
-}
-
-/// Runs ffmpeg with `cwd` as its working folder (captions are read from there).
-/// Past `limit` it is stopped (dropping the run kills the process).
-pub(super) async fn ffmpeg_run(args: &[String], cwd: &Path, limit: Duration) -> Result<(), String> {
-    let mut cmd = Command::from(helper(ffmpeg().map_err(|e| e.to_string())?));
-    cmd.args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    let out = tokio::time::timeout(limit, cmd.output())
-        .await
-        .map_err(|_| {
-            format!(
-                "did not finish within {} s and was stopped",
-                limit.as_secs()
-            )
-        })?
-        .map_err(|e| format!("cannot start ffmpeg: {e}"))?;
-    if out.status.success() {
-        return Ok(());
-    }
-    let log = String::from_utf8_lossy(&out.stderr);
-    let log = log.trim();
-    let from = log.char_indices().rev().nth(599).map_or(0, |(i, _)| i);
-    Err(format!("exited with {}: {}", out.status, &log[from..]))
 }
 
 #[cfg(test)]

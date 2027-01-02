@@ -34,12 +34,14 @@
     );
   }
 
-  // Regent.show('#scene2', 3, 6): visible only from 3 s to 6 s (to the end
-  // when `to` is left out), with a short fade. Use it to cut between scenes.
+  // Regent.show('#scene2', 3, 6): there from 3 s to 6 s (to the end when `to`
+  // is left out), as a hard cut. A fourth number fades it in and out over so
+  // many seconds, through whatever is behind it. For a dissolve keep this scene
+  // that much longer and give the next one the number, and no end.
   // A <video> it shows (or holds) starts playing then: its data-from plays at
   // `from`, so a sound track with start_s = from and from_s = data-from stays
   // in step. A data-start the page set itself wins.
-  function show(target, from, to, fade = 0.3) {
+  function show(target, from, to, fade = 0) {
     for (const el of list(target)) {
       for (const v of el.matches('video') ? [el] : el.querySelectorAll('video')) {
         if (v.dataset.start === undefined) v.dataset.start = String(from);

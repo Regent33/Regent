@@ -39,7 +39,10 @@ pub(super) fn source_for(kind: SessionKind) -> &'static str {
         SessionKind::Chat => "deacon",
         SessionKind::Background => "background",
         SessionKind::Scheduled => "cron",
-        SessionKind::CodePlan | SessionKind::CodeExecute | SessionKind::CodeTask => "code",
+        SessionKind::CodePlan
+        | SessionKind::CodeExecute
+        | SessionKind::CodeTask
+        | SessionKind::CodeCheck => "code",
     }
 }
 
@@ -161,9 +164,10 @@ impl SessionManager {
         // It never had them: only the harness of `regent-code` put them in front,
         // so a copied library was renamed along (benchmark, 2026-12-29).
         let capabilities = match kind {
-            SessionKind::CodePlan | SessionKind::CodeExecute | SessionKind::CodeTask => {
-                CODING_PROMPT
-            }
+            SessionKind::CodePlan
+            | SessionKind::CodeExecute
+            | SessionKind::CodeTask
+            | SessionKind::CodeCheck => CODING_PROMPT,
             _ => CAPABILITIES,
         };
         let capabilities = format!("\n\n{capabilities}");

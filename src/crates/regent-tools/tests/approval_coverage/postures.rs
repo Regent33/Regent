@@ -61,6 +61,8 @@ pub(crate) const UNGATED: &[&str] = &[
     "edit_video",
     // Reads a .blend through the jail, in a Blender of its own; writes one picture beside it.
     "review_3d",
+    // Starts its server through the terminal tool, with all that one asks about.
+    "try_page",
     // Projects in the session's own store (the owner's artifacts/create, a chat
     // platform's artifacts/chat/create); an edit keeps what it replaces.
     "create_project",

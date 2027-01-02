@@ -65,8 +65,11 @@ pub async fn proxy() -> Proxy {
 }
 
 pub fn sandbox(f: &Fixture, proxy: &Proxy) -> Seatbelt {
-    let policy = Policy::default().resolve(&f.roots);
-    Seatbelt::new(&policy, proxy.addr(), std::env::vars()).unwrap()
+    sandbox_with(f, proxy, Policy::default())
+}
+
+pub fn sandbox_with(f: &Fixture, proxy: &Proxy, policy: Policy) -> Seatbelt {
+    Seatbelt::new(&policy.resolve(&f.roots), proxy.addr(), std::env::vars()).unwrap()
 }
 
 pub async fn run(sb: &Seatbelt, f: &Fixture, cmd: &str) -> CommandOutput {
@@ -89,6 +92,11 @@ pub fn mark(name: &str) -> String {
 pub fn looping(mark: &str) -> String {
     let (head, tail) = mark.split_at(6);
     format!("sh -c 'while :; do sleep 1; done' '{head}''{tail}'")
+}
+
+/// `cmd` in a session of its own, out of the command's process group.
+pub fn own_session(cmd: &str) -> String {
+    format!("perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' {cmd}")
 }
 
 /// Host processes whose command line holds `mark`.

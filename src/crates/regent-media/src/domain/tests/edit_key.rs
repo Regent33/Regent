@@ -88,11 +88,12 @@ fn duck_uses_sidechaincompress() {
     );
     let loud = run(&op(r#"{"op":"loudnorm","target":-16}"#), true).unwrap();
     assert!(
-        loud.contains("-af loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000"),
+        loud.contains("-af volume=0.00dB,") && loud.contains(",aresample=48000"),
         "{loud}"
     );
-    let default = run(&op(r#"{"op":"loudnorm"}"#), true).unwrap();
-    assert!(default.contains("loudnorm=I=-14:"), "{default}");
+    // How it is mastered is found out, never taken from the model.
+    let given = serde_json::from_str::<EditOp>(r#"{"op":"loudnorm","master":{}}"#);
+    assert!(given.is_err(), "{given:?}");
     assert!(run(&op(r#"{"op":"loudnorm","target":-40}"#), true).is_err());
     assert!(
         run(&op(r#"{"op":"loudnorm"}"#), false).is_err(),

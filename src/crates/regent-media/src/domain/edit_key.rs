@@ -7,6 +7,7 @@
 
 use super::edit_plan::invalid;
 use super::error::MediaError;
+use super::loudness::{Master, target};
 use super::probe::ProbeReport;
 
 /// `value` (or `default`) when it lies in `range`, else a plain refusal.
@@ -96,13 +97,14 @@ pub(super) fn color(
     Ok(format!("eq={}", parts.join(":")))
 }
 
-pub(super) fn loudnorm(target: Option<f64>, p: &ProbeReport) -> Result<Vec<String>, MediaError> {
+pub(super) fn loudnorm(
+    asked: Option<f64>,
+    master: Option<Master>,
+    p: &ProbeReport,
+) -> Result<Vec<String>, MediaError> {
     if !p.has_audio {
         return Err(invalid("loudnorm: the input has no sound".into()));
     }
-    let i = bounded("loudnorm target", target, -14.0, -30.0..=-5.0)?;
-    Ok(vec![
-        format!("loudnorm=I={i}:TP=-1.5:LRA=11"),
-        "aresample=48000".into(),
-    ])
+    target(asked)?;
+    Ok(vec![master.unwrap_or_default().filters()])
 }

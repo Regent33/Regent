@@ -17,6 +17,8 @@ mod redact_masked;
 mod redact_names;
 mod redact_typed;
 mod spelled;
+#[cfg(unix)]
+mod start_env;
 pub mod this_computer;
 pub mod threat;
 mod threat_fold;

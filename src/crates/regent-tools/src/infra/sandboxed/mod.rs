@@ -18,9 +18,12 @@ mod backend;
 mod builds;
 #[cfg(windows)]
 mod labels;
+mod local_servers;
 mod native;
 mod sandbox;
 mod sessions;
+mod stores;
+mod temp;
 mod vm;
 
 pub use backend::SandboxedBackend;
@@ -40,8 +43,9 @@ use std::time::Duration;
 /// program in the folder starts with the sandbox's low rights while it is held,
 /// also when the owner starts it, and then it can't save its settings
 /// (measured 2027-01-01; it was half an hour). Taking the folder again costs
-/// about 0.1 ms a file.
-pub const IDLE_RELEASE: Duration = Duration::from_secs(60);
+/// about 0.1 ms a file. Elsewhere nothing of the owner's is held, and with the
+/// sandbox its home goes: every package was fetched again.
+pub const IDLE_RELEASE: Duration = Duration::from_secs(if cfg!(windows) { 60 } else { 30 * 60 });
 /// A virtual machine touches nothing of the owner's and takes longer to start.
 pub const IDLE_RELEASE_VM: Duration = Duration::from_secs(30 * 60);
 
@@ -162,7 +166,7 @@ impl SandboxHost {
             home: self.home.clone(),
             regent_home: self.regent_home.clone(),
             workspace: workspace.to_path_buf(),
-            turn_tmp: fresh_tmp(),
+            turn_tmp: temp::fresh(&self.home),
         }
     }
 
@@ -203,12 +207,6 @@ impl SandboxHost {
         let read = tokio::task::spawn_blocking(move || tier.labelled(&resolved)).await;
         read.ok().flatten()
     }
-}
-
-/// A new, empty folder for one session's temp files (its `TEMP` and home).
-fn fresh_tmp() -> PathBuf {
-    let name = uuid::Uuid::new_v4().to_string();
-    std::env::temp_dir().join("regent-sandbox").join(name)
 }
 
 /// The session a backend serves: its id once the session has one.

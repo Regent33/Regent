@@ -106,6 +106,7 @@ export const chat = {
       thoughtFor: (time: string): string => `Thought for ${time}`,
       codePlanning: 'Code task: planning (only reading)',
       codeExecuting: 'Code task: carrying out the plan',
+      codeChecking: 'Code task: someone who didn’t write it tries it out',
       verifyPassed: 'Verify passed',
       verifyFailed: 'Verify failed',
       codeReverted: 'Changes reverted to the pre-task snapshot',

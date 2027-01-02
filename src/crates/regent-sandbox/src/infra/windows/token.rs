@@ -3,6 +3,8 @@
 //! deny-only. A restricted copy of our own token needs no privilege to start
 //! a process with.
 
+#[cfg(doc)]
+use super::spec::BUILDS;
 use super::spec::{DISABLED_GROUPS, RESTRICTING_WELL_KNOWN};
 use super::sys::{Handle, Local, Sid, ace, check, merged_acl};
 use std::io;
@@ -29,16 +31,22 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 /// them and capture the screen. The sandbox's own desktop, on another
 /// station, grants `own` instead (`desktop.rs`). It stays a normal group:
 /// deny-only, it broke PowerShell (measured 2026-12-16).
-pub(super) fn restricted(workspace: &Sid, own: &Sid) -> io::Result<Handle> {
+///
+/// `more`: restricting SIDs beside these: what keeps this one out of folders
+/// (`apart.rs`), and [`BUILDS`] where it can't do harm.
+pub(super) fn restricted(workspace: &Sid, own: &Sid, more: &[String]) -> io::Result<Handle> {
     let caller = own_token()?;
     let disabled = parse_all(DISABLED_GROUPS)?;
     let well_known = parse_all(RESTRICTING_WELL_KNOWN)?;
+    let more = parse_all(more)?;
     let attr = |sid| SID_AND_ATTRIBUTES {
         Sid: sid,
         Attributes: 0,
     };
     let disable: Vec<_> = disabled.iter().map(|s| attr(s.as_psid())).collect();
-    let mut restrict: Vec<_> = well_known.iter().map(|s| attr(s.as_psid())).collect();
+    let mut restrict: Vec<_> = (well_known.iter().chain(&more))
+        .map(|s| attr(s.as_psid()))
+        .collect();
     restrict.extend([attr(workspace.as_psid()), attr(own.as_psid())]);
     let mut token = null_mut();
     // SAFETY: every array outlives the call; the token copies the SIDs.
@@ -67,7 +75,8 @@ const SE_GROUP_INTEGRITY: u32 = 0x20;
 /// Low integrity. Restricting SIDs are only checked for writes, so the
 /// token alone can't refuse a read; at Low, a path labelled Medium with
 /// no-read-up can't be read, while the owner (Medium) still reads it. It also
-/// keeps the sandbox from writing into the owner's processes and HKCU.
+/// keeps the sandbox from writing into the owner's processes and HKCU, but for
+/// what wears Low itself (`apart.rs`).
 fn lower_to_low(token: &Handle) -> io::Result<()> {
     let low = Sid::parse("S-1-16-4096")?;
     let label = TOKEN_MANDATORY_LABEL {
@@ -141,8 +150,8 @@ fn own_token() -> io::Result<Handle> {
     Ok(Handle(token))
 }
 
-fn parse_all(texts: &[&str]) -> io::Result<Vec<Sid>> {
-    texts.iter().map(|t| Sid::parse(t)).collect()
+fn parse_all(sids: &[impl AsRef<str>]) -> io::Result<Vec<Sid>> {
+    sids.iter().map(|s| Sid::parse(s.as_ref())).collect()
 }
 
 /// A `GetTokenInformation` result; the SIDs it holds point into it.

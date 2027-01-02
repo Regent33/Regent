@@ -52,7 +52,10 @@ fn every_proxy_variable_points_at_the_proxy_in_both_cases() {
     for name in ["ALL_PROXY", "all_proxy"] {
         assert_eq!(get(&env, name), ["socks5h://127.0.0.1:41234"], "{name}");
     }
-    assert!(get(&env, "NO_PROXY").is_empty() && get(&env, "no_proxy").is_empty());
+    // `curl localhost:3000` asks the server the command has started.
+    for name in ["NO_PROXY", "no_proxy"] {
+        assert_eq!(get(&env, name), ["localhost,127.0.0.1,::1"], "{name}");
+    }
 }
 
 #[test]

@@ -15,6 +15,7 @@ mod engine;
 mod live;
 mod mcp;
 mod routing;
+mod shell_path;
 mod startup;
 
 use boot::{regent_home, spawn_cron};
@@ -23,10 +24,11 @@ use regent_deacon::spawn_write_loop;
 use std::sync::Arc;
 
 fn main() {
-    regent_kernel::helper::no_libraries_from_here();
+    regent_kernel::helper::first_thing();
     if regent_tools::was_to_read_a_pdf() {
         return;
     }
+    shell_path::take_over();
     startup::until_done(start());
 }
 
